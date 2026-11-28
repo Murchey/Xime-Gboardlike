@@ -111,6 +111,9 @@ enum class GestureAction(val value: String) {
     /** 撤销。 */
     UNDO("undo"),
 
+    /** 重做。 */
+    REDO("redo"),
+
     /** 仅显示，无操作。 */
     NONE("none"),
 

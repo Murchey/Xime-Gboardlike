@@ -96,6 +96,16 @@ class KeyActionRegistryTest {
         assertNull(GestureAction.fromValue("unknown_value"))
     }
 
+    @Test
+    fun undoAndRedoUseServiceKeyRouting() {
+        val executor = RecordingExecutor()
+        KeyActionRegistry.execute(GestureAction.UNDO, KeyActionContext(executor), "")
+        KeyActionRegistry.execute(GestureAction.REDO, KeyActionContext(executor), "")
+        KeyActionRegistry.execute(GestureAction.UNDO_CLEAR, KeyActionContext(executor), "")
+        assertEquals(listOf("undo", "redo", "undo_clear"), executor.dispatched)
+        assertEquals(GestureAction.REDO, GestureAction.fromValue("redo"))
+    }
+
     private class RecordingExecutor : ActionExecutor {
         val commands = mutableListOf<String>()
         val dispatched = mutableListOf<String>()

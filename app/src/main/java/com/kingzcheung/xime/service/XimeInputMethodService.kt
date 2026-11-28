@@ -280,19 +280,6 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     internal val keyJobs = Channel<Job>(Channel.UNLIMITED)
     internal val uiEventChannel = Channel<suspend () -> Unit>(Channel.CONFLATED)
 
-    /**
-     * 长按退格合并锁/状态。
-     *
-     * 长按退格以约 80ms 的固定频率重复派发，而 rime 退格（JNI + 输入重组）耗时可能
-     * 超过 80ms。若每次重复都排队，keyJobs 会堆积，候选栏 UI 更新变成"迟到的跳帧"
-     * 突发式刷新（一闪一闪）。这里把高频重复的退格合并为单个 job：处理完一次后
-     * 立即消费累积的 [pendingDeleteCount]，删除速率被 rime 吞吐自然限制，
-     * UI 更新平滑，抬手后也不会洪水式多删。
-     */
-    internal val deleteCoalesceLock = Any()
-    internal var deleteJobActive = false
-    internal var pendingDeleteCount = 0
-
     init {
         serviceScope.launch {
             keyJobs.consumeEach { job ->
@@ -367,36 +354,23 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     internal var voiceRecordingStarted = false
     private var pendingVoiceAction: (() -> Unit)? = null
     internal var composeViewRef: View? = null
-    /**
-     * 撤销槽：最近一次「上滑清空 / 删除」掉的内容，下滑撤回（undo_clear）时回插。
-     * 单槽语义 —— 后一次清空/删除会覆盖前一次（= 撤回最近一次操作）。
-     */
     internal var lastClearedText: String = ""
-    /**
-     * 撤销落点锚：删除会话入账（[finishDeleteSession]）时光标前的文本（窗口读取，
-     * 见 [UNDO_TEXT_WINDOW]）。下滑撤回前校验光标前文本未变，避免用户随后打过字 /
-     * 移过光标时把旧内容插到错误位置。
-     *
-     * null = 无锚（清空入账，或读不到输入框文本）→ 不做校验，保持改动前的撤回行为。
-     */
     internal var lastUndoAnchorText: String? = null
-    /**
-     * 删除会话状态（下滑撤回删除，2026-10-02）。
-     *
-     * 长按连删以 30ms 频率重复派发（KeyButton 长按重复），逐次记账会在热路径上
-     * 引入 InputConnection 往返，故只在会话首尾各读一次光标前文本：
-     *   · [beginDeleteSession]（删除键按下 / 首次派发退格）：快照光标前文本 +
-     *     候选栏模式下的编码串；
-     *   · [finishDeleteSession]（下滑撤回请求 / 按了别的键）：两次读取之差即本次
-     *     删掉的内容，写入 [lastClearedText]，复用既有 undo_clear 回插通道。
-     *
-     * 结算**不挂在按键抬起**上：抬手时退格 job 可能仍在 keyJobs 队列里（还没落到
-     * 输入框），过早读取会少记内容并让落点锚失配。撤回请求与其它按键都排在退格 job
-     * 之后（同一 keyJobs FIFO），读到的是删干净之后的状态。
-     */
+    private val editorUndoHistory = EditorUndoHistory()
+    @Volatile internal var editorUndoSession = 0L
+        private set
+    private var editorSelectionStart = -1
+    private var editorSelectionEnd = -1
+    private var applyingEditorUndo = false
     private var deleteSessionActive = false
     private var deleteSessionBeforeText = ""
     private var deleteSessionBeforeCode = ""
+    private var deleteSessionSnapshot: EditorSnapshot? = null
+    private var deleteSessionId = 0L
+    private var deleteRequestCount = 0
+    private var deleteLongPress = false
+    private var deletePressDownAt = 0L
+
     private val smartQuoteCycle = SmartQuoteCycle()
     private val smartSingleQuoteCycle = SmartQuoteCycle(left = "‘", right = "’")
 
@@ -957,6 +931,27 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     loadDarkModePreference()
                     applyWindowBackground()
                 }
+                SettingsPreferences.KEY_GLASS_EFFECT, SettingsPreferences.KEY_GLASS_BLUR_MODE -> {
+                    mainWindowGlassBlurRequested =
+                        SettingsPreferences.getGlassBlurMode(this) == SettingsPreferences.GLASS_BLUR_MODE_IME_WINDOW
+                    loadDarkModePreference()
+                    applyWindowBackground()
+                    glassBlurRect?.let(::updateGlassBlur)
+                    if (isInputViewShown) {
+                        setInputView(onCreateInputView())
+                    }
+                    if (::keyboardContainer.isInitialized) {
+                        keyboardContainer.requestApplyInsets()
+                        keyboardContainer.post {
+                            window.window?.let { win ->
+                                if (!mainWindowGlassBlurRequested) mainWindowGlassBlurBounds = null
+                                applyKeyboardWindowHeight(win, mainWindowGlassBlurBounds?.height())
+                                applyMainWindowGlassBlur(win)
+                                win.decorView?.requestApplyInsets()
+                            }
+                        }
+                    }
+                }
                 SettingsPreferences.KEY_PRIVACY_INPUT -> {
                     // 设置页/工具栏任一处切换后，IME 侧状态与 librime 开关都要跟上
                     com.kingzcheung.xime.settings.PrivacyInput.apply(this@XimeInputMethodService)
@@ -1025,6 +1020,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     applyCompactMode()
                     applyWindowBackground()
                     updateCursorUpdateMonitoring()
+                }
+                else -> if (key?.startsWith("frosted_glass_") == true) {
+                    glassBlurRect?.let(::updateGlassBlur)
                 }
             }
         }
@@ -1133,6 +1131,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             uiNightModeObserver,
         )
         loadDarkModePreference()
+        mainWindowGlassBlurRequested =
+            SettingsPreferences.getGlassBlurMode(this) == SettingsPreferences.GLASS_BLUR_MODE_IME_WINDOW
         registerSharedPrefsListener()
         
         initRimeEngine()
@@ -2227,6 +2227,17 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     )
                 } else 0
                 val overlayPanelExtra = quickSendFormExtra + toolPanelExtra + emojiPanelExtra
+                SideEffect {
+                    val overlayActive = overlayPanelExtra > 0
+                    if (glassOverlayActive != overlayActive) {
+                        glassOverlayActive = overlayActive
+                        if (SettingsPreferences.getGlassBlurMode(this@XimeInputMethodService) ==
+                            SettingsPreferences.GLASS_BLUR_MODE_IME_WINDOW
+                        ) {
+                            window.window?.let(::applyMainWindowGlassBlur)
+                        }
+                    }
+                }
 
                 // 键盘内容高度 = 期望值 ∩ 宿主承载区预算。
                 // 独立 IME 面板（如 Horizon OS 悬浮面板）只给键盘一段区域，而 configuration
@@ -2296,17 +2307,36 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                         }
                         val totalDp = if (state.isCompact || state.isFloatingMode) effectiveScreenH
                             else contentHeight + state.keyboardBottomPaddingDp + activeBottomDp
+                        val mainGlassVisible = mainWindowGlassBlurVisible
+                        val systemGlassAvailable = crossWindowGlassAvailable
                         SideEffect {
-                            // 容器物理高度 = Compose 内容总高（含底部留白），全模式统一。
-                            // 容器高度变化 → View 层 relayout → traversal → onComputeInsets
-                            // 自动以新高度重算并上报（ViewRootImpl 每次 traversal 都 dispatch
-                            // OnComputeInternalInsetsListener，值变化即 setInsets），
-                            // 无需 +1dp hack 强制造型变化。
-                            // 悬浮模式不在此写卡片高：卡片矩形以 onCardPositioned 实测为唯一
-                            // 真源，公式兜底收敛在 FloatingCardGeometry——此前实测值与公式值
-                            // 双写同一字段，静止时公式值（偏高约 80–100dp）会覆盖实测值，
-                            // 导致触摸区吞掉卡片上方点击、再次拖动时钳制跳位。
                             keyboardContainer.updateHeight(totalDp)
+                            val splitConfigured = resources.configuration.orientation ==
+                                android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+                                SettingsPreferences.isLandscapeSplitKeyboardEnabled(this@XimeInputMethodService)
+                            val canConstrainWindow = mainGlassVisible && mainWindowGlassBlurRequested &&
+                                com.kingzcheung.xime.ui.theme.GlassEffect.enabled && systemGlassAvailable &&
+                                currentGlassConfig().blurRadiusDp > 0f &&
+                                totalDp > 0 && !splitConfigured &&
+                                !state.isFloatingMode && !state.isCompact &&
+                                state.oneHandedMode == com.kingzcheung.xime.settings.OneHandedMode.OFF &&
+                                !glassSplitActive && !glassOverlayActive &&
+                                state.keyboardMarginStartDp == 0 && state.keyboardMarginEndDp == 0 &&
+                                !hostConstrained && !state.showKeyboardResize
+                            val measuredHeight = with(density) { totalDp.dp.roundToPx() }
+                            mainWindowGlassBlurBounds = if (canConstrainWindow && measuredHeight > 0) {
+                                android.graphics.Rect(
+                                    0, 0, window.window?.decorView?.width ?: 0, measuredHeight,
+                                )
+                            } else null
+                            window.window?.let { win ->
+                                applyKeyboardWindowHeight(
+                                    win,
+                                    mainWindowGlassBlurBounds?.height(),
+                                )
+                                applyMainWindowGlassBlur(win)
+                                win.decorView?.requestApplyInsets()
+                            }
                         }
                         val kbColors = KeysConfigHelper.getKeyboardColors()
                         val longToColor: (Long) -> androidx.compose.ui.graphics.Color = { if (it == 0L)  { androidx.compose.ui.graphics.Color(0xE61E1E1E) } else if (it > 0xFFFFFF) { androidx.compose.ui.graphics.Color(it) } else { androidx.compose.ui.graphics.Color(0xFF000000 or it) } }
@@ -2423,7 +2453,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     // 玻璃效果：背板按背景不透明度透出下层应用（浅色默认 0.2、深色 0.8）
                                     // 系统关了跨窗口模糊（省电/无障碍）时没有磨砂托底，背板退回不透明，避免文字压在清晰的宿主画面上
                                     .alpha(
-                                        if (com.kingzcheung.xime.ui.theme.GlassEffect.enabled && windowBlurAvailable()) {
+                                        if (com.kingzcheung.xime.ui.theme.GlassEffect.enabled && canRenderTransparentGlassBackdrop()) {
                                             currentGlassConfig().backgroundOpacity
                                         } else 1f
                                     )
@@ -2511,6 +2541,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     voiceRecognizedText = state.voiceRecognizedText,
                                     isSttEnabled = state.isSttEnabled,
                                     privacyInputEnabled = state.privacyInputEnabled,
+                                    showClearUndoPrompt = state.showClearUndoPrompt,
                                     toolbarButtons = state.toolbarButtons,
                                     toolbarPluginButtons = state.toolbarPluginButtons,
                                     isCalculatorMode = calculatorEngine.isActive(),
@@ -2872,8 +2903,21 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         return keyboardContainer
     }
 
+    private fun applyKeyboardWindowHeight(win: Window, heightPx: Int? = null) {
+        val target = heightPx?.takeIf {
+            mainWindowGlassBlurVisible && mainWindowGlassBlurRequested && it > 0 &&
+                com.kingzcheung.xime.ui.theme.GlassEffect.enabled && windowBlurAvailable() &&
+                currentGlassConfig().blurRadiusDp > 0f
+        }
+            ?: android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        if (win.attributes.height != target) {
+            win.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, target)
+        }
+    }
+
     override fun onConfigureWindow(win: Window, isFullscreen: Boolean, isCandidatesOnly: Boolean) {
-        win.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+        applyKeyboardWindowHeight(win, mainWindowGlassBlurBounds?.height())
+        win.decorView?.requestApplyInsets()
     }
 
     override fun setInputView(view: View) {
@@ -2975,16 +3019,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun performEditorMenuAction(actionId: Int) {
         when (actionId) {
-            android.R.id.undo -> {
-                // performContextMenuAction 对 undo 支持不一致，改用 Ctrl+Z 键盘快捷键
-                val now = SystemClock.uptimeMillis()
-                currentInputConnection?.sendKeyEvent(
-                    KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON)
-                )
-                currentInputConnection?.sendKeyEvent(
-                    KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, 0, KeyEvent.META_CTRL_ON)
-                )
-            }
+            android.R.id.undo -> dispatchKey("undo")
+            android.R.id.redo -> dispatchKey("redo")
             else -> currentInputConnection?.performContextMenuAction(actionId)
         }
     }
@@ -3007,7 +3043,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 KeyEvent.KEYCODE_X -> android.R.id.cut
                 KeyEvent.KEYCODE_V -> android.R.id.paste
                 KeyEvent.KEYCODE_A -> android.R.id.selectAll
-                KeyEvent.KEYCODE_Z -> android.R.id.undo
+                KeyEvent.KEYCODE_Z -> if (e.isShiftPressed) android.R.id.redo else android.R.id.undo
+                KeyEvent.KEYCODE_Y -> android.R.id.redo
                 else -> 0
             }
             if (actionId != 0) {
@@ -3080,6 +3117,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             dispatchKey("ime_switch")
             return true
         }
+        if (keyCode == KeyEvent.KEYCODE_DEL) keyRouter.finishDeleteBatch()
         return super.onKeyUp(keyCode, event)
     }
 
@@ -3172,6 +3210,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         ImeLatencyTrace.onStartInput()
         super.onStartInput(attribute, restarting)
+        editorUndoSession++
+        resetEditorUndo()
+        editorSelectionStart = attribute?.initialSelStart ?: -1
+        editorSelectionEnd = attribute?.initialSelEnd ?: -1
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         loadDarkModePreference()
 
@@ -3375,6 +3417,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        mainWindowGlassBlurVisible = true
         // 玻璃模糊面随键盘显示；区域用最近一次上报的键盘矩形
         // 先拆掉模糊子窗口再重建：输入法重新显示时让系统重新采样当前页面（避免切页后拍到旧内容）
         runCatching {
@@ -3455,11 +3498,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        editorSelectionStart = newSelStart
+        editorSelectionEnd = newSelEnd
         // 选区状态供编辑面板切换「全选 / 剪切」；变化时才写，避免高频重组
         val hasSelectionNow = newSelStart != newSelEnd
         if (uiState.value.hasSelection != hasSelectionNow) {
             uiState.value = uiState.value.copy(hasSelection = hasSelectionNow)
         }
+        if (applyingEditorUndo) return
         // 自身写入 InputConnection 会同步触发本回调，处理中直接忽略，避免递归
         if (!selectionUpdateGate.tryEnter()) return
         try {
@@ -3629,6 +3675,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val glassSurfaceBounds = mutableMapOf<String, android.graphics.Rect>()
     /** 最近一次键盘矩形：键盘显示/隐藏时用它同步模糊面的显隐。 */
     private var glassBlurRect: android.graphics.Rect? = null
+    private var glassOverlayActive = false
+    private var glassSplitActive = false
+    private var mainWindowGlassBlurVisible by androidx.compose.runtime.mutableStateOf(false)
+    private var mainWindowGlassBlurActive by androidx.compose.runtime.mutableStateOf(false)
+    private var mainWindowGlassBlurRequested = false
+    private var mainWindowGlassBlurBounds: android.graphics.Rect? = null
 
     /** 键盘容器此刻在输入法窗口里的位置（参考实现同款锚点）。 */
     private fun glassAnchorOrigin(): androidx.compose.ui.unit.IntOffset? {
@@ -3640,14 +3692,20 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** 跨窗口模糊可用性监听：系统开关变化时重算模糊面（参考实现同款）。 */
     private var glassBlurAvailabilityListener: java.util.function.Consumer<Boolean>? = null
+    private var crossWindowGlassAvailable by androidx.compose.runtime.mutableStateOf(false)
 
     private fun ensureGlassBlurAvailabilityListener() {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
         if (glassBlurAvailabilityListener != null) return
         runCatching {
             val manager = getSystemService(android.view.WindowManager::class.java) ?: return
-            val listener = java.util.function.Consumer<Boolean> {
+            crossWindowGlassAvailable = manager.isCrossWindowBlurEnabled
+            val listener = java.util.function.Consumer<Boolean> { available ->
+                crossWindowGlassAvailable = available
                 glassBlurRect?.let(::updateGlassBlur)
+                window.window?.let { win ->
+                    applyKeyboardWindowHeight(win, if (available) mainWindowGlassBlurBounds?.height() else null)
+                }
             }
             glassBlurAvailabilityListener = listener
             manager.addCrossWindowBlurEnabledListener(mainExecutor, listener)
@@ -3675,12 +3733,92 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         getSystemService(android.view.WindowManager::class.java)?.isCrossWindowBlurEnabled == true
     }.getOrDefault(false)
 
+    /** 主窗口方式复用上游 Xime 的窗口模糊 API；其它模式清零，避免切换后残留。 */
+    private fun clearMainWindowGlassBlur() {
+        mainWindowGlassBlurActive = false
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            runCatching { window.window?.setBackgroundBlurRadius(0) }
+        }
+    }
+
+    private fun canUseImeWindowGlassBlur(): Boolean {
+        if (!mainWindowGlassBlurVisible) return false
+        val state = uiState.value
+        val activeSplit = glassSplitActive || (
+            resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+                SettingsPreferences.isLandscapeSplitKeyboardEnabled(this)
+        )
+        return com.kingzcheung.xime.ui.theme.canUseMainWindowGlassBlur(
+            apiLevel = android.os.Build.VERSION.SDK_INT,
+            crossWindowBlurEnabled = windowBlurAvailable(),
+            glassEnabled = com.kingzcheung.xime.ui.theme.GlassEffect.enabled,
+            floating = state.isFloatingMode,
+            compact = state.isCompact,
+            oneHanded = state.oneHandedMode != com.kingzcheung.xime.settings.OneHandedMode.OFF,
+            split = activeSplit,
+            overlayActive = glassOverlayActive,
+            windowConstrained = mainWindowGlassBlurBounds != null,
+            fullWidth = mainWindowGlassBlurBounds?.let { bounds ->
+                val windowWidth = window.window?.decorView?.width ?: 0
+                windowWidth > 0 && bounds.left <= 0 && bounds.right >= windowWidth
+            } == true,
+        )
+    }
+
+    private fun canRenderTransparentGlassBackdrop(): Boolean =
+        windowBlurAvailable() && (
+            SettingsPreferences.getGlassBlurMode(this) != SettingsPreferences.GLASS_BLUR_MODE_IME_WINDOW ||
+                (canUseImeWindowGlassBlur() && mainWindowGlassBlurActive)
+        )
+
+    private fun applyMainWindowGlassBlur(win: android.view.Window) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
+        val mode = SettingsPreferences.getGlassBlurMode(this)
+        val cfg = currentGlassConfig()
+        val radius = if (mode == SettingsPreferences.GLASS_BLUR_MODE_IME_WINDOW && canUseImeWindowGlassBlur()) {
+            com.kingzcheung.xime.ui.theme.mainWindowBlurRadius(
+                apiLevel = android.os.Build.VERSION.SDK_INT,
+                crossWindowBlurEnabled = windowBlurAvailable(),
+                glassEnabled = com.kingzcheung.xime.ui.theme.GlassEffect.enabled,
+                floating = uiState.value.isFloatingMode,
+                compact = uiState.value.isCompact,
+                oneHanded = uiState.value.oneHandedMode != com.kingzcheung.xime.settings.OneHandedMode.OFF,
+                split = glassSplitActive || (
+                    resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+                        SettingsPreferences.isLandscapeSplitKeyboardEnabled(this)
+                ),
+                overlayActive = glassOverlayActive,
+                windowConstrained = mainWindowGlassBlurBounds != null,
+                fullWidth = mainWindowGlassBlurBounds?.let { bounds ->
+                    val width = win.decorView?.width ?: 0
+                    width > 0 && bounds.left <= 0 && bounds.right >= width
+                } == true,
+                blurRadiusDp = cfg.blurRadiusDp,
+                density = resources.displayMetrics.density,
+            )
+        } else 0
+        val applied = runCatching {
+            win.setBackgroundBlurRadius(radius)
+            radius > 0
+        }.onFailure { FileLogger.w(TAG, "IME window blur unavailable", it) }.getOrDefault(false)
+        mainWindowGlassBlurActive = applied && mode == SettingsPreferences.GLASS_BLUR_MODE_IME_WINDOW &&
+            canUseImeWindowGlassBlur()
+        if (mainWindowGlassBlurActive) {
+            glassBlurWindows.values.forEach { it.setVisible(false) }
+        }
+    }
+
     /**
      * 按名字更新一块键盘背后的系统模糊面（子窗口），与参考实现同一套：
      * 名字 → 矩形；矩形为空或玻璃关闭时把这块撤掉。
      */
     private fun updateGlassSurface(name: String, rect: android.graphics.Rect?, alphaScale: Float = 1f) {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
+        if (SettingsPreferences.getGlassBlurMode(this) == SettingsPreferences.GLASS_BLUR_MODE_IME_WINDOW) {
+            glassSurfaceBounds.remove(name)
+            glassBlurWindows[name]?.setVisible(false)
+            return
+        }
         val enabled = com.kingzcheung.xime.ui.theme.GlassEffect.enabled
         if (!enabled || rect == null || rect.isEmpty) {
             glassSurfaceBounds.remove(name)
@@ -3729,6 +3867,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         ensureGlassBlurAvailabilityListener()
         glassBlurRect = android.graphics.Rect(rect)
+        if (SettingsPreferences.getGlassBlurMode(this) == SettingsPreferences.GLASS_BLUR_MODE_IME_WINDOW) {
+            window.window?.let(::applyMainWindowGlassBlur)
+            return
+        }
         val densityPx = resources.displayMetrics.density
         val surfaceRect = when {
             SettingsPreferences.roundedKeyboardBottom(this) ->
@@ -3772,6 +3914,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         right: androidx.compose.ui.geometry.Rect?,
     ) {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
+        glassSplitActive = left != null && right != null
+        if (SettingsPreferences.getGlassBlurMode(this) == SettingsPreferences.GLASS_BLUR_MODE_IME_WINDOW) {
+            window.window?.let(::applyMainWindowGlassBlur)
+        }
         if (left == null || right == null) {
             updateGlassSurface("keyboard-left", null)
             updateGlassSurface("keyboard-right", null)
@@ -3797,6 +3943,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** 撤掉全部模糊面并忘记停靠矩形（切到悬浮时调用，之后不会被显隐同步重新点亮）。 */
     internal fun clearGlassBlur() {
+        clearMainWindowGlassBlur()
         glassBlurRect = null
         glassSurfaceBounds.clear()
         glassBlurWindows.values.forEach { it.setVisible(false) }
@@ -3869,6 +4016,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 // setDecorFitsSystemWindows(false) 后必须重新分发 insets，
                 // 否则 onApplyWindowInsets 不会触发、底部导航栏高度检测不到。
                 win.decorView?.requestApplyInsets()
+                applyMainWindowGlassBlur(win)
             }
         } catch (e: Exception) {
             FileLogger.e(TAG, "applyWindowBackground failed", e)
@@ -3918,6 +4066,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onFinishInput() {
         super.onFinishInput()
+        editorUndoSession++
+        resetEditorUndo()
         inlineSuggestionManager?.clear()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         // 会话结束：引擎 ascii 归位默认中文，英文态不跨会话残留
@@ -3928,10 +4078,15 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        mainWindowGlassBlurVisible = false
         // 键盘收起：结算速度并后台写盘
         com.kingzcheung.xime.stats.TypingStats.flush()
         // 键盘收起：模糊面一并撤掉，避免糊住宿主
         runCatching { setGlassSurfacesVisible(false) }
+        clearMainWindowGlassBlur()
+        mainWindowGlassBlurBounds = null
+        applyKeyboardWindowHeight(window.window ?: return)
+        window.window?.decorView?.requestApplyInsets()
         // 手写模型轻量，按"用键盘时加载、键盘收起即卸载"管理：输入会话结束
         // （收起键盘/焦点离开）即释放，:inference 侧同步卸载模型；未初始化时
         // release() 幂等空操作。下次落笔由 predict 自愈或布局重建重载。
@@ -3940,6 +4095,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        mainWindowGlassBlurVisible = false
         clearInputState()
         recentClipboardItemsState.value = emptyList()
         // 键盘隐藏时重置快捷发送表单临时态：表单开启状态下直接隐藏键盘（未走 onClose）
@@ -3961,11 +4117,17 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         // 表情面板同理：键盘隐藏后残留展开态会让下次弹出直接少一截键盘
         if (uiState.value.showEmojiPanel) closeEmojiPanel()
+        clearMainWindowGlassBlur()
+        mainWindowGlassBlurBounds = null
+        applyKeyboardWindowHeight(window.window ?: return)
+        window.window?.decorView?.requestApplyInsets()
     }
 
     override fun onWindowShown() {
         super.onWindowShown()
+        mainWindowGlassBlurVisible = true
         // 窗口重新显示：拆掉旧的模糊子窗口，让系统重新采样当前页面
+        applyWindowBackground()
         runCatching {
             glassBlurWindows.values.forEach { it.recreate() }
             glassBlurRect?.let(::updateGlassBlur)
@@ -4088,6 +4250,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onDestroy() {
+        clearMainWindowGlassBlur()
         super.onDestroy()
         // 模糊子窗口随输入法服务一起销毁
         runCatching { glassBlurWindows.values.forEach { it.dispose() } }
@@ -4402,6 +4565,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * 需在主线程调用。
      */
     internal fun commitTextSilently(text: String, isPaste: Boolean = false) {
+        if (text.isNotEmpty()) invalidateEditorUndo()
         // 会话日志：上屏文本（用于把按键序列与其最终结果对齐）
         KeyTapLogger.recordCommit(text, isPaste)
         if (uiState.value.quickSendFormFocused) {
@@ -4472,40 +4636,211 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         currentInputConnection?.getTextBeforeCursor(UNDO_TEXT_WINDOW, 0)?.toString()
     }.getOrNull()
 
-    /**
-     * 删除会话开始：快照光标前文本与（候选栏模式下的）编码串。
-     * 会话进行中重复调用为空操作——长按连删只在按下时快照一次。
-     */
-    internal fun beginDeleteSession() {
-        // 会话快照读写 InputConnection 与 Compose 状态，必须在主线程（dispatchKey
-        // 等入口可能来自后台线程，这里兜底切主线程）。
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { beginDeleteSession() }
-            return
+    /** 完整快照优先用 extracted text，不完整窗口只在已知绝对光标能校验时接受。 */
+    private fun readEditorSnapshot(): EditorSnapshot? = runCatching {
+        if (!isHostEditorTarget() || editorSecret) return@runCatching null
+        val ic = currentInputConnection ?: return@runCatching null
+        val request = android.view.inputmethod.ExtractedTextRequest().apply {
+            hintMaxChars = SAFE_TEXT_LIMIT
+            flags = android.view.inputmethod.InputConnection.GET_TEXT_WITH_STYLES
         }
-        if (deleteSessionActive) return
-        val before = readTextBeforeCursorWindowed() ?: return
-        deleteSessionActive = true
-        deleteSessionBeforeText = before
-        deleteSessionBeforeCode = if (isInputTextInInputBox()) "" else candidateState.value.inputText
+        val extracted = ic.getExtractedText(request, 0)
+        if (extracted != null && extracted.startOffset == 0 && extracted.partialStartOffset < 0) {
+            val text = extracted.text?.toString() ?: return@runCatching null
+            val snapshot = EditorSnapshot(text, extracted.selectionStart, extracted.selectionEnd).apply {
+                styledText = android.text.SpannedString(extracted.text)
+            }
+            if (text.length <= SAFE_TEXT_LIMIT && snapshot.valid) return@runCatching snapshot
+        }
+        val styleFlags = android.view.inputmethod.InputConnection.GET_TEXT_WITH_STYLES
+        val before = ic.getTextBeforeCursor(SAFE_TEXT_LIMIT, styleFlags) ?: return@runCatching null
+        val after = ic.getTextAfterCursor(SAFE_TEXT_LIMIT, styleFlags) ?: return@runCatching null
+        val selected = ic.getSelectedText(styleFlags) ?: ""
+        val start = minOf(editorSelectionStart, editorSelectionEnd)
+        val end = maxOf(editorSelectionStart, editorSelectionEnd)
+        if (start != before.length || end - start != selected.length || after.length >= SAFE_TEXT_LIMIT) {
+            return@runCatching null
+        }
+        val styled = android.text.SpannableStringBuilder().append(before).append(selected).append(after)
+        EditorSnapshot(styled.toString(), editorSelectionStart, editorSelectionEnd).apply {
+            styledText = android.text.SpannedString(styled)
+        }.takeIf { it.valid && it.text.length <= SAFE_TEXT_LIMIT }
+    }.getOrNull()
+
+    private fun isHostEditorTarget(): Boolean =
+        !uiState.value.quickSendFormFocused && !uiState.value.toolPanelInputFocused &&
+            !(uiState.value.showEmojiPanel && com.kingzcheung.xime.ui.emoji.EmojiSearchInput.searchMode)
+
+    internal fun dismissClearUndoPrompt() {
+        editorUndoHistory.prompt?.let { editorUndoHistory.dismissPrompt(it.id) }
+        syncClearUndoPrompt()
     }
 
-    /**
-     * 删除会话结算：把本次删掉的内容登记为可撤回（写入 [lastClearedText]）。
-     *
-     * 被删内容 = 输入框前缀差 +（候选栏模式下）编码串前缀差：默认候选栏模式编码不在
-     * 输入框里，长按先吃编码再吃已上屏文本，两段都要记；INPUT_TEXT_INPUT_BOX 模式编码
-     * 就在输入框内，已包含在前缀差里，再拼会重复插入。
-     */
-    internal fun finishDeleteSession() {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { finishDeleteSession() }
+    private fun syncClearUndoPrompt() {
+        val show = editorUndoHistory.prompt?.canUndo == true
+        if (uiState.value.showClearUndoPrompt != show) {
+            uiState.value = uiState.value.copy(showClearUndoPrompt = show)
+        }
+    }
+
+    internal fun resetEditorUndo() {
+        keyRouter.cancelDeleteBatch()
+        editorUndoHistory.clear()
+        lastClearedText = ""
+        lastUndoAnchorText = null
+        deleteSessionActive = false
+        deleteSessionSnapshot = null
+        deleteRequestCount = 0
+        deleteLongPress = false
+        deletePressDownAt = 0L
+        syncClearUndoPrompt()
+    }
+
+    /** 除撤销/重做外的输入会使最近删除事务失效。 */
+    internal fun invalidateEditorUndo() {
+        editorUndoHistory.clear()
+        lastClearedText = ""
+        lastUndoAnchorText = null
+        syncClearUndoPrompt()
+    }
+
+    private fun replaceEditorSnapshot(expected: EditorSnapshot, target: EditorSnapshot): Boolean {
+        val ic = currentInputConnection ?: return false
+        if (readEditorSnapshot() != expected) return false
+        applyingEditorUndo = true
+        ic.beginBatchEdit()
+        try {
+            val hasStyles = listOf(expected.styledText, target.styledText).any { value ->
+                value is android.text.Spanned && value.getSpans(0, value.length, Any::class.java).isNotEmpty()
+            }
+            val prefix = if (hasStyles) 0 else expected.text.commonPrefixWith(target.text).length
+            val suffix = if (hasStyles) 0 else expected.text.substring(prefix)
+                .commonSuffixWith(target.text.substring(prefix)).length
+            if (!ic.setSelection(prefix, expected.text.length - suffix)) return false
+            noteSelfWriteCaretDelta(target.selectionStart - expected.selectionStart)
+            val replacement = target.styledText.subSequence(prefix, target.text.length - suffix)
+            if (!ic.commitText(replacement, 1)) {
+                ic.setSelection(expected.selectionStart, expected.selectionEnd)
+                return false
+            }
+            // 某些宿主不支持 setSelection，文本替换已成功时仍须消费本次事务。
+            ic.setSelection(target.selectionStart, target.selectionEnd)
+            editorSelectionStart = target.selectionStart
+            editorSelectionEnd = target.selectionEnd
+            return true
+        } finally {
+            ic.endBatchEdit()
+            applyingEditorUndo = false
+        }
+    }
+
+    internal fun clearEditorText() {
+        val before = readEditorSnapshot()
+        if (before == null) {
+            // 无法验证完整文本和选区时拒绝整框删除，避免对超限或秘密编辑器执行不可恢复操作。
+            invalidateEditorUndo()
             return
         }
+        if (before.text.isEmpty()) return
+        val after = EditorSnapshot("", 0, 0)
+        if (replaceEditorSnapshot(before, after)) {
+            editorUndoHistory.record(editorUndoSession, before, after, showPrompt = true)
+            syncClearUndoPrompt()
+        }
+    }
+
+    /** 已在按键 FIFO 中，返回 true 表示本地事务已接管本次请求。 */
+    internal fun performEditorUndo(redo: Boolean): Boolean {
+        if (!isHostEditorTarget()) {
+            resetEditorUndo()
+            return false
+        }
+        val handled = editorUndoHistory.apply(editorUndoSession, readEditorSnapshot(), redo, ::replaceEditorSnapshot)
+        if (handled) {
+            lastClearedText = ""
+            lastUndoAnchorText = null
+            predictionManager.clearCommittedText()
+            dismissAssociations()
+        }
+        syncClearUndoPrompt()
+        return handled
+    }
+
+    internal fun sendNativeEditorUndo(redo: Boolean) {
+        val action = if (redo) android.R.id.redo else android.R.id.undo
+        if (!isHostEditorTarget()) {
+            if (com.kingzcheung.xime.ui.emoji.EmojiSearchInput.searchMode) return
+            val editor = when {
+                uiState.value.toolPanelInputFocused -> ToolPanelEditTextHolder.editText
+                uiState.value.quickSendCodeFocused -> QuickSendFormCodeEditTextHolder.editText
+                else -> QuickSendFormEditTextHolder.editText
+            }
+            editor?.onTextContextMenuItem(action)
+            return
+        }
+        val ic = currentInputConnection ?: return
+        if (ic.performContextMenuAction(action)) return
+        val now = SystemClock.uptimeMillis()
+        val meta = KeyEvent.META_CTRL_ON or if (redo) KeyEvent.META_SHIFT_ON else 0
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_Z, 0, meta))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_Z, 0, meta))
+    }
+
+    /** 首次退格实际执行前开账，避免记录尚在 FIFO 前方的输入。 */
+    internal fun noteDeletePressDown() {
+        deletePressDownAt = SystemClock.uptimeMillis()
+    }
+
+    internal fun consumeDeleteLongPress(): Boolean {
+        val downAt = deletePressDownAt
+        deletePressDownAt = 0L
+        return downAt > 0L && SystemClock.uptimeMillis() - downAt >= android.view.ViewConfiguration.getLongPressTimeout()
+    }
+
+    internal fun beginDeleteSession(longPress: Boolean = false) {
+        if (deleteSessionActive) {
+            deleteRequestCount++
+            deleteLongPress = deleteLongPress || longPress
+            return
+        }
+        if (!isHostEditorTarget() || editorSecret) return
+        // 预编辑仅交给 Rime 删除。后续退格落到宿主时再建立完整事务。
+        val candidates = candidateState.value
+        if (candidates.inputText.isNotEmpty() || candidates.isComposing) return
+        invalidateEditorUndo()
+        val snapshot = readEditorSnapshot()
+        val before = readTextBeforeCursorWindowed()
+            ?: snapshot?.text?.take(minOf(snapshot.selectionStart, snapshot.selectionEnd)) ?: return
+        deleteSessionActive = true
+        deleteRequestCount = 1
+        deleteLongPress = longPress
+        deleteSessionId = editorUndoSession
+        deleteSessionBeforeText = before
+        deleteSessionBeforeCode = if (isInputTextInInputBox()) "" else candidateState.value.inputText
+        deleteSessionSnapshot = snapshot
+    }
+
+    /** 在退格批次排空后结算，一次长按生成一个事务。 */
+    internal fun finishDeleteSession() {
         if (!deleteSessionActive) return
         deleteSessionActive = false
-        val after = readTextBeforeCursorWindowed() ?: return
+        val requestCount = deleteRequestCount
+        val longPress = deleteLongPress
+        deleteRequestCount = 0
+        deleteLongPress = false
+        val before = deleteSessionSnapshot
+        deleteSessionSnapshot = null
+        if (deleteSessionId != editorUndoSession || !isHostEditorTarget()) return
+        val afterSnapshot = readEditorSnapshot()
         val afterCode = if (isInputTextInInputBox()) "" else candidateState.value.inputText
+        if (before != null && afterSnapshot != null && before.text != afterSnapshot.text) {
+            editorUndoHistory.record(editorUndoSession, before, afterSnapshot,
+                showPrompt = before.text.isNotEmpty() && afterSnapshot.text.isEmpty() &&
+                    DeleteUndo.shouldShowClearPrompt(requestCount, longPress))
+            syncClearUndoPrompt()
+            return
+        }
+        val after = readTextBeforeCursorWindowed() ?: return
         val removed = DeleteUndo.removedPrefix(deleteSessionBeforeText, after) +
             DeleteUndo.removedPrefix(deleteSessionBeforeCode, afterCode)
         if (removed.isEmpty()) return
@@ -4513,12 +4848,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         lastUndoAnchorText = after
     }
 
-    /**
-     * 撤回落点校验：光标前文本与入账时一致才允许回插（详见 [DeleteUndo.anchorMatches]）。
-     * 无锚（null）时放行。需主线程。
-     */
     internal fun isUndoAnchorValid(): Boolean =
-        DeleteUndo.anchorMatches(lastUndoAnchorText, readTextBeforeCursorWindowed())
+        isHostEditorTarget() && DeleteUndo.anchorMatches(lastUndoAnchorText, readTextBeforeCursorWindowed())
 
     /**
      * 删除光标前 count 个字符。

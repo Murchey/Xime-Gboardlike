@@ -147,6 +147,11 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     private var verticalSelectionSerial = 0L
 
     internal fun handleToolbarEditingAction(action: String) {
+        when (action) {
+            "dismiss_clear_undo" -> { service.dismissClearUndoPrompt(); return }
+            "undo", "redo", "clear_all" -> { service.dispatchKey(action); return }
+        }
+        service.keyRouter.finishDeleteBatch(invalidateUndo = true)
         val ic = service.currentInputConnection ?: return
         when (action) {
             "select_all" -> ic.performContextMenuAction(android.R.id.selectAll)

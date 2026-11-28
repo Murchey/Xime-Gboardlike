@@ -75,6 +75,8 @@ import com.kingzcheung.xime.settings.KeyBinding
 import com.kingzcheung.xime.settings.KeyboardKeyConfig
 import com.kingzcheung.xime.settings.KeyboardRow
 import com.kingzcheung.xime.settings.KeysConfigHelper
+import com.kingzcheung.xime.settings.FrostedGlassPreferences
+import com.kingzcheung.xime.ui.theme.GlassEffect
 import com.kingzcheung.xime.settings.RowAlign
 import com.kingzcheung.xime.keyboard.GestureAction
 
@@ -228,7 +230,11 @@ fun KeyboardLayout(
     val bubbleBgColor = palette.bubbleBgColor
     val kbKey = KeysConfigHelper.getKeyboardKeyConfig()
     val shadowParams = resolveKeyboardShadowParams()
-    val shadowEnabled = shadowParams.enabled
+    val glassConfig = FrostedGlassPreferences.read(context, uiState.isDarkTheme)
+    val glassKeysEnabled = GlassEffect.enabled && glassConfig.enabled &&
+        SettingsPreferences.getGlassBlurMode(context) == SettingsPreferences.GLASS_BLUR_MODE_IME_WINDOW
+    val glassKeyAlpha = glassConfig.keyOpacity
+    val shadowEnabled = shadowParams.enabled && !glassKeysEnabled
     val shadowElevation = shadowParams.elevation
     val shadowShapeRadius = shadowParams.shapeRadius
     val schemaName = uiState.schemaName
@@ -428,6 +434,8 @@ fun KeyboardLayout(
         LocalSemicolonFinal provides semicolonFinal,
         LocalLetterCaseSetting provides letterCaseSetting,
         LocalKeyCornerRadius provides qwertyCornerRadius,
+        LocalGlassKeyAlpha provides glassKeyAlpha,
+        LocalGlassKeysEnabled provides glassKeysEnabled,
         // 键面提示档与主键盘同一规则（退格的「清空」等提示的放大倍率与画法）
         LocalSwipeHintCorner provides swipeHintCornerFor(isLandscape, tabletParams),
         // 平板键面提示统一放大（字母上标/退格"清空"等所有键组件一致），手机为 1f

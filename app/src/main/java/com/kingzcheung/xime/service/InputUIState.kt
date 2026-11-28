@@ -71,6 +71,7 @@ data class InputUIState(
     val isCompact: Boolean = false,
     /** 编辑器存在选区：编辑面板据此在「全选 / 剪切」间切换（仿 fcitx5 updateSelection）。 */
     val hasSelection: Boolean = false,
+    val showClearUndoPrompt: Boolean = false,
     val isFloatingMode: Boolean = false,
     val floatingOffsetX: Int = 0,
     val floatingOffsetY: Int = 0,

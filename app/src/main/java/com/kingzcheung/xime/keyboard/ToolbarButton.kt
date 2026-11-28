@@ -7,6 +7,8 @@ import com.kingzcheung.xime.i18n.tr
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.LastPage
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.EmojiEmotions
@@ -100,6 +102,8 @@ enum class ToolbarButton(
     /** 键盘尺寸调节：用缩放箭头图标，和文本选择编辑的“工”字图标区分。 */
     KEYBOARD_RESIZE("keyboard_resize", tr(R.string.s_jianpandiaojie), Icons.Rounded.ZoomOutMap),
     SELECT_ALL("select_all", tr(R.string.s_quanxuan), Icons.Rounded.SelectAll),
+    UNDO("undo", tr(R.string.s_chexiao), Icons.AutoMirrored.Rounded.Undo),
+    REDO("redo", tr(R.string.s_zhongzuo), Icons.AutoMirrored.Rounded.Redo),
     COPY("copy", tr(R.string.s_fuzhi), Icons.Rounded.ContentCopy),
     PASTE("paste", tr(R.string.s_zhantie), Icons.Rounded.ContentPaste),
     HOME("home", tr(R.string.s_duanshou), Icons.Rounded.FirstPage),

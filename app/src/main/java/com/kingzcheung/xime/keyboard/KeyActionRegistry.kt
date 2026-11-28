@@ -122,7 +122,10 @@ object KeyActionRegistry {
             c.service.sendKeyEvent(KeyEvent.KEYCODE_TAB)
         }
         register("undo", ActionDomain.SERVICE, GestureAction.UNDO) { c, _ ->
-            c.service.performEditorMenuAction(android.R.id.undo)
+            c.service.dispatchKey("undo")
+        }
+        register("redo", ActionDomain.SERVICE, GestureAction.REDO) { c, _ ->
+            c.service.dispatchKey("redo")
         }
         register("none", ActionDomain.SERVICE, GestureAction.NONE) { _, _ -> }
         register("repeat", ActionDomain.SERVICE, GestureAction.REPEAT) { c, _ -> c.service.repeatLastInput() }

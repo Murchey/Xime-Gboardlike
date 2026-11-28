@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.settings.FrostedGlassPreferences
 import com.kingzcheung.xime.settings.SettingsPreferences
+import com.kingzcheung.xime.ui.theme.GlassBlurMode
 import com.kingzcheung.xime.ui.theme.KeyboardTopStyle
 
 /**
@@ -80,6 +81,9 @@ fun ThemeAdvancedAppearance() {
 fun ThemeAppearanceSection() {
     val context = LocalContext.current
     var glassOn by remember { mutableStateOf(SettingsPreferences.isGlassEffectEnabled(context)) }
+    var glassBlurMode by remember { mutableStateOf(
+        GlassBlurMode.fromPreference(SettingsPreferences.getGlassBlurMode(context))
+    ) }
     val glassDark = MaterialTheme.colorScheme.surface.luminance() < .5f
     var backgroundOpacity by remember(glassDark) {
         mutableFloatStateOf(FrostedGlassPreferences.read(context, glassDark).backgroundOpacity)
@@ -122,6 +126,41 @@ fun ThemeAppearanceSection() {
                     )
                 }
                 if (glassOn) {
+                    if (glassBlurMode == GlassBlurMode.IME_WINDOW) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = tr(R.string.s_boli_mohu_ime_jinggao),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Text(
+                        text = tr(R.string.s_boli_mohu_fangshi),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassBlurMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = glassBlurMode == mode,
+                                onClick = {
+                                    glassBlurMode = mode
+                                    SettingsPreferences.setGlassBlurMode(context, mode.preferenceValue)
+                                },
+                                label = {
+                                    Text(
+                                        tr(if (mode == GlassBlurMode.KEYBOARD_WINDOW) {
+                                            R.string.s_boli_mohu_jianpanquyu
+                                        } else {
+                                            R.string.s_boli_mohu_imechuangkou
+                                        })
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     val blurAvailable = remember {
                         android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && runCatching {
                             context.getSystemService(android.view.WindowManager::class.java)?.isCrossWindowBlurEnabled == true

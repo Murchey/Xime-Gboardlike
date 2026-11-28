@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -124,6 +125,8 @@ data class CandidateBarCallbacks(
     val onLogoClick: (() -> Unit)? = null,
     /** Gboard 式工具栏编辑入口（铅笔按钮）：打开定制工具栏拖动排布。 */
     val onEditToolbar: (() -> Unit)? = null,
+    val onUndoClear: (() -> Unit)? = null,
+    val onDismissUndoClear: (() -> Unit)? = null,
     val onBack: (() -> Unit)? = null,
     val onHideKeyboard: (() -> Unit)? = null,
     val onShowMoreCandidates: (() -> Unit)? = null,
@@ -157,6 +160,7 @@ fun CandidateBar(
     clipboardImageFileOf: ((ClipboardItem) -> File?)? = null,
     /** 滑动解码进行中：只叠加顶缘细条，不替换候选/工具栏内容。 */
     isDecoding: Boolean = false,
+    showClearUndoPrompt: Boolean = false,
 ) {
     val configuration = LocalConfiguration.current
     val isLandscape = !isFloatingMode && configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -305,6 +309,34 @@ fun CandidateBar(
             .padding(horizontal = horizontalPadding),
         verticalArrangement = Arrangement.Center
     ) {
+        if (showClearUndoPrompt) {
+            Row(
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                        .clickable { callbacks.onUndoClear?.invoke() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(tr(R.string.s_chexiao), color = visuals.accentColor)
+                }
+                Box(
+                    modifier = Modifier.size(44.dp)
+                        .clickable { callbacks.onDismissUndoClear?.invoke() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = tr(R.string.s_guanbitishi),
+                        tint = iconButtonTint,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+            return@Column
+        }
+
         if (isVoiceSticky) {
             // 常驻语音模式：候选栏显示语音引擎名 + 频谱。
             // 整条候选栏可点：轻触频谱即结束识别，不必非去点空格。

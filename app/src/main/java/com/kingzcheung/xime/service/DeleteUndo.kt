@@ -37,4 +37,8 @@ internal object DeleteUndo {
      */
     fun anchorMatches(anchor: String?, probe: String?): Boolean =
         anchor == null || probe == null || anchor == probe
+
+    /** 只有长按或同一删除手势产生多次删除请求时才显示清空提示。 */
+    fun shouldShowClearPrompt(deleteRequestCount: Int, longPress: Boolean): Boolean =
+        longPress || deleteRequestCount > 1
 }

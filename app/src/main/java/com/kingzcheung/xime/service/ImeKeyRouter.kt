@@ -96,6 +96,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
      */
     private fun sendTransformedResult(
         result: com.kingzcheung.xime.rime.RimeProcessResult,
+        editorSession: Long = service.editorUndoSession,
         afterUpdate: (suspend () -> Unit)? = null,
     ) {
         val transformed = service.candidateTransform.transformFor(result)
@@ -120,6 +121,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         val promoted = promoteCorrectionCandidates(baseCandidates, baseActions)
 
         service.uiEventChannel.trySend {
+            if (editorSession != service.editorUndoSession) return@trySend
             service.sessionController.updateUIWithResult(
                 result.copy(candidates = (promoted?.first?.toList() ?: baseCandidates).toTypedArray()),
                 promoted?.second ?: baseActions
@@ -151,6 +153,34 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         // 空键无任何按键语义，且下游 Rime 路由按 key[0] 取码（key.lowercase()[0]），
         // 空串会越界崩溃（2026-09-14 真机实证：滑动手势 commit 值为空时触发）。
         if (key.isEmpty()) return
+        if (key == "undo" || key == "redo" || key == "undo_clear") {
+            finishDeleteBatch()
+            val session = service.editorUndoSession
+            postRimeJob {
+                withContext(Dispatchers.Main) {
+                    if (session != service.editorUndoSession) return@withContext
+                    val hasInput = hasInputState(service.candidateState.value)
+                    if (key == "undo_clear" && hasInput) return@withContext
+                    val redo = key == "redo"
+                    if (!hasInput && service.performEditorUndo(redo)) return@withContext
+                    if (hasInput) service.invalidateEditorUndo()
+                    val text = service.lastClearedText
+                    if (!redo && text.isNotEmpty() && service.isUndoAnchorValid()) {
+                        service.currentInputConnection?.let { ic ->
+                            service.noteSelfWriteCaretDelta(text.length)
+                            if (ic.commitText(text, 1)) {
+                                service.lastClearedText = ""
+                                service.lastUndoAnchorText = null
+                            }
+                        }
+                    } else if (key != "undo_clear") {
+                        service.sendNativeEditorUndo(redo)
+                    }
+                }
+            }
+            return
+        }
+        if (key != "delete") finishDeleteBatch(invalidateUndo = key != "clear_all")
         // 敲键即视为"用户要正常输入"：结束还在跑的滑动解码，避免 loading 残影挡住操作
         service.abortGlideDecoding()
         // 引擎冷启动/切方案竞态：引擎未就绪时缓存按键，就绪后按序补发，避免"无法打字"
@@ -330,16 +360,12 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         }
         // 长按退格以固定频率重复派发，走合并路径，避免 keyJobs 堆积导致候选栏抖动
         if (key == "delete") {
-            // 删除会话开始（下滑撤回删除）：按下态已开账时为空操作；数字/符号等只发
-            // key、无按下态回调的键盘在此兜底开账（会话由后续按键/撤回请求结算）。
-            service.beginDeleteSession()
             handleDeleteKey()
             return
         }
-        // 按了别的键 → 上一段删除会话立即结算，避免"删除 → 打字 → 删除"被并成一段。
-        // 无活动会话时是一次布尔判断，热路径零开销。
-        service.finishDeleteSession()
+        val session = service.editorUndoSession
         val job = service.serviceScope.launch(service.keyProcessingDispatcher, start = CoroutineStart.LAZY) {
+            if (session != service.editorUndoSession) return@launch
             val state = service.uiState.value
             val candState = service.candidateState.value
             var needsUIUpdate = false
@@ -358,97 +384,25 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     service.executeCommand("show_ime_picker")
                 }
                 "clear_all" -> {
-                    // 上滑清空 = 多次退格快捷方式（对标主流输入法）：输入态只清输入态，空闲态清空全部已上屏。
-                    // 输入态判定见 hasInputState()——不能用 RIME getInput()，tryLocked 锁竞争时静默返回空。
                     if (hasInputState(candState)) {
-                        // 输入态：只清输入态（等价于 clear_composition），并记录 lastClearedText 供下滑撤回。
-                        // 需在 clearInputStateForKeys() 之前记录（该函数会清空 preeditText/inputText）。
                         val pendingEnglish = candState.pendingEnglishText
                         if (pendingEnglish.isNotEmpty()) {
-                            // 直接上屏模式：英文编码已逐字落盘，"清输入态"需回删屏上对应字符；
-                            // 校验光标前文本一致才删除并记录撤回，否则只清状态不动已上屏文本。
                             val removed = withContext(Dispatchers.Main) {
-                                val ic = service.currentInputConnection ?: return@withContext false
-                                val before = runCatching {
-                                    ic.getTextBeforeCursor(pendingEnglish.length, 0)?.toString()
-                                }.getOrNull()
-                                before == pendingEnglish && ic.deleteSurroundingText(pendingEnglish.length, 0)
+                                service.replaceBeforeCursor(pendingEnglish, "")
                             }
                             if (removed) service.lastClearedText = pendingEnglish
                         } else {
-                            // 撤回重放用 inputText（原始键入串）：preeditText 现为带回显分隔符的
-                            // 展示串（如 ni'hao），上屏必须无分隔符版本。T9 时 inputText 为合成显示态，
-                            // 与 preeditText 同值，行为不变。
                             service.lastClearedText = candState.inputText
                         }
                         clearInputStateForKeys()
+                        withContext(Dispatchers.Main) {
+                            service.lastUndoAnchorText = service.currentInputConnection
+                                ?.getTextBeforeCursor(XimeInputMethodService.UNDO_TEXT_WINDOW, 0)?.toString()
+                        }
                     } else {
-                        // 空闲态：清空输入框全部已上屏文本。
                         service.calculatorEngine.clear()
                         updateCalculatorCandidates()
-                        // 记录撤回内容：输入框模式 getTextBeforeCursor 已含 composing 区（与 inputText 同源，
-                        // 避免重复拼接）；候选栏模式输入框只有已上屏文本，需补候选栏编码 inputText。
-                        // 英文输入态已被 hasInputState() 拦截，此处 pendingEnglishText 恒为空，拼接仅作防御。
-                        val codeInInputBox = SettingsPreferences.getInputTextLocation(service) ==
-                            SettingsPreferences.INPUT_TEXT_INPUT_BOX
-                        val inputFieldText = withContext(Dispatchers.Main) {
-                            service.currentInputConnection?.getTextBeforeCursor(XimeInputMethodService.SAFE_TEXT_LIMIT, 0)?.toString() ?: ""
-                        }
-                        service.lastClearedText = when {
-                            codeInInputBox -> inputFieldText + candState.pendingEnglishText
-                            else -> inputFieldText + candState.inputText + candState.pendingEnglishText
-                        }
-                        // 清空 partial 累积，避免残留词被 buildT9DisplayState 拼进下一轮 preedit。
-                        service.t9PartialSegments.clear()
-                        service.rimeEngine.clearComposition()
-                        service.candidateState.value = service.candidateState.value.copy(
-                            candidates = emptyList(),
-                            candidateComments = emptyList(),
-                            associationCandidates = emptyList(),
-                            pendingEnglishText = "",
-                            inputText = "",
-                            isComposing = false,
-                            isShowingRecentClipboard = false,
-                            candidateActions = emptyList()
-                        )
-                        withContext(Dispatchers.Main) {
-                            service.currentInputConnection?.let {
-                                service.endComposingInputBox()
-                                // 删除输入框中所有文字
-                                val textLen = inputFieldText.length
-                                if (textLen > 0) {
-                                    it.deleteSurroundingText(textLen, 0)
-                                }
-                            }
-                        }
-                    }
-                    // 本次入账来自"清空"：不做落点校验（撤回语义与改动前逐字节一致）。
-                    // 置空锚同时防止上一段删除会话留下的锚误伤本次撤回。
-                    service.lastUndoAnchorText = null
-                    needsUIUpdate = true
-                }
-                "undo_clear" -> {
-                    // 下滑撤回 = 撤销"上滑清空 / 删除"，仅空闲态有效（输入态恢复会插入错误位置），
-                    // 判定与 clear_all 共用 hasInputState()。
-                    if (!hasInputState(candState)) {
-                        withContext(Dispatchers.Main) {
-                            // 长按连删后直接下滑撤回时，删除会话可能尚未结算（抬手事件与
-                            // 下滑手势同一帧）→ 先结账再读撤销槽。
-                            service.finishDeleteSession()
-                            val text = service.lastClearedText
-                            // 落点校验：删除会话入账时记录了光标前文本，若此后用户又打过字 /
-                            // 移过光标则位置已变，放弃本次撤回，避免把旧内容插错地方。
-                            val anchorOk = text.isNotEmpty() && service.isUndoAnchorValid()
-                            service.lastClearedText = ""
-                            service.lastUndoAnchorText = null
-                            val ic = service.currentInputConnection
-                            if (anchorOk && ic != null) {
-                                // newCursorPosition=1：光标停在撤回内容末尾；
-                                // 传 text.length 会被 clamp 到整段文本末尾。
-                                service.noteSelfWriteCaretDelta(text.length)
-                                ic.commitText(text, 1)
-                            }
-                        }
+                        withContext(Dispatchers.Main) { service.clearEditorText() }
                     }
                     needsUIUpdate = true
                 }
@@ -1072,9 +1026,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     /**
      * 退格键合并入口（主线程调用）。
      *
-     * 无退格任务在执行时启动一个；已有任务在执行/排队时只累加 [service.pendingDeleteCount]，
-     * 由执行中的任务完成后顺带排空。这样长按退格不会让 keyJobs 无限堆积，
-     * 候选栏 UI 更新保持平滑，抬手后最多多删 1~2 个字符。
+     * 同一批次只保持一个排队任务，重复请求由 [deleteBatch] 合并。
+     * 抬手或其他按键固定批次边界，补发请求在边界前排空。
      */
     internal fun handleDeleteKey() {
         // 五笔连打：先删候选栏里攒着的字，删空后才落进常规退格（也避免触发删除会话记账）
@@ -1085,60 +1038,59 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             )
             return
         }
-        val shouldLaunch = synchronized(service.deleteCoalesceLock) {
-            if (service.deleteJobActive) {
-                service.pendingDeleteCount++
-                false
-            } else {
-                service.deleteJobActive = true
-                true
-            }
-        }
-        if (!shouldLaunch) return
-        launchDeleteJob()
+        val longPress = service.consumeDeleteLongPress()
+        val session = service.editorUndoSession
+        deleteBatch.request { ticket -> launchDeleteJob(ticket, session, longPress) }
     }
 
-    /**
-     * 启动一个退格 job（keyJobs FIFO 保序）。完成后若仍有累积的退格请求，
-     * 通过 [maybeScheduleFollowUp] 排入下一个 job。这样 keyJobs 中至多有一个
-     * 退格 job 在执行/排队：既避免长按退格（~80ms 重复）超过 rime 退格吞吐时
-     * 把 keyJobs 堆满、导致候选栏 UI 以"迟到的跳帧"方式刷新（一闪一闪），
-     * 也保持与其它按键的相对顺序——合并的退格会在夹在中间的字母键之后执行。
-     */
-    internal fun launchDeleteJob() {
+    private val deleteBatch = DeleteKeyBatch()
+
+    private fun launchDeleteJob(ticket: Long, session: Long, longPress: Boolean = false) {
         val job = service.serviceScope.launch(service.keyProcessingDispatcher, start = CoroutineStart.LAZY) {
             try {
-                processDeleteKey()
+                if (session == service.editorUndoSession) processDeleteKey(session, longPress)
             } catch (t: Throwable) {
                 FileLogger.e(XimeInputMethodService.TAG, "processDeleteKey failed", t)
             } finally {
-                maybeScheduleFollowUp()
+                deleteBatch.complete(ticket) { nextTicket -> launchDeleteJob(nextTicket, session) }
             }
         }
         service.keyJobs.trySend(job)
     }
 
-    /** 若长按退格期间有累积的请求，排入下一个退格 job；否则结束合并状态。 */
-    internal fun maybeScheduleFollowUp() {
-        val shouldLaunch = synchronized(service.deleteCoalesceLock) {
-            if (service.pendingDeleteCount == 0) {
-                service.deleteJobActive = false
-                false
-            } else {
-                service.pendingDeleteCount--
-                true
+    internal fun cancelDeleteBatch() {
+        deleteBatch.cancel()
+    }
+
+    internal fun finishDeleteBatch(invalidateUndo: Boolean = false) {
+        val session = service.editorUndoSession
+        deleteBatch.boundary { pending ->
+            postRimeJob {
+                if (session != service.editorUndoSession) return@postRimeJob
+                repeat(pending) { processDeleteKey(session) }
+                withContext(Dispatchers.Main) {
+                    if (session != service.editorUndoSession) return@withContext
+                    service.finishDeleteSession()
+                    if (invalidateUndo) service.invalidateEditorUndo()
+                }
             }
-        }
-        if (shouldLaunch) {
-            launchDeleteJob()
         }
     }
 
     /** 单次退格处理（service.keyProcessingDispatcher 上执行）。 */
-    internal suspend fun processDeleteKey() {
+    internal suspend fun processDeleteKey(session: Long, longPress: Boolean = false) {
+        if (session != service.editorUndoSession) return
+        withContext(Dispatchers.Main) {
+            if (session != service.editorUndoSession) return@withContext
+            service.beginDeleteSession(longPress)
+        }
+        if (session != service.editorUndoSession) return
         // 快捷发送表单显示：退格按焦点路由到表单内 EditText（与单击退格同一路径），不进入 Rime
         if (service.uiState.value.showQuickSendForm) {
-            withContext(Dispatchers.Main) { service.deleteInQuickSendForm() }
+            withContext(Dispatchers.Main) {
+                if (session != service.editorUndoSession) return@withContext
+                service.deleteInQuickSendForm()
+            }
             return
         }
         val candState = service.candidateState.value
@@ -1156,6 +1108,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         val layoutState = service.keyboardViewModel.keyboardState.value
         if (layoutState is KeyboardLayoutState.Number || layoutState is KeyboardLayoutState.Symbol) {
             withContext(Dispatchers.Main) {
+                if (session != service.editorUndoSession) return@withContext
                 service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             }
         } else when {
@@ -1190,6 +1143,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 val newPending = candState.pendingEnglishText.dropLast(1)
                 if (newPending.isNotEmpty()) {
                     withContext(Dispatchers.Main) {
+                        if (session != service.editorUndoSession) return@withContext
                         service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
                         service.candidateState.value = service.candidateState.value.copy(
                             pendingEnglishText = newPending,
@@ -1203,12 +1157,14 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         service.serviceScope.launch {
                             val candidates = service.predictionManager.getEnglishAssociations(newPending, PredictionManager.MAX_ASSOCIATION_COUNT)
                             withContext(Dispatchers.Main) {
+                                if (session != service.editorUndoSession) return@withContext
                                 service.candidateState.value = service.candidateState.value.copy(associationCandidates = candidates)
                             }
                         }
                     }
                 } else {
                     withContext(Dispatchers.Main) {
+                        if (session != service.editorUndoSession) return@withContext
                         service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
                         service.candidateState.value = service.candidateState.value.copy(
                             pendingEnglishText = "",
@@ -1219,6 +1175,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                             candidateActions = emptyList()
                         )
                     }
+                    if (session != service.editorUndoSession) return
                     // 选词结束（无候选/联想）时收起展开页。
                     service.maybeCollapseCandidatePage()
                 }
@@ -1240,7 +1197,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         service.rimeEngine.clearComposition()
                         service.editingCaretPos = -1
                     }
-                    sendTransformedResult(result) { if (service.calculatorEngine.isActive()) updateCalculatorCandidates() }
+                    if (session != service.editorUndoSession) return
+                    sendTransformedResult(result, editorSession = session) { if (service.calculatorEngine.isActive()) updateCalculatorCandidates() }
                 } else {
                     service.rimeEngine.processKey(0xff08, 0)
                     val result = service.rimeEngine.getProcessResult(true)
@@ -1252,6 +1210,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         if (service.t9PartialSegments.isNotEmpty()) {
                             val len = service.t9PartialSegments.last().text.length
                             withContext(Dispatchers.Main) {
+                                if (session != service.editorUndoSession) return@withContext
                                 if (SettingsPreferences.getInputTextLocation(service)
                                     == SettingsPreferences.INPUT_TEXT_INPUT_BOX) {
                                     service.endComposingInputBox()
@@ -1259,6 +1218,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                     service.deleteBeforeCursor(len)
                                 }
                             }
+                            if (session != service.editorUndoSession) return
                             // undo 联动：撤销段时回滚用户词典调频。
                             val undone = service.t9PartialSegments.removeLastOrNull()
                             if (undone != null) {
@@ -1266,12 +1226,14 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                             }
                         }
                     }
-                    sendTransformedResult(result) { if (service.calculatorEngine.isActive()) updateCalculatorCandidates() }
+                    if (session != service.editorUndoSession) return
+                    sendTransformedResult(result, editorSession = session) { if (service.calculatorEngine.isActive()) updateCalculatorCandidates() }
                 }
             }
 
             // 3. 联想词或剪贴板：仅清空候选栏，不回删已上屏字符
             candState.associationCandidates.isNotEmpty() || candState.isShowingRecentClipboard -> {
+                if (session != service.editorUndoSession) return
                 service.candidateState.value = service.candidateState.value.copy(
                     candidates = emptyList(),
                     candidateComments = emptyList(),
@@ -1287,6 +1249,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 service.predictionManager.deleteLastChar()
 
                 withContext(Dispatchers.Main) {
+                    if (session != service.editorUndoSession) return@withContext
                     service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
                 }
 

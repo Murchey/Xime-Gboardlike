@@ -288,6 +288,7 @@
     <string name="s_zhengzaishibie">正在识别...</string>
     <string name="s_shibiechucuo">识别出错</string>
     <string name="s_chexiao">撤销</string>
+    <string name="s_zhongzuo">重做</string>
     <string name="s_songkaijieshu">松开结束</string>
     <string name="s_guanbimianban">关闭面板</string>
     <string name="s_tuichuduoxuan">退出多选</string>
@@ -1255,6 +1256,10 @@
     <string name="s_boli_fanwei">玻璃作用范围</string>
     <string name="s_bolixiaoguo">玻璃效果</string>
     <string name="s_boli_mohu_bukeyong">当前系统未开启跨窗口模糊（安卓 12 以下或省电模式），键盘改用不透明背板</string>
+    <string name="s_boli_mohu_fangshi">模糊实现方式</string>
+    <string name="s_boli_mohu_jianpanquyu">键盘区域</string>
+    <string name="s_boli_mohu_imechuangkou">IME 主窗口（实验）</string>
+    <string name="s_boli_mohu_ime_jinggao">实验性主窗口模糊：当前无法安全限定到键盘区域，已禁用全窗模糊并使用不透明背板</string>
     <string name="s_bolixiaoguo_fu">键面半透明，透出下层应用画面；安卓 12+ 生效</string>
     <string name="s_waiguan_gaojishezhi">高级设置</string>
     <string name="s_anjianxingzhuang">按键形状</string>

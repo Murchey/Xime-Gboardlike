@@ -453,6 +453,21 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
         FrostedGlassPreferences.writeEnabled(context, enabled)
     }
 
+    /** IME 背景模糊实现方式，默认沿用键盘区域子窗口。 */
+    const val KEY_GLASS_BLUR_MODE = "glass_blur_mode"
+    const val GLASS_BLUR_MODE_KEYBOARD = "keyboard"
+    const val GLASS_BLUR_MODE_IME_WINDOW = "ime_window"
+
+    fun getGlassBlurMode(context: Context): String =
+        getPrefs(context).getString(KEY_GLASS_BLUR_MODE, GLASS_BLUR_MODE_KEYBOARD)
+            ?.takeIf { it == GLASS_BLUR_MODE_IME_WINDOW } ?: GLASS_BLUR_MODE_KEYBOARD
+
+    fun setGlassBlurMode(context: Context, mode: String) {
+        val value = if (mode == GLASS_BLUR_MODE_IME_WINDOW) GLASS_BLUR_MODE_IME_WINDOW
+        else GLASS_BLUR_MODE_KEYBOARD
+        getPrefs(context).edit().putString(KEY_GLASS_BLUR_MODE, value).apply()
+    }
+
     /** 按键形状 id（见 [com.kingzcheung.xime.ui.theme.KeyShape]）。 */
     const val KEY_KEY_SHAPE = "key_shape"
 

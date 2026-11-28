@@ -12,6 +12,25 @@ import org.junit.Test
  */
 class DeleteUndoTest {
 
+    @Test
+    fun shortPressDeletingLastCharacterDoesNotShowPrompt() {
+        assertFalse(DeleteUndo.shouldShowClearPrompt(1, false))
+        val history = EditorUndoHistory()
+        val before = EditorSnapshot("字", 1, 1)
+        val after = EditorSnapshot("", 0, 0)
+        history.record(1, before, after, DeleteUndo.shouldShowClearPrompt(1, false))
+        assertEquals(null, history.prompt)
+        assertTrue(history.apply(1, after, false) { _, target -> target == before })
+    }
+
+    @Test
+    fun longPressOrRepeatedDeletesShowPrompt() {
+        assertTrue(DeleteUndo.shouldShowClearPrompt(1, true))
+        assertTrue(DeleteUndo.shouldShowClearPrompt(2, false))
+        assertTrue(DeleteUndo.shouldShowClearPrompt(20, false))
+        assertFalse(DeleteUndo.shouldShowClearPrompt(0, false))
+    }
+
     // ── removedPrefix ──
 
     @Test

@@ -515,6 +515,7 @@ fun KeyboardView(
                 // 候选栏图片候选的缩略图文件（不存在返回 null → 渲染占位图标）
                 clipboardImageFileOf = { item -> viewModel.clipboardManager.imageFileOf(item) },
                 isDecoding = cs.isGlideDecoding,
+                showClearUndoPrompt = state.showClearUndoPrompt,
                 isVoiceSticky = state.voiceSticky,
                 voiceAmplitude = voiceAmplitudeState.value,
                 voiceSpectrum = voiceSpectrumState.value,
@@ -556,6 +557,8 @@ fun KeyboardView(
                             ToolbarButton.SCHEMA -> ({ viewModel.showOverlay(OverlayRoute.SchemaList, listOf(OverlayRoute.Menu)) })
                             ToolbarButton.QUICK_PHRASE -> ({ viewModel.showOverlay(OverlayRoute.Clipboard(QUICK_SEND_TAB)) })
                             ToolbarButton.SYMBOL -> ({ viewModel.showOverlay(OverlayRoute.Symbol) })
+                            ToolbarButton.UNDO -> ({ callbacks.onToolbarEditingAction?.invoke("undo") })
+                            ToolbarButton.REDO -> ({ callbacks.onToolbarEditingAction?.invoke("redo") })
                             ToolbarButton.SELECT_ALL -> ({ callbacks.onToolbarEditingAction?.invoke("select_all") })
                             ToolbarButton.COPY -> ({ callbacks.onToolbarEditingAction?.invoke("copy") })
                             ToolbarButton.PASTE -> ({ callbacks.onToolbarEditingAction?.invoke("paste") })
@@ -622,6 +625,8 @@ fun KeyboardView(
                 ),
                 callbacks = CandidateBarCallbacks(
                     onClipboardItemSelect = callbacks.onClipboardItemSelect,
+                    onUndoClear = { callbacks.onToolbarEditingAction?.invoke("undo") },
+                    onDismissUndoClear = { callbacks.onToolbarEditingAction?.invoke("dismiss_clear_undo") },
                     // 常驻语音：点按候选栏频谱区域结束识别。
                     // 复用 onVoiceModeChange(false) 而非 onVoiceStickyToggle——
                     // 前者就是"轻触空格结束"走的同一条路径（含震动反馈）。
@@ -1591,6 +1596,8 @@ fun KeyboardView(
                                         ToolbarButton.SCHEMA -> viewModel.showOverlay(OverlayRoute.SchemaList, listOf(OverlayRoute.Menu))
                                         ToolbarButton.QUICK_PHRASE -> viewModel.showOverlay(OverlayRoute.Clipboard(QUICK_SEND_TAB))
                                         ToolbarButton.SYMBOL -> viewModel.showOverlay(OverlayRoute.Symbol)
+                                        ToolbarButton.UNDO -> callbacks.onToolbarEditingAction?.invoke("undo")
+                                        ToolbarButton.REDO -> callbacks.onToolbarEditingAction?.invoke("redo")
                                         ToolbarButton.SELECT_ALL -> callbacks.onToolbarEditingAction?.invoke("select_all")
                                         ToolbarButton.COPY -> callbacks.onToolbarEditingAction?.invoke("copy")
                                         ToolbarButton.PASTE -> callbacks.onToolbarEditingAction?.invoke("paste")

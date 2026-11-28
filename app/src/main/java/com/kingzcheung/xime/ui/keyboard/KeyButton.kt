@@ -5,6 +5,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
@@ -101,6 +103,31 @@ internal val LocalKeyFontScale = staticCompositionLocalOf { 1f }
 /** 按键圆角半径，由各布局在根层通过 CompositionLocalProvider 提供。
  *  独立于 shadow.shape_radius，为统一配置化而设。 */
 val LocalKeyCornerRadius = staticCompositionLocalOf { 8.dp }
+
+val LocalGlassKeyAlpha = staticCompositionLocalOf { 1f }
+val LocalGlassKeysEnabled = staticCompositionLocalOf { false }
+
+internal fun capGlassKeyAlpha(color: Color, limit: Float, enabled: Boolean): Color {
+    val alphaLimit = limit.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
+    return if (enabled && color.alpha > alphaLimit) color.copy(alpha = alphaLimit) else color
+}
+
+@Composable
+internal fun glassFill(color: Color): Color =
+    capGlassKeyAlpha(color, LocalGlassKeyAlpha.current, LocalGlassKeysEnabled.current)
+
+@Composable
+internal fun Modifier.glassRim(shape: Shape): Modifier {
+    if (!LocalGlassKeysEnabled.current || LocalGlassKeyAlpha.current >= 0.99f) return this
+    val strength = 0.6f
+    val edge = Brush.linearGradient(
+        0.00f to Color.White.copy(alpha = 0.38f * strength),
+        0.30f to Color.White.copy(alpha = 0.16f * strength),
+        0.52f to Color.Transparent,
+        1.00f to Color.Transparent,
+    )
+    return border(BorderStroke(0.9.dp, edge), shape)
+}
 
 
 /** 按键内容随按键实际高度放大；手机尺寸下保持原字号。 */
@@ -673,12 +700,13 @@ fun KeyButton(
             }
             .clip(keyClipShape)
             .background(
-                when {
+                glassFill(when {
                     isPressed -> LocalKeyPressedBackgroundColor.current ?: pressOverlay(backgroundColor)
                     isHighlighted -> backgroundColor.copy(alpha = 0.8f)
                     else -> backgroundColor
-                }
+                })
             )
+            .glassRim(keyClipShape)
             // 按下描边：Gboard 只有键面提亮、不描边；经典样式保留高对比描边，
             // 让浅色主题白键也能一眼看出「确实按到了」。
             .then(
@@ -1216,11 +1244,12 @@ fun SwipeableKeyButton(
             .then(shadowModifier)
             .clip(keyClipShape)
             .background(
-                if (isPressed) LocalKeyPressedBackgroundColor.current
+                glassFill(if (isPressed) LocalKeyPressedBackgroundColor.current
                     ?: pressedKeyColor(backgroundColor, LocalKeyPressHighlightColor.current)
                 else if (isHighlighted) backgroundColor.copy(alpha = 0.8f)
-                else backgroundColor
+                else backgroundColor)
             )
+            .glassRim(keyClipShape)
             .keySemantics(a11yDescription, a11yState) { currentOnClick() },
         contentAlignment = if (layoutMode == ButtonLayout.COMPACT) Alignment.TopStart else Alignment.Center
     ) {
@@ -1607,10 +1636,11 @@ fun IconKeyButton(
             .then(shadowModifier)
             .clip(keyClipShape)
             .background(
-                if (isPressed) darkenColor(backgroundColor, 0.1f)
+                glassFill(if (isPressed) darkenColor(backgroundColor, 0.1f)
                 else if (isHighlighted) darkenColor(backgroundColor, 0.2f)
-                else backgroundColor
+                else backgroundColor)
             )
+            .glassRim(keyClipShape)
             .keySemantics(a11yDescription, a11yState) { currentOnClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -2121,12 +2151,13 @@ fun SwipeableIconKeyButton(
             }
             .clip(keyClipShape)
             .background(
-                when {
+                glassFill(when {
                     isPressed -> LocalKeyPressedBackgroundColor.current ?: pressOverlay(backgroundColor)
                     isHighlighted -> backgroundColor.copy(alpha = 0.8f)
                     else -> backgroundColor
-                }
+                })
             )
+            .glassRim(keyClipShape)
             // 按下描边：Gboard 只有键面提亮、不描边；经典样式保留高对比描边，
             // 让浅色主题白键也能一眼看出「确实按到了」。
             .then(
@@ -2594,7 +2625,8 @@ fun SwipeableKeyButtonLandscape(
             .padding(LocalKeyVisualPadding.current)
             .then(shadowModifier)
             .clip(keyClipShape)
-            .background(if (isPressed) darkenColor(backgroundColor) else backgroundColor),
+            .background(glassFill(if (isPressed) darkenColor(backgroundColor) else backgroundColor))
+            .glassRim(keyClipShape),
         contentAlignment = Alignment.TopStart
     ) {
         val contentScale = adaptiveKeyContentScale(
