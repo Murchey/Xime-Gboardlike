@@ -698,6 +698,16 @@ fun PluginEmojiButton(
     val buttonBackgroundColor = if (isLightTheme) Color.White.copy(alpha = 0.8f)
     else Color.LightGray.copy(alpha = 0.15f)
     val contentColor = if (isLightTheme) Color.Black else textColor
+    // 重组时复用图片请求。
+    val imageRequest = remember(context, emojiItem.imageUrl) {
+        emojiItem.imageUrl?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                // 高频网格滚动场景：关闭渐显动画，降低加载突发期的重绘压力
+                .crossfade(false)
+                .build()
+        }
+    }
 
     Box(
         modifier = modifier
@@ -714,11 +724,7 @@ fun PluginEmojiButton(
     ) {
         if (emojiItem.imageUrl != null) {
             AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(emojiItem.imageUrl)
-                    // 高频网格滚动场景：关闭渐显动画，降低加载突发期的重绘压力
-                    .crossfade(false)
-                    .build(),
+                model = imageRequest,
                 contentDescription = emojiItem.text,
                 modifier = Modifier
                     .fillMaxSize()

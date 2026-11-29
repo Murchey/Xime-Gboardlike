@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.ui.emoji
 
 import com.kingzcheung.xime.R
+import com.kingzcheung.xime.data.EmojiCategory
 import com.kingzcheung.xime.data.EmojiData
 import com.kingzcheung.xime.data.EmojiSearch
 import com.kingzcheung.xime.data.RecentUsageStore
@@ -8,6 +9,7 @@ import com.kingzcheung.xime.i18n.tr
 import com.kingzcheung.xime.plugin.ExtensionManager
 import com.kingzcheung.xime.ui.keyboard.EmojiCategoryTab
 import com.kingzcheung.xime.ui.keyboard.PluginEmojiButton
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,11 +17,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,16 +43,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -62,7 +63,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -148,7 +148,6 @@ fun EmojiPanelArea(
         results = if (query.isBlank()) emptyList()
         else withContext(Dispatchers.Default) { EmojiSearch.search(query, builtins, dictionary) }
     }
-    var selectedBookmark by remember(activePlugin, pageCategories) { mutableIntStateOf(0) }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val sectionStarts = remember(activePlugin, pageCategories, recent) {
@@ -161,19 +160,10 @@ fun EmojiPanelArea(
         )
     }
     LaunchedEffect(activePlugin, searching) { gridState.scrollToItem(0) }
-    LaunchedEffect(gridState, searching, sectionStarts) {
-        if (!searching) {
-            snapshotFlow { gridState.firstVisibleItemIndex }.collectLatest { first ->
-                selectedBookmark = EmojiPickerIndex.selectedSection(sectionStarts, first)
-            }
-        }
-    }
     fun selectEmoji(emoji: String) {
         recent = RecentUsageStore.record(context, RecentUsageStore.KEY_RECENT_EMOJIS, emoji)
         onSelect(emoji)
     }
-
-    val searchMode = EmojiSearchInput.searchMode
 
     Column(
         modifier = modifier
@@ -240,46 +230,19 @@ fun EmojiPanelArea(
             }
         }
         if (!searching) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (activePlugin == null) item {
-                    EmojiCategoryTab(
-                        icon = "🕘",
-                        pluginIcon = null,
-                        isSelected = selectedBookmark == 0,
-                        onClick = {
-                            selectedBookmark = 0
-                            scope.launch { gridState.scrollToItem(sectionStarts.getOrElse(0) { 0 }) }
-                        },
-                        backgroundColor = Color.Transparent,
-                        textColor = textColor,
-                        selectedBackgroundColor = accentColor.copy(alpha = 0.3f),
-                        modifier = Modifier.size(30.dp),
-                    )
-                }
-                rowItemsIndexed(pageCategories) { index, category ->
-                    val target = index + if (activePlugin == null) 1 else 0
-                    Box(Modifier.semantics { contentDescription = category.name }) {
-                        EmojiCategoryTab(
-                            icon = category.icon,
-                            pluginIcon = category.pluginIcon,
-                            isSelected = selectedBookmark == target,
-                            onClick = {
-                                selectedBookmark = target
-                                scope.launch { gridState.scrollToItem(sectionStarts.getOrElse(target) { 0 }) }
-                            },
-                            backgroundColor = Color.Transparent,
-                            textColor = textColor,
-                            selectedBackgroundColor = accentColor.copy(alpha = 0.3f),
-                            modifier = Modifier.size(30.dp),
-                        )
-                    }
-                }
-            }
+            // 单独一层：网格滚动位置只在这里被读取，
+            // 分类选中态变化只让本行重组，不把整块面板拖进重组。
+            EmojiCategoryRow(
+                gridState = gridState,
+                sectionStarts = sectionStarts,
+                pageCategories = pageCategories,
+                showRecentTab = activePlugin == null,
+                textColor = textColor,
+                accentColor = accentColor,
+                onSelectSection = { target ->
+                    scope.launch { gridState.scrollToItem(sectionStarts.getOrElse(target) { 0 }) }
+                },
+            )
         }
         HorizontalDivider(color = textColor.copy(alpha = 0.12f))
         LazyVerticalGrid(
@@ -291,47 +254,55 @@ fun EmojiPanelArea(
             if (searching) {
                 // 刚进搜索态还没输入时提示可打字，不要显示成"无结果"
                 if (query.isBlank()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
                         PickerEmpty(tr(R.string.s_shuruguanjiancisousuo))
                     }
                 } else if (results.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
                         PickerEmpty(tr(R.string.s_meiyou_sousuo_jieguo))
                     }
                 }
-                items(results, key = { "s:" + it }) { emoji ->
+                items(results, key = { "s:" + it }, contentType = { "emoji" }) { emoji ->
                     PickerEmoji(emoji, textColor) { selectEmoji(emoji) }
                 }
             } else if (activePlugin == null) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "heading") {
                     PickerHeading(tr(R.string.s_zuijinshiyong), textColor)
                 }
-                if (recent.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                if (recent.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
                     PickerEmpty(tr(R.string.s_zanwuzuijinshiyong))
                 }
-                items(recent, key = { "r:" + it }) { emoji ->
+                items(recent, key = { "r:" + it }, contentType = { "emoji" }) { emoji ->
                     PickerEmoji(emoji, textColor) { selectEmoji(emoji) }
                 }
                 pageCategories.forEachIndexed { index, category ->
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "heading") {
                         PickerHeading(category.name, textColor)
                     }
-                    items(category.emojis, key = { "b:$index:$it" }) { emoji ->
+                    items(
+                        items = category.emojis,
+                        key = { "b:$index:$it" },
+                        contentType = { "emoji" },
+                    ) { emoji ->
                         PickerEmoji(emoji, textColor) { selectEmoji(emoji) }
                     }
                 }
             } else {
-                pageCategories.forEach { category ->
+                pageCategories.forEachIndexed { categoryIndex, category ->
                     val matches = category.emojiItems.orEmpty()
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "heading") {
                         PickerHeading(category.name, textColor)
                     }
-                    if (matches.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                        PickerEmpty(tr(R.string.s_zanwuzuijinshiyong))
+                    if (matches.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {
+                            PickerEmpty(tr(R.string.s_zanwuzuijinshiyong))
+                        }
                     }
                     items(
                         items = matches,
-                        key = { "p:" + category.pluginId + ":" + category.name + ":" + it.id },
+                        key = { "p:" + categoryIndex + ":" + category.pluginId + ":" + category.name + ":" + it.id },
+                        // 分别复用图片和文本的组合结构。
+                        contentType = { if (it.imageUrl != null) "plugin-image" else "plugin-text" },
                     ) { item ->
                         PluginEmojiButton(
                             emojiItem = item,
@@ -380,6 +351,65 @@ fun EmojiPanelArea(
     }
 }
 
+/**
+ * 分类栏。滚动位置 → 当前分类的推导放在这一层内部：
+ * 只有这里读取网格滚动状态，选中态变化只重组该行，不波及表情网格。
+ */
+@Composable
+private fun EmojiCategoryRow(
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    sectionStarts: List<Int>,
+    pageCategories: List<EmojiCategory>,
+    showRecentTab: Boolean,
+    textColor: Color,
+    accentColor: Color,
+    onSelectSection: (Int) -> Unit,
+) {
+    val selectedBookmark by remember(gridState, sectionStarts) {
+        derivedStateOf {
+            EmojiPickerIndex.selectedSection(sectionStarts, gridState.firstVisibleItemIndex)
+        }
+    }
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showRecentTab) item(key = "recent", contentType = "category") {
+            EmojiCategoryTab(
+                icon = "🕘",
+                pluginIcon = null,
+                isSelected = selectedBookmark == 0,
+                onClick = { onSelectSection(0) },
+                backgroundColor = Color.Transparent,
+                textColor = textColor,
+                selectedBackgroundColor = accentColor.copy(alpha = 0.3f),
+                modifier = Modifier.size(30.dp),
+            )
+        }
+        rowItemsIndexed(
+            items = pageCategories,
+            key = { index, category -> "cat:$index:" + category.pluginId + ":" + category.name },
+            contentType = { _, _ -> "category" },
+        ) { index, category ->
+            val target = index + if (showRecentTab) 1 else 0
+            Box(Modifier.semantics { contentDescription = category.name }) {
+                EmojiCategoryTab(
+                    icon = category.icon,
+                    pluginIcon = category.pluginIcon,
+                    isSelected = selectedBookmark == target,
+                    onClick = { onSelectSection(target) },
+                    backgroundColor = Color.Transparent,
+                    textColor = textColor,
+                    selectedBackgroundColor = accentColor.copy(alpha = 0.3f),
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun PickerHeading(title: String, textColor: Color) {
     Text(
@@ -400,14 +430,36 @@ private fun PickerEmpty(message: String) {
     )
 }
 
+/** 表情格子的最小高度。 */
+private val EmojiCellHeight = 40.dp
+
 @Composable
 private fun PickerEmoji(emoji: String, textColor: Color, onClick: () -> Unit) {
-    Box(
-        Modifier
+    val density = LocalDensity.current
+    val textSizePx = with(density) { 24.sp.toPx() }
+    val paint = remember(textSizePx, textColor) {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = textSizePx
+            color = textColor.toArgb()
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT
+        }
+    }
+    val fontMetrics = remember(paint) { paint.fontMetrics }
+    val baselineOffset = -(fontMetrics.ascent + fontMetrics.descent) / 2f
+    val cellHeight = with(density) {
+        (fontMetrics.bottom - fontMetrics.top).toDp().coerceAtLeast(EmojiCellHeight)
+    }
+    // 固定格子内直接绘制，省去每个表情的段落排版。
+    Canvas(
+        modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 40.dp)
+            .height(cellHeight)
             .clickable(onClick = onClick)
             .semantics { contentDescription = emoji },
-        contentAlignment = Alignment.Center,
-    ) { Text(emoji, fontSize = 24.sp, color = textColor, maxLines = 1) }
+    ) {
+        drawContext.canvas.nativeCanvas.drawText(
+            emoji, size.width / 2f, size.height / 2f + baselineOffset, paint,
+        )
+    }
 }
