@@ -120,13 +120,15 @@ internal fun glassFill(color: Color): Color =
 internal fun Modifier.glassRim(shape: Shape): Modifier {
     if (!LocalGlassKeysEnabled.current || LocalGlassKeyAlpha.current >= 0.99f) return this
     val strength = 0.6f
-    val edge = Brush.linearGradient(
-        0.00f to Color.White.copy(alpha = 0.38f * strength),
-        0.30f to Color.White.copy(alpha = 0.16f * strength),
-        0.52f to Color.Transparent,
-        1.00f to Color.Transparent,
+    // 顶边迎光、底边保留余光，宽键沿水平方向保持一致亮度。
+    val edge = Brush.verticalGradient(
+        0.00f to Color.White.copy(alpha = 0.40f * strength),
+        0.16f to Color.White.copy(alpha = 0.06f * strength),
+        0.50f to Color.Transparent,
+        0.85f to Color.White.copy(alpha = 0.03f * strength),
+        1.00f to Color.White.copy(alpha = 0.17f * strength),
     )
-    return border(BorderStroke(0.9.dp, edge), shape)
+    return border(BorderStroke(0.85.dp, edge), shape)
 }
 
 
