@@ -539,7 +539,6 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                 service.keyboardViewModel.dispatch(
                     com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction.AsciiModeChanged(ascii, schemaId)
                 )
-                Toast.makeText(service, tr(R.string.s_yiqiehuanshurufangan), Toast.LENGTH_SHORT).show()
             }
             service.sessionController.updateSchemaName()
         } catch (e: kotlinx.coroutines.CancellationException) {

@@ -122,6 +122,25 @@ class EmojiSearchInputTest {
     }
 
     @Test
+    fun `有搜索内容时收起键盘保留面板和结果并可重新输入`() {
+        EmojiSearchInput.open()
+        EmojiSearchInput.enterSearch()
+        EmojiSearchInput.handleKey("s", false)
+        EmojiSearchInput.handleKey("m", false)
+
+        assertTrue(EmojiSearchInput.hideSearchKeyboard())
+        assertTrue(EmojiSearchInput.keyboardHidden)
+        assertTrue(EmojiSearchInput.panelOpen)
+        assertTrue(EmojiSearchInput.searchMode)
+        assertEquals("sm", EmojiSearchInput.query)
+        assertFalse(EmojiSearchInput.hideSearchKeyboard())
+
+        EmojiSearchInput.enterSearch()
+        assertFalse(EmojiSearchInput.keyboardHidden)
+        assertEquals("sm", EmojiSearchInput.query)
+    }
+
+    @Test
     fun closeAndReopenRejectsPreviousSearchCommit() {
         EmojiSearchInput.open()
         EmojiSearchInput.enterSearch()

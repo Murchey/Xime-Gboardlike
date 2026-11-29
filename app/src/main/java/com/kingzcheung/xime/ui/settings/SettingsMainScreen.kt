@@ -79,6 +79,7 @@ fun SettingsMainContent(
     onNavigateToKeyEffect: () -> Unit,
     onNavigateToLayoutDisplay: () -> Unit,
     onNavigateToKeyboardLayout: () -> Unit = {},
+    onNavigateToLanguageSwitchTable: () -> Unit = {},
     onNavigateToDictionary: () -> Unit,
     onNavigateToPlugins: () -> Unit,
     onNavigateToModelLocal: () -> Unit = {},
@@ -169,6 +170,12 @@ fun SettingsMainContent(
                         summary = currentSchemaSummary,
                         icon = Icons.TwoTone.KeyboardAlt,
                         onClick = onNavigateToSchema,
+                    )
+                    SettingsNavRow(
+                        title = tr(R.string.language_switch_table_title),
+                        summary = tr(R.string.language_switch_table_summary),
+                        icon = Icons.TwoTone.Sort,
+                        onClick = onNavigateToLanguageSwitchTable,
                     )
                     SettingsNavRow(
                         title = tr(R.string.s_jianpanbujushezhi),

@@ -334,7 +334,8 @@ fun KeyboardView(
         // 表情面板两种形态：浏览态键盘收起、面板独占内容区；搜索态面板只占键盘上方一条。
         // 声明提前到 Column 之前：候选栏、键位区、面板三处都要读。
         val emojiSearchMode = com.kingzcheung.xime.ui.emoji.EmojiSearchInput.searchMode
-        val emojiBrowseMode = state.showEmojiPanel && !emojiSearchMode
+        val emojiKeyboardHidden = com.kingzcheung.xime.ui.emoji.EmojiSearchInput.keyboardHidden
+        val emojiBrowseMode = state.showEmojiPanel && (!emojiSearchMode || emojiKeyboardHidden)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -418,7 +419,7 @@ fun KeyboardView(
                     accentColor = accentColor,
                     cardColor = keyboardBgColor,
                     // 浏览态键盘收起，面板占满内容区；搜索态只占键盘上方一小条。
-                    browseHeightDp = if (emojiSearchMode) {
+                    browseHeightDp = if (emojiSearchMode && !emojiKeyboardHidden) {
                         com.kingzcheung.xime.ui.emoji.EMOJI_PANEL_SEARCH_HEIGHT_DP
                     } else {
                         com.kingzcheung.xime.ui.emoji.emojiPanelBrowseHeightDp(
@@ -724,7 +725,9 @@ fun KeyboardView(
                     onHideKeyboard = {
                         onHapticFeedback?.invoke()
                         callbacks.onHideKeyboard?.invoke()
-                        viewModel.resetKeyboard(state.isAsciiMode, state.currentSchemaId)
+                        if (!com.kingzcheung.xime.ui.emoji.EmojiSearchInput.keyboardHidden) {
+                            viewModel.resetKeyboard(state.isAsciiMode, state.currentSchemaId)
+                        }
                     },
                     onShowMoreCandidates = {
                         onHapticFeedback?.invoke()

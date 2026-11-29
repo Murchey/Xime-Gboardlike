@@ -76,6 +76,7 @@ fun SettingsScreen(
                 onNavigateToKeyEffect = { navController.navigate(SettingsRoutes.KeyEffect) },
                 onNavigateToLayoutDisplay = { navController.navigate(SettingsRoutes.LayoutDisplay) },
                 onNavigateToKeyboardLayout = { navController.navigate(SettingsRoutes.KeyboardLayoutSettings) },
+                onNavigateToLanguageSwitchTable = { navController.navigate(SettingsRoutes.LanguageSwitchTable) },
                 onNavigateToDictionary = { navController.navigate(SettingsRoutes.Dictionary) },
                 onNavigateToPlugins = { navController.navigate(SettingsRoutes.Plugins) },
                 onNavigateToModelLocal = { navController.navigate(SettingsRoutes.ModelLocal) },
@@ -239,6 +240,9 @@ fun SettingsScreen(
                 onBack = { navController.popBackStack() },
                 onOpenKeyboardLayout = { navController.navigate(SettingsRoutes.KeyboardLayoutSettings) },
             )
+        }
+        composable(SettingsRoutes.LanguageSwitchTable) {
+            LanguageSwitchTableScreen(onBack = { navController.popBackStack() })
         }
         composable(SettingsRoutes.KeyboardLayoutSettings) {
             KeyboardLayoutSettingsContent(onBack = { navController.popBackStack() })

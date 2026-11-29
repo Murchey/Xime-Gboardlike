@@ -620,7 +620,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 keyboardViewModel.showOverlay(com.kingzcheung.xime.keyboard.OverlayRoute.Clipboard(1))
             com.kingzcheung.xime.settings.BottomBarAction.EMOJI -> openEmojiPanel()
             com.kingzcheung.xime.settings.BottomBarAction.SETTINGS -> schemaController.openSettings()
-            com.kingzcheung.xime.settings.BottomBarAction.HIDE_KEYBOARD -> requestHideSelf(0)
+            com.kingzcheung.xime.settings.BottomBarAction.HIDE_KEYBOARD -> hideKeyboard()
             com.kingzcheung.xime.settings.BottomBarAction.NONE -> Unit
         }
     }
@@ -2214,9 +2214,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     minHeightDp = com.kingzcheung.xime.ui.emoji.EMOJI_PANEL_MIN_HEIGHT_DP,
                 )
                 val emojiSearchMode = com.kingzcheung.xime.ui.emoji.EmojiSearchInput.searchMode
-                val emojiBrowseActive = state.showEmojiPanel && !state.isFloatingMode && !emojiSearchMode
+                val emojiKeyboardHidden = com.kingzcheung.xime.ui.emoji.EmojiSearchInput.keyboardHidden
+                val emojiBrowseActive = state.showEmojiPanel && !state.isFloatingMode && (!emojiSearchMode || emojiKeyboardHidden)
                 val emojiPanelExtra = if (state.showEmojiPanel && !state.isFloatingMode) {
-                    if (emojiSearchMode)
+                    if (emojiSearchMode && !emojiKeyboardHidden)
                         com.kingzcheung.xime.ui.emoji.EMOJI_PANEL_SEARCH_HEIGHT_DP
                     else emojiBrowseHeightDp
                 } else 0
@@ -3033,6 +3034,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val e = event ?: return super.onKeyDown(keyCode, event)
+        if (keyCode == KeyEvent.KEYCODE_BACK && uiState.value.showEmojiPanel &&
+            com.kingzcheung.xime.ui.emoji.EmojiSearchInput.searchMode &&
+            !com.kingzcheung.xime.ui.emoji.EmojiSearchInput.keyboardHidden) {
+            e.startTracking()
+            return true
+        }
         // 物理 Shift 单击切中英文的组合检测：Shift 按下重置标记，期间任何其他键按下即视为组合
         // （如 Shift+字母大写），抬起时不再触发切换。
         if (isShiftKeyCode(keyCode)) {
@@ -3116,6 +3123,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && event?.isTracking == true && !event.isCanceled &&
+            uiState.value.showEmojiPanel &&
+            com.kingzcheung.xime.ui.emoji.EmojiSearchInput.searchMode &&
+            !com.kingzcheung.xime.ui.emoji.EmojiSearchInput.keyboardHidden) {
+            hideKeyboard()
+            return true
+        }
         // 物理 Shift 单击（按下到抬起间无其他按键）切换中英文，与 PC 中文输入法习惯一致；
         // 复用软键盘 earth 键的 ime_switch 链路（USER_TOGGLE，会话级不持久化）。
         // 组合使用（Shift+字母等）时放行 super；CapsLock 按住时按 Shift 是换挡意图，不切。
@@ -4296,6 +4310,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
     
     internal fun hideKeyboard() {
+        if (uiState.value.showEmojiPanel &&
+            com.kingzcheung.xime.ui.emoji.EmojiSearchInput.hideSearchKeyboard()) return
         clearInputState()
         requestHideSelf(0)
     }
