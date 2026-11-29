@@ -437,7 +437,10 @@ fun KeyboardView(
                         callbacks.onCommitImage?.invoke(url)
                     },
                     onDelete = { callbacks.onKeyPress("delete", false) },
-                    onClose = { viewModel.closeOverlay() },
+                    onClose = {
+                        callbacks.onEmoji?.invoke()
+                        viewModel.closeOverlay()
+                    },
                 )
             }
 

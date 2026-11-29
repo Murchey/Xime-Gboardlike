@@ -12,6 +12,8 @@ import com.kingzcheung.xime.ui.keyboard.PluginEmojiButton
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.lazy.itemsIndexed as rowItemsIndexed
@@ -32,7 +35,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
@@ -51,6 +54,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -58,13 +63,71 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+@Composable
+private fun EmojiSearchText(
+    query: String,
+    searching: Boolean,
+    textColor: Color,
+    cursorColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    var cursorVisible by remember(query, searching) { mutableStateOf(searching) }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(query, searching) {
+        if (searching) {
+            while (isActive) {
+                delay(500)
+                cursorVisible = !cursorVisible
+            }
+        }
+    }
+    LaunchedEffect(query, scrollState.maxValue) {
+        scrollState.scrollTo(scrollState.maxValue)
+    }
+    Box(modifier) {
+        Text(
+            text = if (searching) query else tr(R.string.s_sousuo),
+            color = if (searching) textColor else textColor.copy(alpha = 0.45f),
+            fontSize = 13.sp,
+            maxLines = 1,
+            softWrap = false,
+            onTextLayout = { textLayout = it },
+            modifier = Modifier
+                .horizontalScroll(scrollState)
+                .padding(end = 2.dp)
+                .widthIn(min = 2.dp)
+                .semantics { contentDescription = tr(R.string.s_sousuo) }
+                .drawWithContent {
+                    drawContent()
+                    if (cursorVisible) {
+                        textLayout?.let { layout ->
+                            val cursor = layout.getCursorRect(layout.layoutInput.text.length)
+                            val strokeWidth = 2.dp.toPx()
+                            val cursorX = cursor.left.coerceAtLeast(strokeWidth / 2)
+                            drawLine(
+                                color = cursorColor,
+                                start = Offset(cursorX, cursor.top),
+                                end = Offset(cursorX, cursor.bottom),
+                                strokeWidth = strokeWidth,
+                            )
+                        }
+                    }
+                },
+        )
+    }
+}
 
 /** 搜索态面板高度（dp）：键盘上方一个只显示搜索结果的小面板。 */
 internal const val EMOJI_PANEL_SEARCH_HEIGHT_DP = 180
@@ -176,13 +239,12 @@ fun EmojiPanelArea(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
-                // 返回先退出搜索态回到半屏浏览，已在浏览态才关面板
-                onClick = { if (searching) EmojiSearchInput.exitSearch() else onClose() },
+                onClick = onClose,
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = tr(R.string.s_fanhui),
+                    Icons.Default.KeyboardArrowDown,
+                    contentDescription = tr(R.string.s_fanhuijianpan),
                     tint = textColor,
                     modifier = Modifier.size(20.dp),
                 )
@@ -203,16 +265,12 @@ fun EmojiPanelArea(
                     tint = textColor.copy(alpha = if (searching) 0.9f else 0.45f),
                     modifier = Modifier.size(15.dp),
                 )
-                Text(
-                    text = if (searching) query else tr(R.string.s_sousuo),
-                    color = if (searching) textColor else textColor.copy(alpha = 0.45f),
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 6.dp)
-                        .semantics { contentDescription = tr(R.string.s_sousuo) },
+                EmojiSearchText(
+                    query = query,
+                    searching = searching,
+                    textColor = textColor,
+                    cursorColor = accentColor,
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                 )
                 if (query.isNotEmpty()) {
                     Box(
