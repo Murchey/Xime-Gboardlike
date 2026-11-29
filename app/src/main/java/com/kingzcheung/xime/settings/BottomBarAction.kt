@@ -13,6 +13,9 @@ enum class BottomBarAction {
     /** 中英文切换。 */
     SWITCH_LANGUAGE,
 
+    /** 按语言按键切换表切换方案。 */
+    SWITCH_SCHEMA,
+
     /** 打开剪贴板面板。 */
     CLIPBOARD,
 

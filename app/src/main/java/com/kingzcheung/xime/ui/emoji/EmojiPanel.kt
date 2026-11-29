@@ -181,6 +181,7 @@ fun EmojiPanelArea(
     onImageSelect: (String) -> Unit,
     onDelete: () -> Unit,
     onClose: () -> Unit,
+    onClearComposition: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -205,6 +206,7 @@ fun EmojiPanelArea(
     val activePlugin = selectedPlugin?.takeIf { it in pluginGroups }
     val pageCategories = if (activePlugin == null) builtins else pluginGroups[activePlugin].orEmpty()
     val query = EmojiSearchInput.query
+    val displayQuery = query + EmojiSearchInput.composingText
     val searching = EmojiSearchInput.searchMode
     var results by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(query, builtins, dictionary) {
@@ -266,15 +268,18 @@ fun EmojiPanelArea(
                     modifier = Modifier.size(15.dp),
                 )
                 EmojiSearchText(
-                    query = query,
+                    query = displayQuery,
                     searching = searching,
                     textColor = textColor,
                     cursorColor = accentColor,
                     modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                 )
-                if (query.isNotEmpty()) {
+                if (displayQuery.isNotEmpty()) {
                     Box(
-                        Modifier.size(22.dp).clickable { EmojiSearchInput.query = "" },
+                        Modifier.size(22.dp).clickable {
+                            EmojiSearchInput.clearQuery()
+                            onClearComposition()
+                        },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(

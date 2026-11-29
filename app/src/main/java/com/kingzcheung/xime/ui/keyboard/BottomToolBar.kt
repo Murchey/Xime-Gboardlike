@@ -140,6 +140,7 @@ private fun BottomBarButton(
 private fun iconOf(action: BottomBarAction): ImageVector? = when (action) {
     BottomBarAction.SWITCH_IME -> Icons.Filled.SwapHoriz
     BottomBarAction.SWITCH_LANGUAGE -> Icons.Filled.Language
+    BottomBarAction.SWITCH_SCHEMA -> Icons.Filled.SwapHoriz
     BottomBarAction.CLIPBOARD -> Icons.Filled.ContentPaste
     BottomBarAction.QUICK_PHRASE -> Icons.Outlined.Send
     BottomBarAction.EMOJI -> Icons.Outlined.EmojiEmotions

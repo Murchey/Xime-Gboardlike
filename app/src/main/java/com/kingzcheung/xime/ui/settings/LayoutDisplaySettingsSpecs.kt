@@ -21,6 +21,7 @@ object LayoutDisplaySettingsSpecs {
     private fun bottomBarOptions(): List<ChoiceOption> = listOf(
         ChoiceOption(BottomBarAction.SWITCH_IME.name, R.string.s_bb_switch_ime),
         ChoiceOption(BottomBarAction.SWITCH_LANGUAGE.name, R.string.s_bb_switch_language),
+        ChoiceOption(BottomBarAction.SWITCH_SCHEMA.name, R.string.s_bb_switch_schema),
         ChoiceOption(BottomBarAction.CLIPBOARD.name, R.string.s_bb_clipboard),
         ChoiceOption(BottomBarAction.QUICK_PHRASE.name, R.string.s_bb_quick_phrase),
         ChoiceOption(BottomBarAction.EMOJI.name, R.string.s_bb_emoji),

@@ -28,6 +28,18 @@ import kotlinx.coroutines.withContext
  * 共享状态通过 service 引用访问。
  */
 internal class ImeTextCommit(private val service: XimeInputMethodService) {
+    internal fun commitEmojiSearchText(text: String): Boolean {
+        val input = com.kingzcheung.xime.ui.emoji.EmojiSearchInput
+        val generation = service.keyRouter.searchCommitGeneration
+        if (generation != null) {
+            input.commitText(text, generation)
+            return true
+        }
+        if (!service.uiState.value.showEmojiPanel || !input.searchMode) return false
+        input.commitText(text, input.generation)
+        return true
+    }
+
     internal fun performUndo() {
         val currentTextBeforeCursor = service.currentInputConnection?.getTextBeforeCursor(1000, 0)?.toString() ?: ""
         val currentLength = currentTextBeforeCursor.length

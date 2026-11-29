@@ -68,6 +68,12 @@ fun LayoutDisplaySettingsContent(
         return
     }
 
+    var showLanguageSwitchTable by remember { mutableStateOf(false) }
+    if (showLanguageSwitchTable) {
+        LanguageSwitchTableScreen(onBack = { showLanguageSwitchTable = false })
+        return
+    }
+
     // 声明式设置层：与 SettingsPreferences 共用同一份 SharedPreferences
     val settingsStore = androidx.compose.runtime.remember(context) {
         com.kingzcheung.xime.settings.declarative.SharedPreferencesSettingsStore(
@@ -90,6 +96,11 @@ fun LayoutDisplaySettingsContent(
         ) {
             item {
                 SettingsGroup(title = tr(R.string.s_anjian), content = {
+                    SettingsNavRow(
+                        title = tr(R.string.language_switch_table_title),
+                        summary = tr(R.string.language_switch_table_summary),
+                        onClick = { showLanguageSwitchTable = true },
+                    )
                     // 滑动输入：点条目在下方自然展开相关开关（不是侧边抽屉）
                     val chevronRotation by animateFloatAsState(
                         targetValue = if (glideExpanded) 90f else 0f,

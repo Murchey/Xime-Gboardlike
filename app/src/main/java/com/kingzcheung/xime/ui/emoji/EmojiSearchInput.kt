@@ -27,28 +27,57 @@ object EmojiSearchInput {
     /** 搜索态：面板收成一条，按键进搜索框。 */
     var searchMode by mutableStateOf(false)
 
+    /** 尚未由 Rime 候选确认的组合回显。 */
+    var composingText by mutableStateOf("")
+
+    var generation by mutableStateOf(0)
+        private set
+
+    fun isCurrentSearch(expected: Int): Boolean = searchMode && generation == expected
+
+    fun commitText(text: String, expectedGeneration: Int): Boolean {
+        if (!isCurrentSearch(expectedGeneration)) return false
+        query += text
+        composingText = ""
+        return true
+    }
+
+    fun clearQuery() {
+        generation++
+        query = ""
+        composingText = ""
+    }
+
     /** 面板关闭时整体复位。 */
     fun reset() {
+        generation++
         query = ""
+        composingText = ""
         panelOpen = false
         searchMode = false
     }
 
     /** 打开面板：从半屏浏览态开始，不直接进搜索。 */
     fun open() {
+        generation++
         query = ""
+        composingText = ""
         panelOpen = true
         searchMode = false
     }
 
     /** 点搜索条进入搜索态；面板收成一条，按键转向搜索框。 */
     fun enterSearch() {
+        if (searchMode) return
+        generation++
         searchMode = true
     }
 
     /** 退出搜索态：清词并回到半屏浏览态。 */
     fun exitSearch() {
+        generation++
         query = ""
+        composingText = ""
         searchMode = false
     }
 

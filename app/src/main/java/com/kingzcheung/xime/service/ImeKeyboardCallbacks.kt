@@ -432,9 +432,11 @@ internal fun rememberImeKeyboardCallbacks(
                 }
             },
             onT9RefreshComposition = { composition, injections ->
-                // composition 由 T9 控制器在 flush 后一次取回并传入，
-                // 避免在此再次 getComposition 造成重复 JNI 往返。
+                // composition 由 T9 控制器在 flush 后一次取回并传入。
+                val search = com.kingzcheung.xime.ui.emoji.EmojiSearchInput
+                val searchGeneration = search.generation.takeIf { search.searchMode }
                 service.mainHandler.post {
+                    if (searchGeneration != null && !search.isCurrentSearch(searchGeneration)) return@post
                     service.sessionController.applyComposition(composition, emptyList(), injections)
                 }
             },

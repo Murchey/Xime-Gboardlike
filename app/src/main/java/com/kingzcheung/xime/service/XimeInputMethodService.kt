@@ -582,8 +582,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     /** 关闭表情面板；容器高度随之还原，IME inset 回到键盘高度。 */
     internal fun closeEmojiPanel() {
         if (!uiState.value.showEmojiPanel) return
+        val search = com.kingzcheung.xime.ui.emoji.EmojiSearchInput
+        val wasSearching = search.searchMode
+        search.reset()
         uiState.value = uiState.value.copy(showEmojiPanel = false)
-        com.kingzcheung.xime.ui.emoji.EmojiSearchInput.reset()
+        if (wasSearching) keyRouter.discardEmojiSearchComposition()
     }
 
     /** 切换单手模式（[com.kingzcheung.xime.settings.OneHandedMode]：0 关闭 / 1 左手 / 2 右手）。 */
@@ -607,6 +610,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 CoroutineScope(Dispatchers.IO).launch {
                     asciiModeController.switchAscii(AsciiModeController.Reason.USER_TOGGLE)
                 }
+            }
+            com.kingzcheung.xime.settings.BottomBarAction.SWITCH_SCHEMA -> {
+                keyRouter.postRimeJob { schemaController.cycleLanguageKey() }
             }
             com.kingzcheung.xime.settings.BottomBarAction.CLIPBOARD ->
                 keyboardViewModel.showOverlay(com.kingzcheung.xime.keyboard.OverlayRoute.Clipboard(0))
@@ -4503,6 +4509,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun commitText(text: String) {
+        if (textCommit.commitEmojiSearchText(text)) return
         commitTextAndPredict(text, isPaste = false)
     }
 

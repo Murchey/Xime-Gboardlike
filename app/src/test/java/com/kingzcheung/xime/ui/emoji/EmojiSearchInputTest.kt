@@ -99,6 +99,53 @@ class EmojiSearchInputTest {
     }
 
     @Test
+    fun rimeCandidateCommitUpdatesQueryAndClearsPreedit() {
+        EmojiSearchInput.open()
+        EmojiSearchInput.enterSearch()
+        EmojiSearchInput.composingText = "ni'hao"
+        assertEquals("", EmojiSearchInput.query)
+        assertTrue(EmojiSearchInput.commitText("你好", EmojiSearchInput.generation))
+        assertEquals("你好", EmojiSearchInput.query)
+        assertEquals("", EmojiSearchInput.composingText)
+    }
+
+    @Test
+    fun clearQueryRejectsPendingCandidateCommit() {
+        EmojiSearchInput.open()
+        EmojiSearchInput.enterSearch()
+        val generation = EmojiSearchInput.generation
+        EmojiSearchInput.composingText = "ni"
+        EmojiSearchInput.clearQuery()
+        assertFalse(EmojiSearchInput.commitText("你", generation))
+        assertEquals("", EmojiSearchInput.query)
+        assertEquals("", EmojiSearchInput.composingText)
+    }
+
+    @Test
+    fun closeAndReopenRejectsPreviousSearchCommit() {
+        EmojiSearchInput.open()
+        EmojiSearchInput.enterSearch()
+        val generation = EmojiSearchInput.generation
+        EmojiSearchInput.reset()
+        EmojiSearchInput.open()
+        EmojiSearchInput.enterSearch()
+        assertFalse(EmojiSearchInput.commitText("你", generation))
+        assertTrue(EmojiSearchInput.commitText("笑脸", EmojiSearchInput.generation))
+        assertEquals("笑脸", EmojiSearchInput.query)
+    }
+
+    @Test
+    fun tappingSearchDuringCompositionKeepsPendingKeysValid() {
+        EmojiSearchInput.open()
+        EmojiSearchInput.enterSearch()
+        val generation = EmojiSearchInput.generation
+        EmojiSearchInput.composingText = "ni"
+        EmojiSearchInput.enterSearch()
+        assertTrue(EmojiSearchInput.isCurrentSearch(generation))
+        assertEquals("ni", EmojiSearchInput.composingText)
+    }
+
+    @Test
     fun `重新打开回到浏览态且清空上次关键词`() {
         EmojiSearchInput.open()
         EmojiSearchInput.enterSearch()

@@ -11,6 +11,7 @@ class BottomBarActionTest {
     @Test
     fun decodeKnownNames() {
         assertEquals(BottomBarAction.SWITCH_IME, BottomBarAction.fromName("SWITCH_IME"))
+        assertEquals(BottomBarAction.SWITCH_SCHEMA, BottomBarAction.fromName("SWITCH_SCHEMA"))
         assertEquals(BottomBarAction.CLIPBOARD, BottomBarAction.fromName("CLIPBOARD"))
         assertEquals(BottomBarAction.QUICK_PHRASE, BottomBarAction.fromName("QUICK_PHRASE"))
         assertEquals(BottomBarAction.HIDE_KEYBOARD, BottomBarAction.fromName("HIDE_KEYBOARD"))

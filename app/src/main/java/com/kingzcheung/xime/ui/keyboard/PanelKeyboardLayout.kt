@@ -47,12 +47,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.PanelLayoutConfig
 import com.kingzcheung.xime.ui.isTablet
 import com.kingzcheung.xime.viewmodel.KeyboardUiState
 import com.kingzcheung.xime.viewmodel.KeyboardViewModel
-import com.kingzcheung.xime.viewmodel.ShiftMode
 
 /** 中文全角符号 → 英文半角符号；未列出的功能键/中文标点原样保留。 */
 private val EnglishPanelSymbols: Map<Char, String> = mapOf(
@@ -117,6 +117,7 @@ fun PanelKeyboardLayout(
     val isLandscape = !isFloatingMode && configuration.screenWidthDp > configuration.screenHeightDp
     val useSplit = isLandscape && landscapeSplit
     val suppressCursorMove = LocalSuppressCursorMove.current
+    val shiftMode by viewModel.shiftMode.collectAsStateWithLifecycle()
     val swipeBubble = rememberSwipeBubbleController()
     var keyboardBounds by remember { mutableStateOf(Rect(0f, 0f, 0f, 0f)) }
 
@@ -154,7 +155,7 @@ fun PanelKeyboardLayout(
     val env = QwertyRowEnv(
         isAsciiMode = isAsciiMode,
         isShifted = false,
-        shiftMode = ShiftMode.OFF,
+        shiftMode = shiftMode,
         keyBackgroundColor = keyBackgroundColor,
         specialKeyBackgroundColor = specialKeyBackgroundColor,
         keyTextColor = keyTextColor,

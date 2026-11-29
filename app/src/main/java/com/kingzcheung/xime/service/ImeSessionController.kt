@@ -25,6 +25,8 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         pluginActions: List<CandidateAction> = emptyList(),
         t9PluginInjections: List<T9CandidateInjection> = emptyList(),
     ) {
+        val searchGeneration = service.keyRouter.searchCommitGeneration
+        if (searchGeneration != null && !com.kingzcheung.xime.ui.emoji.EmojiSearchInput.isCurrentSearch(searchGeneration)) return
         val inputText = composition.input
         val codeInInputBox = SettingsPreferences.getInputTextLocation(service) == SettingsPreferences.INPUT_TEXT_INPUT_BOX
         val preeditText = composition.preedit
@@ -157,6 +159,10 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             }
         }
 
+        if (com.kingzcheung.xime.ui.emoji.EmojiSearchInput.searchMode) {
+            com.kingzcheung.xime.ui.emoji.EmojiSearchInput.composingText = if (isComposing) displayText else ""
+            return
+        }
         if (codeInInputBox && !service.uiState.value.toolPanelInputFocused) {
             val ic = service.currentInputConnection
             if (isComposing && displayText.isNotEmpty()) {
@@ -257,6 +263,8 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         result: com.kingzcheung.xime.rime.RimeProcessResult,
         pluginActions: List<CandidateAction> = emptyList(),
     ) {
+        val searchGeneration = service.keyRouter.searchCommitGeneration
+        if (searchGeneration != null && !com.kingzcheung.xime.ui.emoji.EmojiSearchInput.isCurrentSearch(searchGeneration)) return
         val isAsciiMode = result.isAsciiMode
         val candidatesWithComments = result.candidates
 
@@ -349,6 +357,10 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             }
         }
 
+        if (com.kingzcheung.xime.ui.emoji.EmojiSearchInput.searchMode) {
+            com.kingzcheung.xime.ui.emoji.EmojiSearchInput.composingText = if (isComposing) displayText else ""
+            return
+        }
         if (SettingsPreferences.getInputTextLocation(service) == SettingsPreferences.INPUT_TEXT_INPUT_BOX) {
             val ic = service.currentInputConnection
             if (isComposing && displayText.isNotEmpty()) {

@@ -29,4 +29,17 @@
     <string name="s_boli_mohu_jianpanquyu">鍵盤區域</string>
     <string name="s_boli_mohu_imechuangkou">IME 主視窗（實驗）</string>
     <string name="s_boli_mohu_ime_jinggao">實驗性主視窗模糊：目前無法安全限定到鍵盤區域，已停用全窗模糊並使用不透明背板</string>
+    <string name="s_bb_switch_schema">更改方案</string>
+    <string name="language_switch_table_title">語言按鍵切換表</string>
+    <string name="language_switch_table_summary">管理語言按鍵切換的方案與順序</string>
+    <string name="language_switch_table_order">切換順序</string>
+    <string name="language_switch_table_hint">語言按鍵按此順序切換，至少保留一項。</string>
+    <string name="language_switch_table_add">新增語言</string>
+    <string name="language_switch_table_add_title">新增語言</string>
+    <string name="language_switch_table_move_up">上移 %1$s</string>
+    <string name="language_switch_table_move_down">下移 %1$s</string>
+    <string name="language_switch_table_remove">移除 %1$s</string>
+    <string name="language_switch_table_load_error">無法載入語言切換表</string>
+    <string name="language_switch_table_save_error">儲存失敗，請重試</string>
+    <string name="language_switch_table_retry">重試</string>
 </resources>

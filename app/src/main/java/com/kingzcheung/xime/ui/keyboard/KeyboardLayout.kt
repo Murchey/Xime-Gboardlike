@@ -46,7 +46,6 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.twotone.EmojiEmotions
 import androidx.compose.material.icons.twotone.KeyboardAlt
 import androidx.compose.material.icons.twotone.KeyboardCapslock
-import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -2531,29 +2530,7 @@ private fun ShiftCapsKeyButton(
             },
         contentAlignment = Alignment.Center
     ) {
-        // shift 图标：三态均用空心箭头；CAPS 在箭头底部加横条区分锁定。
-        val painter = rememberVectorPainter(Icons.Outlined.ArrowUpward)
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                painter = painter,
-                contentDescription = null,
-                tint = iconColor,
-                modifier = Modifier.size(20.dp)
-            )
-            if (shiftMode == ShiftMode.CAPS) {
-                Spacer(modifier = Modifier.height(3.dp))
-                Box(
-                    modifier = Modifier
-                        .width(14.dp)
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(iconColor)
-                )
-            }
-        }
+        ShiftKeyIcon(shiftMode = shiftMode, color = iconColor)
     }
 }
 

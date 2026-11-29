@@ -37,8 +37,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     }
 
     // 引擎冷启动/切方案竞态期：按键先入队，引擎就绪后按序补发，避免"切换输入法后短时间无法打字"。
-    private val pendingKeys = ArrayDeque<Pair<String, Boolean>>()
+    private val pendingKeys = ArrayDeque<Triple<String, Boolean, Int?>>()
     private var flushScheduled = false
+    @Volatile
+    internal var searchCommitGeneration: Int? = null
+        private set
     /** 五笔 z 键拼音反查：当前反查编码（空串 = 不在反查模式）。 */
     @Volatile private var wubiReverseLookupInput = ""
 
@@ -63,7 +66,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             pendingKeys.clear()
             b
         }
-        batch.forEach { (k, s) -> handleKeyPress(k, s) }
+        batch.forEach { (key, shifted, searchGeneration) ->
+            if (searchGeneration == null || com.kingzcheung.xime.ui.emoji.EmojiSearchInput.isCurrentSearch(searchGeneration)) {
+                handleKeyPress(key, shifted)
+            }
+        }
     }
 
     private fun scheduleFlush() {
@@ -154,6 +161,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         // 空串会越界崩溃（2026-09-14 真机实证：滑动手势 commit 值为空时触发）。
         if (key.isEmpty()) return
         if (key == "undo" || key == "redo" || key == "undo_clear") {
+            if (com.kingzcheung.xime.ui.emoji.EmojiSearchInput.searchMode) return
             finishDeleteBatch()
             val session = service.editorUndoSession
             postRimeJob {
@@ -186,19 +194,26 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         // 引擎冷启动/切方案竞态：引擎未就绪时缓存按键，就绪后按序补发，避免"无法打字"
         if (!engineReady()) {
             synchronized(pendingKeys) {
-                if (pendingKeys.size < MAX_PENDING_KEYS) pendingKeys.addLast(key to isShifted)
+                if (pendingKeys.size < MAX_PENDING_KEYS) {
+                    val search = com.kingzcheung.xime.ui.emoji.EmojiSearchInput
+                    pendingKeys.addLast(Triple(key, isShifted, search.generation.takeIf { search.searchMode }))
+                }
             }
             scheduleFlush()
             return
         }
         // 只有空格参与“连按两次”窗口；任何其他按键都中断计数。
         if (key != "space") service.lastSpaceCommitAt = 0L
-        // 表情面板打开期间搜索框是唯一按键目标：面板在输入法窗口内，没有可编辑
-        // 输入框（窗口内的 EditText 会抢走输入连接、把宿主输入框挤成不可见），
-        // 按键直接注入 [EmojiSearchInput]，不落到宿主输入框，也不进 Rime 组合。
-        if (service.uiState.value.showEmojiPanel &&
-            com.kingzcheung.xime.ui.emoji.EmojiSearchInput.handleKey(key, isShifted)
+        // 搜索按键与候选共用 FIFO，执行时再判断组合，避免快打后的空格读到旧状态。
+        val emojiSearch = com.kingzcheung.xime.ui.emoji.EmojiSearchInput
+        if (service.uiState.value.showEmojiPanel && emojiSearch.searchMode &&
+            (key.length == 1 || key in listOf("delete", "space", "enter", "newline", "word_separator", "clear_all", "clear_composition", "ime_switch", "ime_switch_panel"))
         ) {
+            val generation = emojiSearch.generation
+            postRimeJob {
+                if (!emojiSearch.isCurrentSearch(generation)) return@postRimeJob
+                handleEmojiSearchKey(key, isShifted, generation)
+            }
             return
         }
         if (service.uiState.value.toolPanelInputFocused) {
@@ -596,9 +611,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 }
                 "mode_change" -> {
                 }
-                "ime_switch", "ime_switch_panel" -> {
-                    // 面板来源（ime_switch_panel）走 PANEL_SYNC：不持久化，见 dispatchAsciiSwitch
-                    dispatchAsciiSwitch(persist = key == "ime_switch")
+                "ime_switch" -> service.schemaController.cycleLanguageKey()
+                "ime_switch_panel" -> {
+                    // 面板来源走 PANEL_SYNC：不持久化，见 dispatchAsciiSwitch
+                    dispatchAsciiSwitch(persist = false)
                 }
                 "abc" -> {
                     service.calculatorEngine.clear()
@@ -937,6 +953,103 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         service.keyJobs.trySend(job)
     }
 
+    private suspend fun handleEmojiSearchKey(key: String, isShifted: Boolean, generation: Int) {
+        val input = com.kingzcheung.xime.ui.emoji.EmojiSearchInput
+        if (!input.isCurrentSearch(generation) || !service.uiState.value.showEmojiPanel) return
+        val hasComposition = service.rimeEngine.getInput().isNotEmpty() || service.candidateState.value.isComposing
+        when (key) {
+            "delete" -> if (hasComposition) {
+                service.rimeEngine.processKey(0xff08, 0)
+                val result = service.rimeEngine.getProcessResult(true)
+                input.composingText = result.preeditText.ifEmpty { result.inputText }
+                applyEmojiSearchResult(result, generation)
+            } else if (input.query.isNotEmpty()) input.query = input.query.dropLast(1)
+            "space", "enter", "newline" -> {
+                if (hasComposition && service.candidateState.value.candidates.isNotEmpty()) {
+                    selectCandidateAsync(0)
+                } else if (hasComposition) {
+                    input.query += service.rimeEngine.getInput()
+                    service.rimeEngine.clearComposition()
+                    input.composingText = ""
+                    clearEmojiSearchCompositionUi()
+                } else if (key == "space") input.query += " "
+            }
+            "ime_switch" -> {
+                service.rimeEngine.clearComposition()
+                input.composingText = ""
+                clearEmojiSearchCompositionUi()
+                service.schemaController.cycleLanguageKey()
+            }
+            "ime_switch_panel" -> {
+                service.rimeEngine.clearComposition()
+                input.composingText = ""
+                clearEmojiSearchCompositionUi()
+                dispatchAsciiSwitch(persist = false)
+            }
+            "clear_composition", "clear_all" -> {
+                service.rimeEngine.clearComposition()
+                service.t9PartialSegments.clear()
+                input.composingText = ""
+                if (key == "clear_all") input.query = ""
+                clearEmojiSearchCompositionUi()
+            }
+            "word_separator" -> if (hasComposition) {
+                val result = service.rimeEngine.processKeyAndGetResult(0x27, 0)
+                if (result.processed) {
+                    input.composingText = result.preeditText.ifEmpty { result.inputText }
+                    applyEmojiSearchResult(result, generation)
+                }
+            }
+            else -> if (key.length == 1) {
+                if (!service.uiState.value.isAsciiMode) {
+                    val code = key.lowercase()[0].code
+                    val mask = if (isShifted) KeyEvent.META_SHIFT_ON else 0
+                    val result = service.rimeEngine.processKeyAndGetResult(code, mask)
+                    if (result.processed) {
+                        if (result.committedText.isNotEmpty()) input.commitText(result.committedText, generation)
+                        applyEmojiSearchResult(result, generation)
+                    } else input.query += if (isShifted) key.uppercase() else key
+                } else input.query += if (isShifted) key.uppercase() else key
+            }
+        }
+    }
+
+    private suspend fun applyEmojiSearchResult(result: com.kingzcheung.xime.rime.RimeProcessResult, generation: Int) {
+        val transformed = service.candidateTransform.transformFor(result)
+        withContext(Dispatchers.Main) {
+            if (!com.kingzcheung.xime.ui.emoji.EmojiSearchInput.isCurrentSearch(generation)) return@withContext
+            service.sessionController.updateUIWithResult(
+                result.copy(candidates = (transformed?.candidates ?: result.candidates.toList()).toTypedArray()),
+                transformed?.actions ?: emptyList()
+            )
+        }
+    }
+
+    internal fun discardEmojiSearchComposition() {
+        postRimeJob {
+            service.rimeEngine.clearComposition()
+            service.t9PartialSegments.clear()
+            withContext(Dispatchers.Main) {
+                service.uiState.value = service.uiState.value.copy(
+                    t9ResetSignal = service.uiState.value.t9ResetSignal + 1,
+                    t9RightCandidateSelectedCount = 0,
+                    t9SelectedCandidatePinyin = ""
+                )
+                clearEmojiSearchCompositionUi()
+            }
+        }
+    }
+
+    private fun clearEmojiSearchCompositionUi() {
+        service.candidateState.value = service.candidateState.value.copy(
+            inputText = "", preeditText = "", pendingEnglishText = "",
+            candidates = emptyList(), candidateComments = emptyList(), expandedCandidates = emptyList(),
+            associationCandidates = emptyList(), isComposing = false, candidateActions = emptyList(),
+            hasNextPage = false, hasPrevPage = false
+        )
+        service.keyboardViewModel.setCandidatePageExpanded(false)
+    }
+
     /**
      * 提交当前组合态编码（enter / newline 组合态共用）。
      *
@@ -1270,8 +1383,16 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
      * Ensures no interleaving with key processing.
      */
     internal fun postRimeJob(block: suspend CoroutineScope.() -> Unit) {
+        val search = com.kingzcheung.xime.ui.emoji.EmojiSearchInput
+        val searchGeneration = search.generation.takeIf { search.searchMode }
         val job = service.serviceScope.launch(service.keyProcessingDispatcher, start = CoroutineStart.LAZY) {
-            block()
+            if (searchGeneration != null && !search.isCurrentSearch(searchGeneration)) return@launch
+            searchCommitGeneration = searchGeneration
+            try {
+                block()
+            } finally {
+                searchCommitGeneration = null
+            }
         }
         service.keyJobs.trySend(job)
     }

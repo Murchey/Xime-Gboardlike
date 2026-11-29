@@ -441,6 +441,10 @@ fun KeyboardView(
                         callbacks.onEmoji?.invoke()
                         viewModel.closeOverlay()
                     },
+                    onClearComposition = {
+                        t9Controller.reset()
+                        callbacks.onKeyPress("clear_composition", false)
+                    },
                 )
             }
 

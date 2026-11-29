@@ -1743,4 +1743,17 @@
     <string name="s_weilianjiedaoshebei">未连接到设备</string>
     <string name="s_minimal_power_mode">极简功耗模式</string>
     <string name="s_minimal_power_mode_summary">适配低端设备，暂停按键声音和震动，关闭按压缩放与玻璃模糊；关闭后恢复原设置</string>
+    <string name="s_bb_switch_schema">更改方案</string>
+    <string name="language_switch_table_title">语言按键切换表</string>
+    <string name="language_switch_table_summary">管理语言按键切换的方案与顺序</string>
+    <string name="language_switch_table_order">切换顺序</string>
+    <string name="language_switch_table_hint">语言按键按此顺序切换，至少保留一项。</string>
+    <string name="language_switch_table_add">添加语言</string>
+    <string name="language_switch_table_add_title">添加语言</string>
+    <string name="language_switch_table_move_up">上移 %1$s</string>
+    <string name="language_switch_table_move_down">下移 %1$s</string>
+    <string name="language_switch_table_remove">移除 %1$s</string>
+    <string name="language_switch_table_load_error">无法加载语言切换表</string>
+    <string name="language_switch_table_save_error">保存失败，请重试</string>
+    <string name="language_switch_table_retry">重试</string>
 </resources>

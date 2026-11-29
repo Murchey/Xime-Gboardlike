@@ -14,6 +14,7 @@ import com.kingzcheung.xime.MainActivity
 import com.kingzcheung.xime.ui.keyboard.FloatingCardGeometry
 import com.kingzcheung.xime.ui.keyboard.isHandwritingSchema
 import com.kingzcheung.xime.settings.KeysConfigHelper
+import com.kingzcheung.xime.settings.LanguageSwitchTable
 import com.kingzcheung.xime.settings.SchemaConfigHelper
 import com.kingzcheung.xime.settings.SchemaManager
 import com.kingzcheung.xime.rime.RimeConfigHelper
@@ -445,77 +446,125 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         switchSchema(target)
     }
 
+    internal suspend fun cycleLanguageKey() {
+        val currentSchema = SettingsPreferences.getCurrentSchema(service)
+            .takeIf { isHandwritingSchema(it) }
+            ?: service.rimeEngine.getCurrentSchema()
+        val target = LanguageSwitchTable.next(
+            LanguageSwitchTable.get(service),
+            currentSchema,
+            service.rimeEngine.isAsciiMode(),
+        ) ?: return
+        if (target == LanguageSwitchTable.ENGLISH_ID) {
+            if (!service.rimeEngine.isAsciiMode()) {
+                service.asciiModeController.switchAscii(AsciiModeController.Reason.USER_TOGGLE)
+            }
+            return
+        }
+        switchSchemaInQueue(target, clearAscii = true)
+    }
+
     internal fun switchSchema(schemaId: String) {
+        service.keyRouter.postRimeJob { switchSchemaInQueue(schemaId) }
+    }
+
+    private suspend fun switchSchemaInQueue(schemaId: String, clearAscii: Boolean = false) {
+        if (service.rimeEngine.isMaintaining()) {
+            withContext(Dispatchers.Main) {
+                Toast.makeText(service, tr(R.string.s_cikubushuzhong_qingshaohouzaiq_7d5ce), Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         if (isHandwritingSchema(schemaId)) {
-            // 检查手写模型文件是否已下载
             if (!com.kingzcheung.xime.handwriting.HandwritingEngine.hasModel(service)) {
-                FileLogger.w(XimeInputMethodService.TAG, "Handwriting model not found, redirecting to download")
-                android.widget.Toast.makeText(
-                    service, tr(R.string.s_qingxianxiazaishouxiemoxing), android.widget.Toast.LENGTH_LONG
-                ).show()
-                val intent = android.content.Intent(
-                    service, com.kingzcheung.xime.MainActivity::class.java
-                ).apply {
-                    flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                    putExtra("open_fragment", "model_management")
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(service, tr(R.string.s_qingxianxiazaishouxiemoxing), Toast.LENGTH_LONG).show()
+                    val intent = Intent(service, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        putExtra("open_fragment", "model_management")
+                    }
+                    service.startActivity(intent)
                 }
-                service.startActivity(intent)
                 return
             }
+            if (clearAscii && service.rimeEngine.isAsciiMode() &&
+                !service.asciiModeController.switchAscii(AsciiModeController.Reason.USER_TOGGLE)) return
             service.previousSchemaId = service.rimeEngine.getCurrentSchema()
+            resetAfterSchemaSwitch()
             SettingsPreferences.setCurrentSchema(service, schemaId)
-            service.keyboardViewModel.switchMain(com.kingzcheung.xime.keyboard.MainType.HANDWRITING)
-            // 手写模型按"用键盘时加载"管理：切到手写方案即展示手写键盘，
-            // 由 HandwritingKeyboardLayout 创建时（LaunchedEffect）负责加载，
-            // 此处不重复加载（避免与布局初始化并发双 bind/load）
+            val name = SchemaManager.getSchemaDisplayName(service, schemaId) ?: schemaId
+            val ascii = service.rimeEngine.isAsciiMode()
+            withContext(Dispatchers.Main) {
+                service.keyboardViewModel.switchMain(com.kingzcheung.xime.keyboard.MainType.HANDWRITING)
+                service.uiState.value = service.uiState.value.copy(
+                    currentSchemaId = schemaId,
+                    schemaName = name,
+                    isAsciiMode = ascii,
+                )
+            }
             service.sessionController.updateSchemaName()
             return
         }
-        // 切离手写方案时释放手写引擎
-        com.kingzcheung.xime.handwriting.HandwritingEngine.release()
-        service.keyboardViewModel.switchMain(com.kingzcheung.xime.keyboard.MainType.FULL)
         try {
-            SettingsPreferences.setCurrentSchema(service, schemaId)
-            // 用户自定义候选词数：先写 custom.yaml 再切方案，Rime 会自动加载
+            // 在队列内切换成功后再发布偏好与键盘，失败时保留原方案。
             applyPageSizeSetting(schemaId)
-            // 部署/编译进行中 switchSchema 返回 false（不阻塞等待），
-            // 此时不应继续触发其他 native 调用进入编译中的引擎
             if (!service.rimeEngine.switchSchema(schemaId)) {
-                if (service.rimeEngine.isMaintaining()) {
-                    FileLogger.w(XimeInputMethodService.TAG, "switchSchema skipped: deployment in progress")
-                    Toast.makeText(service, tr(R.string.s_cikubushuzhong_qingshaohouzaiq_7d5ce), Toast.LENGTH_SHORT).show()
-                    return
+                val maintaining = service.rimeEngine.isMaintaining()
+                FileLogger.w(XimeInputMethodService.TAG, "switchSchema failed: target=$schemaId maintaining=$maintaining")
+                withContext(Dispatchers.Main) {
+                    val message = if (maintaining) R.string.s_cikubushuzhong_qingshaohouzaiq_7d5ce
+                        else R.string.s_fanganweibushu_qingzaifangangu_63cf5
+                    Toast.makeText(service, tr(message), Toast.LENGTH_SHORT).show()
                 }
-                // 引擎切换失败（常见：方案未部署/不在 schema_list，老版本升级残留）。
-                // 必须回滚偏好到引擎实际方案：偏好留着目标值会让 UI 状态与引擎
-                // 永久脱节（键盘已显示九键但数字键无人处理，候选栏始终 IDLE）。
-                // getCurrentSchema 无会话时返回空串——此时不动偏好，保留原值由
-                // IME 重启的恢复逻辑兜底，避免把空串写进偏好与 user.yaml
-                val actual = service.rimeEngine.getCurrentSchema()
-                if (actual.isNotEmpty()) {
-                    SettingsPreferences.setCurrentSchema(service, actual)
-                }
-                FileLogger.w(XimeInputMethodService.TAG, "switchSchema failed: target=$schemaId actual=$actual")
-                Toast.makeText(service, tr(R.string.s_fanganweibushu_qingzaifangangu_63cf5), Toast.LENGTH_SHORT).show()
                 return
             }
-            if (!service.rimeEngine.isAsciiMode()) {
-                service.rimeEngine.setOption("ascii_punct", false)
+            resetAfterSchemaSwitch()
+            SettingsPreferences.setCurrentSchema(service, schemaId)
+            if (clearAscii && service.rimeEngine.isAsciiMode()) {
+                // 方案切换已清空旧组合，直接关闭会话级 ASCII，避免提交旧候选。
+                service.rimeEngine.setOption("ascii_mode", false)
+            }
+            val ascii = service.rimeEngine.isAsciiMode()
+            if (!ascii) service.rimeEngine.setOption("ascii_punct", false)
+            val name = SchemaManager.getSchemaDisplayName(service, schemaId) ?: schemaId
+            com.kingzcheung.xime.handwriting.HandwritingEngine.release()
+            withContext(Dispatchers.Main) {
+                service.keyboardViewModel.switchMain(com.kingzcheung.xime.keyboard.MainType.FULL)
+                service.uiState.value = service.uiState.value.copy(
+                    currentSchemaId = schemaId,
+                    schemaName = name,
+                    isAsciiMode = ascii,
+                )
+                service.updateUI()
+                service.keyboardViewModel.dispatch(
+                    com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction.AsciiModeChanged(ascii, schemaId)
+                )
+                Toast.makeText(service, tr(R.string.s_yiqiehuanshurufangan), Toast.LENGTH_SHORT).show()
             }
             service.sessionController.updateSchemaName()
-            service.updateUI()
-            // 确保键盘布局与方案匹配（如 T9 九键不应被 switchMain 重置为全键盘）
-            service.keyboardViewModel.dispatch(
-                com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction.AsciiModeChanged(
-                    service.rimeEngine.isAsciiMode(), schemaId
-                )
-            )
-            Toast.makeText(service, tr(R.string.s_yiqiehuanshurufangan), Toast.LENGTH_SHORT).show()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             FileLogger.e(XimeInputMethodService.TAG, "Failed to switch schema", e)
         }
     }
     
+    private suspend fun resetAfterSchemaSwitch() {
+        service.chainedCommit.clear()
+        service.t9PartialSegments.clear()
+        service.lastSpaceCommitAt = 0L
+        withContext(Dispatchers.Main) {
+            service.candidateState.value = CandidateState()
+            service.uiState.value = service.uiState.value.copy(
+                t9ResetSignal = service.uiState.value.t9ResetSignal + 1,
+                t9RightCandidateSelectedCount = 0,
+                t9SelectedCandidatePinyin = "",
+            )
+            service.keyboardViewModel.setCandidatePageExpanded(false)
+            service.endComposingInputBox()
+        }
+    }
+
     private fun downloadSchema(schemaId: String) {
         service.serviceScope.launch(Dispatchers.IO) {
             service.notifyDeploymentStatus(true, tr(R.string.s_zhengzaixiazai, schemaId))
