@@ -112,6 +112,10 @@ fun PanelKeyboardLayout(
     backKeyOnLeft: Boolean = false,
     /** 横屏分体（跟随分体设置）：rows 模式走统一左右拆分；columns 模式维持整块。 */
     landscapeSplit: Boolean = false,
+    /** 嵌入到其它键盘（如九键横屏左栏）时跳过外围留白，由宿主负责边距。 */
+    embedded: Boolean = false,
+    /** 覆盖 yaml 布局（横屏九键左栏只保留 1–9 数字盘）。 */
+    layoutOverride: PanelLayoutConfig? = null,
 ) {
     val configuration = LocalConfiguration.current
     val isLandscape = !isFloatingMode && configuration.screenWidthDp > configuration.screenHeightDp
@@ -144,7 +148,7 @@ fun PanelKeyboardLayout(
         appearProgress = swipeBubble.appearProgress,
     )
 
-    val rawLayout = KeysConfigHelper.getPanelLayout(section)
+    val rawLayout = layoutOverride ?: KeysConfigHelper.getPanelLayout(section)
     val layout = if (isAsciiMode && section == "common_symbols" && rawLayout != null) {
         englishSymbolPanelLayout(rawLayout)
     } else {
@@ -218,7 +222,7 @@ fun PanelKeyboardLayout(
                     // （平板 16dp，与主键盘/符号面板一致），横屏 2dp 上下 + 50dp 左右。
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(panelOuterPadding(isLandscape, isTablet())),
+                        .padding(if (embedded) PaddingValues(0.dp) else panelOuterPadding(isLandscape, isTablet())),
                 )
                 useSplit -> RowsPanelSplitContent(layout.rows, env, Modifier.fillMaxSize())
                 else -> Column(

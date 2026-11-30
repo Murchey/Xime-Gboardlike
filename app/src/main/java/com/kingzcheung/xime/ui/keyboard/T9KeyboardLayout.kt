@@ -45,6 +45,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import com.kingzcheung.xime.keyboard.GestureAction
 import com.kingzcheung.xime.settings.DisplayMode
+import com.kingzcheung.xime.settings.KeyboardT9LayoutConfig
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.swipeHandlerFor
 import com.kingzcheung.xime.ui.isTablet
@@ -80,6 +81,7 @@ import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.util.PermissionHelper
 import com.kingzcheung.xime.util.SubcharHelper
 import com.kingzcheung.xime.viewmodel.KeyboardUiState
+import com.kingzcheung.xime.viewmodel.KeyboardViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -119,6 +121,9 @@ fun T9KeyboardLayout(
     specialKeyTextColor: Color = Color.White,
     candidateState: State<CandidateState> = remember { mutableStateOf(CandidateState()) },
     onGestureAction: ((GestureAction, String) -> Unit)? = null,
+    /** 横屏左侧数字盘的 ViewModel（复用主键盘数字面板）；为 null 时退回内置数字盘。 */
+    viewModel: KeyboardViewModel? = null,
+    isAsciiMode: Boolean = false,
 ) {
     val controller = t9Controller
     val configuration = LocalConfiguration.current
@@ -144,6 +149,8 @@ fun T9KeyboardLayout(
 
     T9KeyboardSwipeOverlay(
         modifier = modifier,
+        viewModel = viewModel,
+        isAsciiMode = isAsciiMode,
         keyboardBackgroundColor = keyboardBackgroundColor,
         keyCornerRadius = keyCornerRadius,
         keyTextColor = keyTextColor,
@@ -180,6 +187,24 @@ internal const val T9_COLUMN_GAP_DP = 2f
  * 九键左栏是否显示：竖屏一直有；手机横屏键矮，左栏让位给顶部候选栏；
  * 平板横屏键盘区足够高，与竖屏同款（见 [T9KeyboardSwipeOverlay] 的 compactLandscape）。
  */
+/** 手机横屏九键拆分后的键面：BADGE=字母+数字角标（竖屏/平板），DIGIT=纯数字盘，LETTERS=纯字母盘。 */
+internal enum class T9DigitFace { BADGE, DIGIT, LETTERS }
+
+/**
+ * 手机横屏是否使用「左 3×3 数字盘 + 右 3×3 字母盘」拆分布局。
+ *
+ * 仅手机横屏生效（平板横屏键盘区够高，仍用竖屏同款三列布局）。
+ */
+internal fun t9UsesLandscapeSplit(isLandscape: Boolean, isTablet: Boolean): Boolean =
+    isLandscape && !isTablet
+
+/** 横屏左侧数字盘顺序（1–9 三行）。 */
+internal fun t9SplitDigitOrder(): List<String> =
+    listOf("1", "2", "3", "4", "5", "6", "7", "8", "9")
+
+/** 横屏右侧字母盘顺序（2–9，1 为分词键不参与）。 */
+internal fun t9SplitLetterOrder(): List<String> =
+    listOf("2", "3", "4", "5", "6", "7", "8", "9")
 internal fun t9HasLeftRail(isLandscape: Boolean, isTablet: Boolean): Boolean = !isLandscape || isTablet
 
 /**
@@ -222,6 +247,8 @@ private fun T9KeyboardSwipeOverlay(
     keySpacingX: Dp? = null,
     keySpacingY: Dp? = null,
     onGestureAction: ((GestureAction, String) -> Unit)? = null,
+    viewModel: KeyboardViewModel? = null,
+    isAsciiMode: Boolean = false,
 ) {
     val swipeBubble = rememberSwipeBubbleController()
     var keyboardBounds by remember { mutableStateOf(Rect(0f, 0f, 0f, 0f)) }
@@ -313,6 +340,8 @@ private fun T9KeyboardSwipeOverlay(
                         compactMode = true,
                         candidateState = candidateState,
                         onGestureAction = onGestureAction,
+                        viewModel = viewModel,
+                        isAsciiMode = isAsciiMode,
                     )
                 }
             }
@@ -377,6 +406,8 @@ private fun T9KeyboardContent(
     compactMode: Boolean = false,
     candidateState: State<CandidateState> = remember { mutableStateOf(CandidateState()) },
     onGestureAction: ((GestureAction, String) -> Unit)? = null,
+    viewModel: KeyboardViewModel? = null,
+    isAsciiMode: Boolean = false,
 ) {
     val t9DigitFontSize = if (compactMode) 13.sp else 16.sp
     val ctrlFontSize = if (compactMode) 11.sp else androidx.compose.ui.unit.TextUnit.Unspecified
@@ -583,7 +614,11 @@ private fun T9KeyboardContent(
      * 九键数字输入键：点按默认走九键数字输入（`keys.<id>.tap.action` 可改绑）；键面字母/长按候选/手势可配。
      */
     @Composable
-    fun DigitKey(digit: String, modifier: Modifier) {
+    fun DigitKey(
+        digit: String,
+        modifier: Modifier,
+        face: T9DigitFace = T9DigitFace.BADGE,
+    ) {
         val binding = KeysConfigHelper.getT9KeyGesture(digit)
         val tap = binding?.tap
         // 只有显式配置了动作才改绑点按，否则保持内置的九键数字输入（维护 T9 组合/候选语义）。
@@ -601,11 +636,18 @@ private fun T9KeyboardContent(
         val longPressActionMap = longPressConfig?.let { KeysConfigHelper.longPressActionMap(it) }
         val longPress = longPressConfig?.let { KeysConfigHelper.longPressDisplayItems(it) }
             ?: digitLongPress(digit)
+        val faceText = when (face) {
+            T9DigitFace.BADGE -> digitLetters(digit)
+            T9DigitFace.DIGIT -> digit
+            T9DigitFace.LETTERS -> digitLetters(digit)
+        }
+        val faceBadge = if (face == T9DigitFace.BADGE) digit else null
         if (longPress.isNullOrEmpty()) {
             // 无长按候选（默认 "1" 分词键）：无长按弹出、按下态不进滑动气泡层（历史路径）
             NineKeyButton(
                 digit = digit,
-                letters = digitLetters(digit),
+                letters = faceText,
+                badge = faceBadge,
                 onClick = onDigitClick,
                 backgroundColor = keyBackgroundColor, textColor = keyTextColor,
                 modifier = modifier,
@@ -617,7 +659,7 @@ private fun T9KeyboardContent(
         } else {
             T9DigitKey(
                 swipes = swipesFor(digit),
-                digit = digit, letters = digitLetters(digit), longPressItems = longPress,
+                digit = digit, letters = faceText, badge = faceBadge, longPressItems = longPress,
                 onClick = onDigitClick,
                 onLongPressSelect = { selected ->
                     // 与 26 键同语义：配置了动作就按动作分派；未配置/无动作仍走内置「清空 + 上屏所选」
@@ -644,9 +686,9 @@ private fun T9KeyboardContent(
 
     /** 自定义键：数字 id 走九键输入键；其余按 keys.<id> 行为渲染（tap 定义键面与动作，手势可配；无配置提交键名本身）。 */
     @Composable
-    fun CustomKey(id: String, modifier: Modifier) {
+    fun CustomKey(id: String, modifier: Modifier, face: T9DigitFace = T9DigitFace.BADGE) {
         if (id.length == 1 && id[0] in '0'..'9') {
-            DigitKey(id, modifier)
+            DigitKey(id, modifier, face)
             return
         }
         val binding = KeysConfigHelper.getT9KeyGesture(id)
@@ -696,7 +738,7 @@ private fun T9KeyboardContent(
 
     /** 布局键位渲染分发：功能键走内置组件（行为内置），数字走九键输入键，其余为自定义键。 */
     @Composable
-    fun KeyCell(id: String, modifier: Modifier) {
+    fun KeyCell(id: String, modifier: Modifier, face: T9DigitFace = T9DigitFace.BADGE) {
         when (id) {
             "candidates" -> CandidatesPanel(modifier)
             "symbol" -> KeyButton(
@@ -802,8 +844,37 @@ private fun T9KeyboardContent(
                 shadowElevation = shadowElevation,
                 shadowShapeRadius = shadowShapeRadius,
             )
-            else -> CustomKey(id, modifier)
+            else -> CustomKey(id, modifier, face)
         }
+    }
+
+    // compactMode 只由「手机横屏」传入（见 T9KeyboardSwipeOverlay 的 compactLandscape），
+    // 即这里的拆分条件与 t9UsesLandscapeSplit 等价。
+    if (compactMode) {
+        T9LandscapeSplitContent(
+            onKeyPress = onKeyPress,
+            callbacks = callbacks,
+            uiState = uiState,
+            controller = controller,
+            keyBackgroundColor = keyBackgroundColor,
+            keyTextColor = keyTextColor,
+            specialKeyBackgroundColor = specialKeyBackgroundColor,
+            accentColor = accentColor,
+            shadowEnabled = shadowEnabled,
+            shadowElevation = shadowElevation,
+            shadowShapeRadius = shadowShapeRadius,
+            onKeyPressDown = onKeyPressDown,
+            onSwipeStateChange = onSwipeStateChange,
+            onDelete = onDelete,
+            candidateState = candidateState,
+            onGestureAction = onGestureAction,
+            t9Layout = t9Layout,
+            viewModel = viewModel,
+            isAsciiMode = isAsciiMode,
+            keyWeight = ::keyWeight,
+            renderCell = { id, face, modifier -> KeyCell(id, modifier, face) },
+        )
+        return
     }
 
     Row(
@@ -850,6 +921,141 @@ private fun T9KeyboardContent(
                 KeyCell(id, Modifier.weight(keyWeight(id)))
             }
         }
+    }
+}
+
+/**
+ * 手机横屏拆分布局：左侧 3×3 纯数字盘（1–9），右侧 3×3 纯字母盘，最右功能键列与底行沿用配置。
+ *
+ * 底行取配置 rows 的最后一行（通常 123 / 空格 / 地球），保持与竖屏一致的入口。
+ */
+@Composable
+private fun T9LandscapeSplitContent(
+    onKeyPress: (String) -> Unit,
+    callbacks: KeyboardCallbacks,
+    uiState: KeyboardUiState,
+    controller: T9InputController,
+    keyBackgroundColor: Color,
+    keyTextColor: Color,
+    specialKeyBackgroundColor: Color,
+    accentColor: Color,
+    shadowEnabled: Boolean,
+    shadowElevation: Dp,
+    shadowShapeRadius: Dp,
+    onKeyPressDown: ((String) -> Unit)?,
+    onSwipeStateChange: ((SwipeState, Rect) -> Unit)?,
+    onDelete: () -> Unit,
+    candidateState: State<CandidateState>,
+    onGestureAction: ((GestureAction, String) -> Unit)?,
+    t9Layout: KeyboardT9LayoutConfig,
+    viewModel: KeyboardViewModel?,
+    isAsciiMode: Boolean,
+    keyWeight: (String) -> Float,
+    renderCell: @Composable (String, T9DigitFace, Modifier) -> Unit,
+) {
+    // 左侧数字盘布局：沿用数字键盘的列结构，但去掉功能列，只留 1–9。
+    val digitsOnlyNumberLayout = remember {
+        val base = KeysConfigHelper.getPanelLayout("number")
+        base?.copy(
+            left = emptyList(),
+            right = emptyList(),
+            rows = listOf(
+                listOf("1", "2", "3"),
+                listOf("4", "5", "6"),
+                listOf("7", "8", "9"),
+            ),
+        )
+    }
+    val allRows = t9Layout.rows
+    // 数字盘固定 1–9；字母盘固定 2–9 对应的字母组（1 为分词键，不属于字母盘）。
+    val digitRows = t9SplitDigitOrder().chunked(3)
+    // 字母盘 3×3：ABC/DEF/GHI、JKL/MNO/PQRS、TUV/WXYZ/符号。
+    val letterRows = t9SplitLetterOrder().chunked(3)
+    // 底行：配置 rows 的最后一行，但剔除已放入字母盘的 1–9 数字键，避免出现两遍。
+    val bottomRow = allRows.lastOrNull().orEmpty().filterNot { it.length == 1 && it[0] in '0'..'9' }
+
+    // 数字盘占满左侧整列高（含底行高度），右侧为字母盘 + 底行。
+    Row(
+        modifier = Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(T9_COLUMN_GAP_DP.dp),
+    ) {
+            // 左侧数字盘：复用主键盘数字键盘面板的键区，只保留 1–9 三行。
+            if (viewModel != null) {
+                Box(modifier = Modifier.fillMaxHeight().weight(1f)) {
+                    PanelKeyboardLayout(
+                        section = "number",
+                        onKeyPress = onKeyPress,
+                        viewModel = viewModel,
+                        callbacks = callbacks,
+                        uiState = uiState,
+                        isAsciiMode = isAsciiMode,
+                        keyBackgroundColor = keyBackgroundColor,
+                        keyTextColor = keyTextColor,
+                        specialKeyBackgroundColor = specialKeyBackgroundColor,
+                        keyCornerRadius = shadowShapeRadius,
+                        isFloatingMode = false,
+                        backKeyOnLeft = false,
+                        embedded = true,
+                        layoutOverride = digitsOnlyNumberLayout,
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxHeight().weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    digitRows.forEach { row ->
+                        Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                            row.forEach { id ->
+                                renderCell(id, T9DigitFace.DIGIT, Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+            // 右侧合并区：字母盘 + 底行（数字盘因此可占满整列高）
+            Column(modifier = Modifier.fillMaxHeight().weight(2.2f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(T9_COLUMN_GAP_DP.dp),
+                ) {
+                    // 字母盘：3×3（2/3/4、5/6/7、8/9/符号）
+                    Column(
+                        modifier = Modifier.fillMaxHeight().weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        letterRows.forEach { row ->
+                            Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                row.forEach { id ->
+                                    renderCell(id, T9DigitFace.LETTERS, Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                    // 功能键列：沿用 t9Layout.right（退格/重输/换行）
+                    Column(
+                        modifier = Modifier.fillMaxHeight().weight(0.8f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        t9Layout.right.forEach { id ->
+                            renderCell(id, T9DigitFace.BADGE, Modifier.weight(keyWeight(id)))
+                        }
+                    }
+                }
+                // 底行：123 / 空格 / 地球等非数字功能键
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(0.7f),
+                    horizontalArrangement = Arrangement.spacedBy(T9_COLUMN_GAP_DP.dp),
+                ) {
+                    if (bottomRow.isEmpty()) {
+                        renderCell("space", T9DigitFace.BADGE, Modifier.weight(1f))
+                    } else {
+                        bottomRow.forEach { id ->
+                            renderCell(id, T9DigitFace.BADGE, Modifier.weight(keyWeight(id)))
+                        }
+                    }
+                }
+            }
     }
 }
 
@@ -906,6 +1112,7 @@ private data class T9KeySwipes(
 private fun T9DigitKey(
     digit: String,
     letters: String,
+    badge: String? = digit,
     longPressItems: List<String>,
     onClick: () -> Unit,
     onLongPressSelect: ((String) -> Unit)?,
@@ -936,7 +1143,7 @@ private fun T9DigitKey(
         longPressItems = longPressItems,
         onLongPressSelect = { letter -> currentOnLongPressSelect?.invoke(letter) },
         onSwipeStateChange = onSwipeStateChange,
-        badgeText = digit,
+        badgeText = badge,
         a11yDescription = tr(R.string.s_shuzi_zimu, digit, letters),
         swipeText = currentSwipes.swipeUpText,
         swipeDownText = currentSwipes.swipeDownText,
@@ -1021,6 +1228,7 @@ private fun CandidateItem(
 private fun NineKeyButton(
     digit: String,
     letters: String,
+    badge: String? = digit,
     onClick: () -> Unit,
     backgroundColor: Color,
     textColor: Color,
@@ -1039,7 +1247,7 @@ private fun NineKeyButton(
         textColor = textColor,
         modifier = modifier,
         onPress = onPress,
-        badgeText = digit,
+        badgeText = badge,
         a11yDescription = tr(R.string.s_shuzi_zimu, digit, letters),
         swipeText = swipes.swipeUpText,
         swipeDownText = swipes.swipeDownText,

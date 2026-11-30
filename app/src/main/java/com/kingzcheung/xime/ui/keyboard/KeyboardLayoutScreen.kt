@@ -316,6 +316,8 @@ fun KeyboardLayoutScreen(
                         isFloatingMode = uiState.isFloatingMode,
                         specialKeyTextColor = specialKeyTextColor,
                         onGestureAction = onGestureAction,
+                        viewModel = viewModel,
+                        isAsciiMode = uiState.isAsciiMode,
                     )
                 }
             }
