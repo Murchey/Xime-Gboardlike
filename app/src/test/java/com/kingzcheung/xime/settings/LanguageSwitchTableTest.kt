@@ -33,6 +33,64 @@ class LanguageSwitchTableTest {
     }
 
     @Test
+    fun newlyDeployedSchemasAreInsertedBeforeEnglish() {
+        assertEquals(
+            listOf("wubi86", "rime_ice", english),
+            LanguageSwitchTable.mergeNewlyAvailable(
+                entries = listOf("wubi86", english),
+                available = listOf("wubi86", "rime_ice"),
+                known = setOf("wubi86"),
+            ),
+        )
+    }
+
+    @Test
+    fun newlyDeployedSchemasAppendWhenEnglishIsAbsent() {
+        assertEquals(
+            listOf("wubi86", "rime_ice"),
+            LanguageSwitchTable.mergeNewlyAvailable(
+                entries = listOf("wubi86"),
+                available = listOf("wubi86", "rime_ice"),
+                known = setOf("wubi86"),
+            ),
+        )
+    }
+
+    @Test
+    fun manuallyRemovedSchemaIsNotReintroduced() {
+        // 用户已手动移除 rime_ice：它已在已知快照里，不应再被补回。
+        assertEquals(
+            listOf("wubi86", english),
+            LanguageSwitchTable.mergeNewlyAvailable(
+                entries = listOf("wubi86", english),
+                available = listOf("wubi86", "rime_ice"),
+                known = setOf("wubi86", "rime_ice"),
+            ),
+        )
+    }
+
+    @Test
+    fun firstSnapshotAddsNothingEvenWhenSchemasAreMissing() {
+        assertEquals(
+            listOf("wubi86", english),
+            LanguageSwitchTable.mergeNewlyAvailable(
+                entries = listOf("wubi86", english),
+                available = listOf("rime_ice", "wubi86", "double_pinyin"),
+                known = null,
+            ),
+        )
+    }
+
+    @Test
+    fun existingEntriesKeepOrderWhenNothingNewIsDeployed() {
+        val entries = listOf(english, "wubi86", "rime_ice")
+        assertEquals(
+            entries,
+            LanguageSwitchTable.mergeNewlyAvailable(entries, listOf("wubi86", "rime_ice"), setOf("wubi86", "rime_ice")),
+        )
+    }
+
+    @Test
     fun cycleIncludesEnglishAndWrapsInConfiguredOrder() {
         val entries = listOf("wubi86", english, "rime_ice")
         assertEquals(english, LanguageSwitchTable.next(entries, "wubi86", false))
