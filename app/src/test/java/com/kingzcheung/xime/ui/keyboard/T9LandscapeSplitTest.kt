@@ -20,6 +20,9 @@ class T9LandscapeSplitTest {
     @Test
     fun digitAndLetterPanelsCoverOneToNine() {
         assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9"), t9SplitDigitOrder())
-        assertEquals(listOf("2", "3", "4", "5", "6", "7", "8", "9"), t9SplitLetterOrder())
+        assertEquals(
+            listOf("2", "3", "4", "5", "6", "7", "8", "9", "symbol"),
+            t9SplitLetterOrder(),
+        )
     }
 }

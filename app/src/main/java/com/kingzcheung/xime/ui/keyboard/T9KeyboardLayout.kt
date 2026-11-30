@@ -81,7 +81,6 @@ import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.util.PermissionHelper
 import com.kingzcheung.xime.util.SubcharHelper
 import com.kingzcheung.xime.viewmodel.KeyboardUiState
-import com.kingzcheung.xime.viewmodel.KeyboardViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -121,9 +120,6 @@ fun T9KeyboardLayout(
     specialKeyTextColor: Color = Color.White,
     candidateState: State<CandidateState> = remember { mutableStateOf(CandidateState()) },
     onGestureAction: ((GestureAction, String) -> Unit)? = null,
-    /** 横屏左侧数字盘的 ViewModel（复用主键盘数字面板）；为 null 时退回内置数字盘。 */
-    viewModel: KeyboardViewModel? = null,
-    isAsciiMode: Boolean = false,
 ) {
     val controller = t9Controller
     val configuration = LocalConfiguration.current
@@ -149,8 +145,6 @@ fun T9KeyboardLayout(
 
     T9KeyboardSwipeOverlay(
         modifier = modifier,
-        viewModel = viewModel,
-        isAsciiMode = isAsciiMode,
         keyboardBackgroundColor = keyboardBackgroundColor,
         keyCornerRadius = keyCornerRadius,
         keyTextColor = keyTextColor,
@@ -183,6 +177,24 @@ fun T9KeyboardLayout(
 /** 九键三列之间的 `Arrangement.spacedBy`（共 2 个间隙）。 */
 internal const val T9_COLUMN_GAP_DP = 2f
 
+/** 手机横屏分体间隙：占键盘宽度的比例（Gboard 分体中间留白，约 8%）。 */
+internal const val SPLIT_GAP_RATIO = 0.08f
+
+/** 手机横屏分体间隙下限（dp），窄屏时也不至于两块贴死。 */
+internal const val SPLIT_GAP_MIN_DP = 16f
+
+/** 3×3 键区高度权重（占 3 行，底行占 1 行）。 */
+internal const val GRID_WEIGHT = 3f
+
+/** 底行相对 3×3 区的高度权重（4 行等高的最后一行）。 */
+internal const val BOTTOM_ROW_WEIGHT = 1f
+
+/** 右侧功能键列相对字母列的宽度权重。 */
+internal const val RIGHT_COLUMN_WEIGHT = 0.55f
+
+/** 右半相对左半的宽度权重：比左半多一个功能列，保证两半按键等宽。 */
+internal const val RIGHT_HALF_WEIGHT = 1.55f
+
 /**
  * 九键左栏是否显示：竖屏一直有；手机横屏键矮，左栏让位给顶部候选栏；
  * 平板横屏键盘区足够高，与竖屏同款（见 [T9KeyboardSwipeOverlay] 的 compactLandscape）。
@@ -204,7 +216,8 @@ internal fun t9SplitDigitOrder(): List<String> =
 
 /** 横屏右侧字母盘顺序（2–9，1 为分词键不参与）。 */
 internal fun t9SplitLetterOrder(): List<String> =
-    listOf("2", "3", "4", "5", "6", "7", "8", "9")
+    listOf("2", "3", "4", "5", "6", "7", "8", "9", "symbol")
+
 internal fun t9HasLeftRail(isLandscape: Boolean, isTablet: Boolean): Boolean = !isLandscape || isTablet
 
 /**
@@ -247,8 +260,6 @@ private fun T9KeyboardSwipeOverlay(
     keySpacingX: Dp? = null,
     keySpacingY: Dp? = null,
     onGestureAction: ((GestureAction, String) -> Unit)? = null,
-    viewModel: KeyboardViewModel? = null,
-    isAsciiMode: Boolean = false,
 ) {
     val swipeBubble = rememberSwipeBubbleController()
     var keyboardBounds by remember { mutableStateOf(Rect(0f, 0f, 0f, 0f)) }
@@ -340,8 +351,6 @@ private fun T9KeyboardSwipeOverlay(
                         compactMode = true,
                         candidateState = candidateState,
                         onGestureAction = onGestureAction,
-                        viewModel = viewModel,
-                        isAsciiMode = isAsciiMode,
                     )
                 }
             }
@@ -406,8 +415,6 @@ private fun T9KeyboardContent(
     compactMode: Boolean = false,
     candidateState: State<CandidateState> = remember { mutableStateOf(CandidateState()) },
     onGestureAction: ((GestureAction, String) -> Unit)? = null,
-    viewModel: KeyboardViewModel? = null,
-    isAsciiMode: Boolean = false,
 ) {
     val t9DigitFontSize = if (compactMode) 13.sp else 16.sp
     val ctrlFontSize = if (compactMode) 11.sp else androidx.compose.ui.unit.TextUnit.Unspecified
@@ -869,8 +876,6 @@ private fun T9KeyboardContent(
             candidateState = candidateState,
             onGestureAction = onGestureAction,
             t9Layout = t9Layout,
-            viewModel = viewModel,
-            isAsciiMode = isAsciiMode,
             keyWeight = ::keyWeight,
             renderCell = { id, face, modifier -> KeyCell(id, modifier, face) },
         )
@@ -948,60 +953,34 @@ private fun T9LandscapeSplitContent(
     candidateState: State<CandidateState>,
     onGestureAction: ((GestureAction, String) -> Unit)?,
     t9Layout: KeyboardT9LayoutConfig,
-    viewModel: KeyboardViewModel?,
-    isAsciiMode: Boolean,
     keyWeight: (String) -> Float,
     renderCell: @Composable (String, T9DigitFace, Modifier) -> Unit,
 ) {
-    // 左侧数字盘布局：沿用数字键盘的列结构，但去掉功能列，只留 1–9。
-    val digitsOnlyNumberLayout = remember {
-        val base = KeysConfigHelper.getPanelLayout("number")
-        base?.copy(
-            left = emptyList(),
-            right = emptyList(),
-            rows = listOf(
-                listOf("1", "2", "3"),
-                listOf("4", "5", "6"),
-                listOf("7", "8", "9"),
-            ),
-        )
-    }
+
     val allRows = t9Layout.rows
     // 数字盘固定 1–9；字母盘固定 2–9 对应的字母组（1 为分词键，不属于字母盘）。
     val digitRows = t9SplitDigitOrder().chunked(3)
     // 字母盘 3×3：ABC/DEF/GHI、JKL/MNO/PQRS、TUV/WXYZ/符号。
     val letterRows = t9SplitLetterOrder().chunked(3)
-    // 底行：配置 rows 的最后一行，但剔除已放入字母盘的 1–9 数字键，避免出现两遍。
+    // 底行：配置 rows 的最后一行，剔除已进字母盘的数字键后，
+    // 按 Gboard 分体习惯拆成「左半首个功能键（123）」与「右半其余（空格/地球）」。
     val bottomRow = allRows.lastOrNull().orEmpty().filterNot { it.length == 1 && it[0] in '0'..'9' }
+    val leftBottom = bottomRow.take(1)
+    val rightBottom = bottomRow.drop(1)
 
-    // 数字盘占满左侧整列高（含底行高度），右侧为字母盘 + 底行。
-    Row(
-        modifier = Modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(T9_COLUMN_GAP_DP.dp),
-    ) {
-            // 左侧数字盘：复用主键盘数字键盘面板的键区，只保留 1–9 三行。
-            if (viewModel != null) {
-                Box(modifier = Modifier.fillMaxHeight().weight(1f)) {
-                    PanelKeyboardLayout(
-                        section = "number",
-                        onKeyPress = onKeyPress,
-                        viewModel = viewModel,
-                        callbacks = callbacks,
-                        uiState = uiState,
-                        isAsciiMode = isAsciiMode,
-                        keyBackgroundColor = keyBackgroundColor,
-                        keyTextColor = keyTextColor,
-                        specialKeyBackgroundColor = specialKeyBackgroundColor,
-                        keyCornerRadius = shadowShapeRadius,
-                        isFloatingMode = false,
-                        backKeyOnLeft = false,
-                        embedded = true,
-                        layoutOverride = digitsOnlyNumberLayout,
-                    )
-                }
-            } else {
+
+    // Gboard 横屏：键盘分体为左右两块，中间留出明显空白；两半各自 3×3 + 底行。
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        // 分体间隙按 Gboard 口径取键盘宽的一小部分（手机约 8%），过窄就退回最小 16dp。
+        val splitGap = (maxWidth.value * SPLIT_GAP_RATIO).coerceAtLeast(SPLIT_GAP_MIN_DP).dp
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(splitGap),
+        ) {
+            // ── 左半：3×3 数字盘 + 底行首键（123） ──
+            Column(modifier = Modifier.fillMaxHeight().weight(1f)) {
                 Column(
-                    modifier = Modifier.fillMaxHeight().weight(1f),
+                    modifier = Modifier.fillMaxWidth().weight(GRID_WEIGHT),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     digitRows.forEach { row ->
@@ -1012,14 +991,23 @@ private fun T9LandscapeSplitContent(
                         }
                     }
                 }
-            }
-            // 右侧合并区：字母盘 + 底行（数字盘因此可占满整列高）
-            Column(modifier = Modifier.fillMaxHeight().weight(2.2f)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(T9_COLUMN_GAP_DP.dp),
+                    modifier = Modifier.fillMaxWidth().weight(BOTTOM_ROW_WEIGHT),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    // 字母盘：3×3（2/3/4、5/6/7、8/9/符号）
+                    leftBottom.forEach { id ->
+                        renderCell(id, T9DigitFace.BADGE, Modifier.weight(keyWeight(id)))
+                    }
+                }
+            }
+
+            // ── 右半：3×3 字母盘 + 功能键列 + 底行其余键（空格/地球） ──
+            // 右半比左半宽一个「功能列」的比例，字母键宽才能与数字键一致（Gboard 两半键宽相同）。
+            Column(modifier = Modifier.fillMaxHeight().weight(RIGHT_HALF_WEIGHT)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(GRID_WEIGHT),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Column(
                         modifier = Modifier.fillMaxHeight().weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1034,7 +1022,7 @@ private fun T9LandscapeSplitContent(
                     }
                     // 功能键列：沿用 t9Layout.right（退格/重输/换行）
                     Column(
-                        modifier = Modifier.fillMaxHeight().weight(0.8f),
+                        modifier = Modifier.fillMaxHeight().weight(RIGHT_COLUMN_WEIGHT),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         t9Layout.right.forEach { id ->
@@ -1042,20 +1030,20 @@ private fun T9LandscapeSplitContent(
                         }
                     }
                 }
-                // 底行：123 / 空格 / 地球等非数字功能键
                 Row(
-                    modifier = Modifier.fillMaxWidth().weight(0.7f),
-                    horizontalArrangement = Arrangement.spacedBy(T9_COLUMN_GAP_DP.dp),
+                    modifier = Modifier.fillMaxWidth().weight(BOTTOM_ROW_WEIGHT),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    if (bottomRow.isEmpty()) {
+                    if (rightBottom.isEmpty()) {
                         renderCell("space", T9DigitFace.BADGE, Modifier.weight(1f))
                     } else {
-                        bottomRow.forEach { id ->
+                        rightBottom.forEach { id ->
                             renderCell(id, T9DigitFace.BADGE, Modifier.weight(keyWeight(id)))
                         }
                     }
                 }
             }
+        }
     }
 }
 
