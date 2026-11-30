@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -177,23 +178,18 @@ fun T9KeyboardLayout(
 /** 九键三列之间的 `Arrangement.spacedBy`（共 2 个间隙）。 */
 internal const val T9_COLUMN_GAP_DP = 2f
 
-/** 手机横屏分体间隙：占键盘宽度的比例（Gboard 分体中间留白，约 8%）。 */
-internal const val SPLIT_GAP_RATIO = 0.08f
+/** 横屏数字盘宽度占左半的比例（Gboard PIN 盘 = 750/1000，两侧各留 12.5%）。 */
+internal const val T9_SPLIT_PAD_WIDTH_RATIO = 0.75f
 
-/** 手机横屏分体间隙下限（dp），窄屏时也不至于两块贴死。 */
-internal const val SPLIT_GAP_MIN_DP = 16f
+/** 数字盘行数：1–9 三行 + 底部居中 0 一行（Gboard PIN 盘 3×4）。 */
+internal const val T9_SPLIT_PAD_ROWS = 4
 
-/** 3×3 键区高度权重（占 3 行，底行占 1 行）。 */
+/** 数字盘第 4 行的 0 键。 */
+internal const val PAD_ZERO_KEY = "0"
+
+/** 字母区 3×3 的高度权重与底行权重（4 行等高）。 */
 internal const val GRID_WEIGHT = 3f
-
-/** 底行相对 3×3 区的高度权重（4 行等高的最后一行）。 */
 internal const val BOTTOM_ROW_WEIGHT = 1f
-
-/** 右侧功能键列相对字母列的宽度权重。 */
-internal const val RIGHT_COLUMN_WEIGHT = 0.55f
-
-/** 右半相对左半的宽度权重：比左半多一个功能列，保证两半按键等宽。 */
-internal const val RIGHT_HALF_WEIGHT = 1.55f
 
 /**
  * 九键左栏是否显示：竖屏一直有；手机横屏键矮，左栏让位给顶部候选栏；
@@ -210,7 +206,7 @@ internal enum class T9DigitFace { BADGE, DIGIT, LETTERS }
 internal fun t9UsesLandscapeSplit(isLandscape: Boolean, isTablet: Boolean): Boolean =
     isLandscape && !isTablet
 
-/** 横屏左侧数字盘顺序（1–9 三行）。 */
+/** 横屏数字盘顺序：1–9 三行（第 4 行是居中的 0，对齐 Gboard PIN 盘 3×4）。 */
 internal fun t9SplitDigitOrder(): List<String> =
     listOf("1", "2", "3", "4", "5", "6", "7", "8", "9")
 
@@ -958,94 +954,92 @@ private fun T9LandscapeSplitContent(
 ) {
 
     val allRows = t9Layout.rows
-    // 数字盘固定 1–9；字母盘固定 2–9 对应的字母组（1 为分词键，不属于字母盘）。
+    // 数字盘：Gboard PIN 盘同款 3×4（1–9 三行 + 居中 0），占左半 75% 宽度并居中。
     val digitRows = t9SplitDigitOrder().chunked(3)
     // 字母盘 3×3：ABC/DEF/GHI、JKL/MNO/PQRS、TUV/WXYZ/符号。
     val letterRows = t9SplitLetterOrder().chunked(3)
-    // 底行：配置 rows 的最后一行，剔除已进字母盘的数字键后，
-    // 按 Gboard 分体习惯拆成「左半首个功能键（123）」与「右半其余（空格/地球）」。
+    // 底行：配置 rows 的最后一行，剔除数字键后只保留 空格/地球 等功能键。
     val bottomRow = allRows.lastOrNull().orEmpty().filterNot { it.length == 1 && it[0] in '0'..'9' }
-    val leftBottom = bottomRow.take(1)
-    val rightBottom = bottomRow.drop(1)
 
-
-    // Gboard 横屏：键盘分体为左右两块，中间留出明显空白；两半各自 3×3 + 底行。
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        // 分体间隙按 Gboard 口径取键盘宽的一小部分（手机约 8%），过窄就退回最小 16dp。
-        val splitGap = (maxWidth.value * SPLIT_GAP_RATIO).coerceAtLeast(SPLIT_GAP_MIN_DP).dp
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(splitGap),
+    Row(
+        modifier = Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(T9_COLUMN_GAP_DP.dp),
+    ) {
+        // ── 左半：3×4 数字盘，宽度占 75% 并居中（Gboard PIN 盘比例 750/1000） ──
+        Box(
+            modifier = Modifier.fillMaxHeight().weight(1f),
+            contentAlignment = Alignment.Center,
         ) {
-            // ── 左半：3×3 数字盘 + 底行首键（123） ──
-            Column(modifier = Modifier.fillMaxHeight().weight(1f)) {
+            Column(
+                modifier = Modifier.fillMaxHeight().fillMaxWidth(T9_SPLIT_PAD_WIDTH_RATIO),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                digitRows.forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        row.forEach { id ->
+                            renderCell(id, T9DigitFace.DIGIT, Modifier.weight(1f))
+                        }
+                    }
+                }
+                // 第 4 行：0 居中，两侧留空（Gboard PIN 盘同为 4 行等高）。
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    renderCell(PAD_ZERO_KEY, T9DigitFace.DIGIT, Modifier.weight(1f))
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        // ── 右半：3×3 字母盘 + 功能键列 + 底行（空格/地球） ──
+        Column(modifier = Modifier.fillMaxHeight().weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(GRID_WEIGHT),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().weight(GRID_WEIGHT),
+                    modifier = Modifier.fillMaxHeight().weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    digitRows.forEach { row ->
+                    letterRows.forEach { row ->
                         Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                             row.forEach { id ->
-                                renderCell(id, T9DigitFace.DIGIT, Modifier.weight(1f))
+                                renderCell(id, T9DigitFace.LETTERS, Modifier.weight(1f))
                             }
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth().weight(BOTTOM_ROW_WEIGHT),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                // 功能键列：沿用 t9Layout.right（退格/重输/换行）
+                Column(
+                    modifier = Modifier.fillMaxHeight().weight(0.55f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    leftBottom.forEach { id ->
+                    t9Layout.right.forEach { id ->
                         renderCell(id, T9DigitFace.BADGE, Modifier.weight(keyWeight(id)))
                     }
                 }
             }
-
-            // ── 右半：3×3 字母盘 + 功能键列 + 底行其余键（空格/地球） ──
-            // 右半比左半宽一个「功能列」的比例，字母键宽才能与数字键一致（Gboard 两半键宽相同）。
-            Column(modifier = Modifier.fillMaxHeight().weight(RIGHT_HALF_WEIGHT)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().weight(GRID_WEIGHT),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxHeight().weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        letterRows.forEach { row ->
-                            Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                                row.forEach { id ->
-                                    renderCell(id, T9DigitFace.LETTERS, Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                    // 功能键列：沿用 t9Layout.right（退格/重输/换行）
-                    Column(
-                        modifier = Modifier.fillMaxHeight().weight(RIGHT_COLUMN_WEIGHT),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        t9Layout.right.forEach { id ->
-                            renderCell(id, T9DigitFace.BADGE, Modifier.weight(keyWeight(id)))
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().weight(BOTTOM_ROW_WEIGHT),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    if (rightBottom.isEmpty()) {
-                        renderCell("space", T9DigitFace.BADGE, Modifier.weight(1f))
-                    } else {
-                        rightBottom.forEach { id ->
-                            renderCell(id, T9DigitFace.BADGE, Modifier.weight(keyWeight(id)))
-                        }
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(BOTTOM_ROW_WEIGHT),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (bottomRow.isEmpty()) {
+                    renderCell("space", T9DigitFace.BADGE, Modifier.weight(1f))
+                } else {
+                    bottomRow.forEach { id ->
+                        renderCell(id, T9DigitFace.BADGE, Modifier.weight(keyWeight(id)))
                     }
                 }
             }
         }
     }
 }
+
 
 // ─── 九键数字键默认键面（keyboard.t9.keys.<id> 可覆盖） ─────────────────
 

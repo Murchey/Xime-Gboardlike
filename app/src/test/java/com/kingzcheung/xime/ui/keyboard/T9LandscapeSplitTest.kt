@@ -18,8 +18,26 @@ class T9LandscapeSplitTest {
     }
 
     @Test
-    fun digitAndLetterPanelsCoverOneToNine() {
-        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9"), t9SplitDigitOrder())
+    fun digitPadCoversOneToNineInThreeRows() {
+        assertEquals(
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9"),
+            t9SplitDigitOrder(),
+        )
+    }
+
+    @Test
+    fun digitPadIsThreeByFourWithCenteredZero() {
+        assertEquals(4, T9_SPLIT_PAD_ROWS)
+        assertEquals("0", PAD_ZERO_KEY)
+    }
+
+    @Test
+    fun digitPadOccupiesThreeQuartersOfItsHalf() {
+        assertEquals(0.75f, T9_SPLIT_PAD_WIDTH_RATIO)
+    }
+
+    @Test
+    fun letterPanelCoversTwoToNinePlusSymbol() {
         assertEquals(
             listOf("2", "3", "4", "5", "6", "7", "8", "9", "symbol"),
             t9SplitLetterOrder(),
