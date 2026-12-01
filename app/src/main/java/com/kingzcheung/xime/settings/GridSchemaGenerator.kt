@@ -119,7 +119,17 @@ object GridSchemaGenerator {
         }
 
         val codes = codesOf(groups)
-        if (!replaceFirst("  alphabet: .*", "  alphabet: " + codes)) return null
+        // 基础方案的 alphabet 可能带非字母键（双拼的 `;` 韵母键、辅码引导符 `` ` `` 等）：
+        // 这些键不是合并键组码，替换时必须原样保留，否则派生方案里 `;`（ing）会直接失效，
+        // 表现为「17/18 键下 ying/ling 打不出来」。initials 只放组码，不需要这些标点。
+        val alphabetExtras = lines.firstOrNull { it.startsWith("  alphabet: ") }
+            ?.removePrefix("  alphabet: ")
+            ?.filterNot { it.isLetter() }
+            ?.toSet()
+            ?.joinToString("")
+            .orEmpty()
+        val alphabet = codes + alphabetExtras
+        if (!replaceFirst("  alphabet: .*", "  alphabet: " + alphabet)) return null
         if (!replaceFirst("  initials: .*", "  initials: " + codes)) return null
 
         val algebraIdx = lines.indexOfFirst { it.trim() == "algebra:" }

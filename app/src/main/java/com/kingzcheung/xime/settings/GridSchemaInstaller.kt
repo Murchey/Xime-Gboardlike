@@ -108,6 +108,12 @@ object GridSchemaInstaller {
         if (current !in GridSchemaGenerator.BASE_SCHEMA_IDS && GridSchemaGenerator.isDerived(current) && current !in enabled) {
             enable(context, current)
         }
+        // 生成规则升级（如 17/18 键双拼补回 `;` 韵母键）：已有的派生文件必须重写一遍，
+        // 否则老用户升级后跑的还是旧格式文件，问题照旧。install() 已做内容比对，
+        // 规则没变时不改写、也不会触发多余的重部署。
+        val storedFormat = SettingsPreferences.getGridSchemaFormatVersion(context)
+        val upgradeFormat = storedFormat < SettingsPreferences.GRID_SCHEMA_FORMAT_VERSION
+
         var restored = 0
         for (id in (enabled + current).distinct()) {
             if (!GridSchemaGenerator.isDerived(id)) continue
@@ -116,10 +122,50 @@ object GridSchemaInstaller {
             val order = if (m.groupValues[2].isNotEmpty()) KeyboardLayoutPreset.ORDER_ABCDE
             else KeyboardLayoutPreset.ORDER_QWERTY
             val base = GridSchemaGenerator.baseOf(id)
-            if (install(context, base, layout, order) != null) restored++
+            val target = File(SchemaManager.getRimeDir(context), id + ".schema.yaml")
+            val before = if (target.isFile) runCatching { target.readText() }.getOrNull() else null
+            if (install(context, base, layout, order) != null) {
+                restored++
+                val after = if (target.isFile) runCatching { target.readText() }.getOrNull() else null
+                // 内容确实变了：清部署标记，让 ensureDeployment 重编这些方案
+                if (before != after) SettingsPreferences.setDeploymentHash(context, "")
+            }
+        }
+        if (upgradeFormat) {
+            // 未在启用列表里的历史派生文件同样重写，避免切回去时又踩旧格式
+            rewriteOrphanDerived(context)
+            SettingsPreferences.setGridSchemaFormatVersion(
+                context, SettingsPreferences.GRID_SCHEMA_FORMAT_VERSION,
+            )
+            FileLogger.i(
+                TAG,
+                "grid schema format upgraded " + storedFormat + " -> " +
+                    SettingsPreferences.GRID_SCHEMA_FORMAT_VERSION,
+            )
         }
         if (restored > 0) FileLogger.i(TAG, "restored " + restored + " derived schema(s)")
         return restored
+    }
+
+    /** 目录里存在、但不在启用列表的历史派生方案：按当前规则重写（不启用）。 */
+    private fun rewriteOrphanDerived(context: Context) {
+        val rimeDir = SchemaManager.getRimeDir(context)
+        val enabled = SchemaManager.getEnabledSchemas(context).toSet()
+        val orphans = rimeDir.listFiles { f ->
+            f.isFile && f.name.endsWith(".schema.yaml") &&
+                GridSchemaGenerator.isDerived(f.name.removeSuffix(".schema.yaml"))
+        } ?: return
+        for (file in orphans) {
+            val id = file.name.removeSuffix(".schema.yaml")
+            if (id in enabled) continue
+            val m = Regex("""_(14|17|18)jian(_abcde)?$""").find(id) ?: continue
+            val order = if (m.groupValues[2].isNotEmpty()) KeyboardLayoutPreset.ORDER_ABCDE
+            else KeyboardLayoutPreset.ORDER_QWERTY
+            val before = runCatching { file.readText() }.getOrNull()
+            install(context, GridSchemaGenerator.baseOf(id), m.groupValues[1], order)
+            val after = runCatching { file.readText() }.getOrNull()
+            if (before != after) SettingsPreferences.setDeploymentHash(context, "")
+        }
     }
 
     /** 落盘拼音提示滤镜与读音数据模块（librime-lua 会从 lua/ 里 require 数据模块）。 */

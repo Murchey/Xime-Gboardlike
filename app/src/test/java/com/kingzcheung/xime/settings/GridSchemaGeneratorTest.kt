@@ -103,6 +103,25 @@ class GridSchemaGeneratorTest {
     }
 
     @Test
+    fun `双拼派生保留分号韵母键`() {
+        // 微软/搜狗/紫光的 ing 在分号键上：alphabet 必须留住 `;`，否则 17/18 键下 ing 全废
+        val out = generate("double_pinyin_mspy", layout = "17")
+        val alphabet = Regex("(?m)^  alphabet: (.*)$").find(out)!!.groupValues[1]
+        assertTrue("alphabet 必须含分号：$alphabet", alphabet.contains(';'))
+        assertFalse("initials 不该带分号", out.contains("  initials: " + alphabet))
+    }
+
+    @Test
+    fun `派生格式版本升到 2`() {
+        // 老用户的派生文件不会因代码变更自动更新，靠这个版本号触发一次重写
+        assertEquals(2, SettingsPreferences.GRID_SCHEMA_FORMAT_VERSION)
+    }
+    @Test
+    fun `全拼派生不引入多余标点`() {
+        val out = generate("rime_ice")
+        assertTrue(out.contains("  alphabet: abcdegjlmoqtuz"))
+    }
+    @Test
     fun `双拼派生保留双拼规则并追加组码`() {
         val out = generate("double_pinyin")
         assertTrue(out.contains("  schema_id: double_pinyin_14jian"))

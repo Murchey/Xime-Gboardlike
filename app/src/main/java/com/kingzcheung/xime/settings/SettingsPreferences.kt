@@ -1027,6 +1027,27 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
             .apply()
     }
 
+    // ── 派生方案格式版本（生成规则变化后 +1，让老用户的派生文件重写一次） ──
+
+    /**
+     * [com.kingzcheung.xime.settings.GridSchemaGenerator] 生成格式的版本号。
+     *
+     * 派生方案文件是**落在用户目录里的实物**，只改生成代码不会让已有文件更新：
+     * 老用户升级后仍用旧格式文件（例如 17/18 键双拼丢了 `;` 韵母键，ing 打不出来）。
+     * 每次修改生成规则就把这里 +1，[com.kingzcheung.xime.settings.GridSchemaInstaller]
+     * 启动时比对后会重写全部已启用派生方案并触发一次重部署。
+     */
+    const val GRID_SCHEMA_FORMAT_VERSION = 2
+
+    const val KEY_GRID_SCHEMA_FORMAT_VERSION = "grid_schema_format_version"
+
+    fun getGridSchemaFormatVersion(context: Context): Int =
+        getPrefs(context).getInt(KEY_GRID_SCHEMA_FORMAT_VERSION, 0)
+
+    fun setGridSchemaFormatVersion(context: Context, version: Int) {
+        getPrefs(context).edit().putInt(KEY_GRID_SCHEMA_FORMAT_VERSION, version).apply()
+    }
+
     /** 最近部署的异体键盘（新→旧最多保留三项，供部署时清理旧键盘）。 */
     const val KEY_GRID_DEPLOY_HISTORY = "grid_deploy_history"
 
