@@ -104,10 +104,55 @@ class TypingStatsData {
         if (field == Day.CHARS && d[field] > bestDayChars) { bestDayChars = d[field]; bestDay = dayIndex }
     }
 
-    /** 点选了第 [index] 个候选（纠错标记暂未接入，只记点选次数）。 */
-    fun recordPick(dayIndex: Int, index: Int, correction: String) {
+    /**
+     * 点选了第 [index] 个候选。
+     *
+     * [correction] 是该候选的纠错标记（非空表示这是自动纠错候选）：
+     * 记一次「自动纠错」，并按当前位置的字母差异归类到 [Fix]。
+     * 内置纠错只做「单字母替换」，因此归一为 [Fix.REPLACE]；
+     * 若 [typedCode]/[intendedCode] 长度一致且只差一个字母，顺便计入「想按 x 按成 y」。
+     */
+    fun recordPick(dayIndex: Int, index: Int, correction: String, typedCode: String = "", intendedCode: String = "") {
         add(dayIndex, Day.PICKS, 1)
         if (index == 0) add(dayIndex, Day.FIRST_PICKS, 1)
+        if (correction.isEmpty()) return
+        add(dayIndex, Day.CORRECTIONS, 1)
+        fixes[classifyFix(typedCode, intendedCode).ordinal]++
+        val pair = wrongPairIndex(typedCode, intendedCode)
+        if (pair >= 0) wrongPairs[pair]++
+    }
+
+    /**
+     * 按「键入串 vs 应得串」判定纠错类型。纯函数。
+     *
+     * 只支持等长单字母替换（内置 correction_translator 的能力边界）；
+     * 无法判定时归到 [Fix.REPLACE]，不丢计数。
+     */
+    fun classifyFix(typed: String, intended: String): Fix {
+        if (typed.isEmpty() || intended.isEmpty()) return Fix.REPLACE
+        if (typed == intended) return Fix.REPLACE
+        if (typed.length != intended.length) return Fix.REPLACE
+        val diffs = typed.indices.filter { typed[it] != intended[it] }
+        return when (diffs.size) {
+            1 -> Fix.REPLACE
+            2 -> {
+                val (a, b) = diffs
+                if (b == a + 1 && typed[a] == intended[b] && typed[b] == intended[a]) Fix.SWAP
+                else Fix.REPLACE
+            }
+            else -> Fix.REPLACE
+        }
+    }
+
+    /** 「想按 intended 按成 typed」的扁平下标；无法判定返回 -1。纯函数。 */
+    fun wrongPairIndex(typed: String, intended: String): Int {
+        if (typed.length != intended.length || typed.isEmpty()) return -1
+        val diffs = typed.indices.filter { typed[it] != intended[it] }
+        if (diffs.size != 1) return -1
+        val t = typed[diffs[0]]
+        val i = intended[diffs[0]]
+        if (t !in 'a'..'z' || i !in 'a'..'z') return -1
+        return (t - 'a') * 26 + (i - 'a')
     }
 
     /** 取（没有就建）一种输入方式的累计；种类到上限后不再新建，返回 null。 */

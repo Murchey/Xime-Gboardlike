@@ -115,12 +115,24 @@ object TypingStats {
         }
     }
 
-    /** 点选了第 [index] 个候选；[correction] 是这个候选的纠错标记（没纠错为空）。 */
-    fun onCandidatePicked(index: Int, correction: String) {
+    /**
+     * 点选了第 [index] 个候选。
+     *
+     * [correction] 是该候选的纠错标记（没纠错为空）；[typedCode] 是本次键入串，
+     * [word] 是上屏的词——纠错统计靠"键入串 vs 词的规范编码"判断错的是哪个字母。
+     */
+    fun onCandidatePicked(index: Int, correction: String, typedCode: String = "", word: String = "") {
         if (!recording()) return
         val today = today()
+        // 只有确实是纠错候选时才去反查规范编码（要读引擎，不能每点一次都付这个代价）
+        val intended = if (correction.isEmpty() || word.isEmpty()) "" else
+            runCatching {
+                com.kingzcheung.xime.rime.RimeEngine.getInstance().lookupText(word)
+                    .replace(" ", "")
+                    .lowercase()
+            }.getOrDefault("")
         synchronized(lock) {
-            data.recordPick(today, index, correction)
+            data.recordPick(today, index, correction, typedCode.lowercase(), intended)
             pendingPicks++
             if (index == 0) pendingFirstPicks++
             dirty = true

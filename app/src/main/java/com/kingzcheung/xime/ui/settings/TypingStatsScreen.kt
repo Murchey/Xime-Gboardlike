@@ -360,8 +360,13 @@ private fun CorrectionCard(stats: TypingStatsData) {
     SettingsSection(title = "纠错", content = {
         Column(Modifier.padding(16.dp)) {
             StatRow("自动纠错", "${TypingStatsText.count(stats.total[Day.CORRECTIONS])} 次")
-            StatRow(TypingStatsData.Fix.entries.joinToString(" · ") { it.label },
-                fixes.joinToString(" · ") { TypingStatsText.count(it) })
+            // 内置纠错只做单字母替换，其余类型恒为 0；总数为 0 时不展示这行，避免一排「0 · 0 · 0 · 0」
+            if (fixes.any { it > 0 }) {
+                StatRow(
+                    TypingStatsData.Fix.entries.joinToString(" · ") { it.label },
+                    fixes.joinToString(" · ") { TypingStatsText.count(it) },
+                )
+            }
             StatRow("删除键占比", stats.deleteRate()?.let(TypingStatsText::percent) ?: "—")
             val wrong = stats.wrongKeyCounts()
             if (wrong.any { it > 0 }) {

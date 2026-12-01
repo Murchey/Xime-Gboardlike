@@ -56,7 +56,16 @@ internal fun rememberImeKeyboardCallbacks(
                 service.feedbackManager.hapticFeedback(view, keyUp = true)
             },
             onCandidateSelect = { index ->
-                com.kingzcheung.xime.stats.TypingStats.onCandidatePicked(index, "")
+                // 纠错标记取自候选自身的 comment：correction_translator 产出的候选
+                // comment 就是「纠错」，统计靠它区分"自动纠错"与普通点选。
+                val cs = service.candidateState.value
+                val correction = cs.candidateComments.getOrNull(index).orEmpty()
+                com.kingzcheung.xime.stats.TypingStats.onCandidatePicked(
+                    index,
+                    correction,
+                    typedCode = if (correction.isEmpty()) "" else cs.inputText,
+                    word = if (correction.isEmpty()) "" else cs.candidates.getOrNull(index).orEmpty(),
+                )
                 service.keyRouter.selectCandidate(index)
             },
             onCandidateDelete = { index ->
