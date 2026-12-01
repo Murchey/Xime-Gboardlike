@@ -34,6 +34,8 @@ data class ImportedDictUiState(
     /** 待删除的导入词库 slug 列表（整库删除确认）。 */
     val pendingDeleteSlugs: List<String>? = null,
     val editing: EditingEntry? = null,
+    /** 正在「添加词汇」（复用编辑对话框，标题与行为不同）。 */
+    val addingNew: Boolean = false,
 ) {
     data class PendingImport(
         val uri: Uri,
@@ -175,6 +177,105 @@ class ImportedDictViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    // ── 添加词条 / 导入导出 ──
+
+    /** 打开「添加词汇」对话框。 */
+    fun startAddEntry() {
+        _uiState.update { it.copy(editing = ImportedDictUiState.EditingEntry("", "", "", ""), addingNew = true) }
+    }
+
+    /** 保存「添加词汇」：追加到当前词库末尾。 */
+    fun commitAddEntry() {
+        val state = _uiState.value
+        val editing = state.editing ?: return
+        val slug = state.openedSlug ?: return
+        val word = editing.newWord.trim()
+        val code = editing.newCode.trim().replace("\t", "").replace("\n", "")
+        if (word.isEmpty() || code.isEmpty()) {
+            _uiState.update { it.copy(message = "词和编码都不能为空", messageIsError = true, editing = null, addingNew = false) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(busy = true, message = null) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching { ImportedDictStore.addEntry(context, slug, word, code) }
+            }
+            val entries = withContext(Dispatchers.IO) { ImportedDictStore.readEntries(context, slug) }
+            val dicts = withContext(Dispatchers.IO) { ImportedDictStore.list(context) }
+            _uiState.update {
+                it.copy(
+                    busy = false,
+                    editing = null,
+                    addingNew = false,
+                    dicts = dicts,
+                    entries = entries,
+                    filtered = filter(entries, it.query),
+                    message = result.fold(
+                        onSuccess = { "已添加「$word」" },
+                        onFailure = { e -> "添加失败：${e.message}" },
+                    ),
+                    messageIsError = result.isFailure,
+                )
+            }
+        }
+    }
+
+    /** 导出某个导入词库到 SAF 目标。 */
+    fun exportDict(slug: String, uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(busy = true, message = null) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = ImportedDictStore.exportText(context, slug)
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(text.toByteArray(Charsets.UTF_8))
+                    } ?: error("无法写入所选文件")
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    busy = false,
+                    message = result.fold(
+                        onSuccess = { "已导出" },
+                        onFailure = { e -> "导出失败：${e.message}" },
+                    ),
+                    messageIsError = result.isFailure,
+                )
+            }
+        }
+    }
+
+    /** 从文本码表导入为一个新的导入词库。 */
+    fun importTextFile(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(busy = true, message = null) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = com.kingzcheung.xime.settings.SogouScelImporter.fileDisplayName(context, uri)
+                    val text = context.contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = com.kingzcheung.xime.settings.UserDictIoManager
+                            .readAllBytesLimited(input, 64 * 1024 * 1024)
+                        bytes.toString(Charsets.UTF_8)
+                    } ?: error("无法读取所选文件")
+                    val slug = ImportedDictStore.uniqueSlug(context, name)
+                    ImportedDictStore.importText(context, name, text, slug)
+                }
+            }
+            val dicts = withContext(Dispatchers.IO) { ImportedDictStore.list(context) }
+            _uiState.update {
+                it.copy(
+                    busy = false,
+                    dicts = dicts,
+                    message = result.fold(
+                        onSuccess = { d -> "已导入「${d.displayName}」${d.count} 条词" },
+                        onFailure = { e -> "导入失败：${e.message}" },
+                    ),
+                    messageIsError = result.isFailure,
+                )
+            }
+        }
+    }
+
     // ── 整库删除 ──
 
     fun requestDeleteDict(slug: String) {
@@ -273,7 +374,7 @@ class ImportedDictViewModel(application: Application) : AndroidViewModel(applica
 
     fun startEdit(entry: DictEntry) {
         _uiState.update {
-            it.copy(editing = ImportedDictUiState.EditingEntry(entry.word, entry.code, entry.word, entry.code))
+            it.copy(editing = ImportedDictUiState.EditingEntry(entry.word, entry.code, entry.word, entry.code), addingNew = false)
         }
     }
 
@@ -282,7 +383,7 @@ class ImportedDictViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun cancelEdit() {
-        _uiState.update { it.copy(editing = null) }
+        _uiState.update { it.copy(editing = null, addingNew = false) }
     }
 
     /** 保存编辑结果：词/码非空且不与同库其它条目重复。 */

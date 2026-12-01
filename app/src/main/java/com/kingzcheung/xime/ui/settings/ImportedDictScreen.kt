@@ -26,10 +26,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -78,8 +81,24 @@ fun ImportedDictContent(onBack: () -> Unit) {
     ) { uri ->
         if (uri != null) viewModel.previewImport(uri)
     }
+    // 从文本码表新建一个导入词库
+    val importTextLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importTextFile(uri)
+    }
+    // 导出当前查看的（或要导出的）导入词库为文本码表
+    var exportSlug by remember { mutableStateOf<String?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val slug = exportSlug
+        if (uri != null && slug != null) viewModel.exportDict(slug, uri)
+        exportSlug = null
+    }
 
     val opened = uiState.openedSlug != null
+    var showMenu by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -111,6 +130,46 @@ fun ImportedDictContent(onBack: () -> Unit) {
                                 }
                             )
                         }
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = tr(R.string.s_gengduocaozuo))
+                        }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(tr(R.string.s_tianjia_citiao)) },
+                                onClick = {
+                                    showMenu = false
+                                    viewModel.startAddEntry()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(tr(R.string.s_daochu_wenbenmabiao)) },
+                                onClick = {
+                                    showMenu = false
+                                    exportSlug = uiState.openedSlug
+                                    exportLauncher.launch((uiState.openedName.ifBlank { "dict" }) + ".txt")
+                                },
+                            )
+                        }
+                    } else {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = tr(R.string.s_gengduocaozuo))
+                        }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(tr(R.string.s_daoru_sougou_ciku)) },
+                                onClick = {
+                                    showMenu = false
+                                    importLauncher.launch(arrayOf("*/*"))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(tr(R.string.s_daoru_wenbenmabiao)) },
+                                onClick = {
+                                    showMenu = false
+                                    importTextLauncher.launch(arrayOf("*/*"))
+                                },
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -120,10 +179,16 @@ fun ImportedDictContent(onBack: () -> Unit) {
             )
         },
         floatingActionButton = {
-            if (!opened) {
-                FloatingActionButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) {
-                    Icon(Icons.Default.Add, contentDescription = tr(R.string.s_daoru_sougou_ciku))
-                }
+            FloatingActionButton(
+                onClick = {
+                    if (opened) viewModel.startAddEntry() else importLauncher.launch(arrayOf("*/*"))
+                },
+            ) {
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = if (opened) tr(R.string.s_tianjia_citiao)
+                    else tr(R.string.s_daoru_sougou_ciku),
+                )
             }
         },
     ) { innerPadding ->
@@ -197,7 +262,9 @@ fun ImportedDictContent(onBack: () -> Unit) {
     uiState.editing?.let { editing ->
         AlertDialog(
             onDismissRequest = viewModel::cancelEdit,
-            title = { Text(tr(R.string.s_bianjicitiao)) },
+            title = {
+                Text(if (uiState.addingNew) tr(R.string.s_tianjia_citiao) else tr(R.string.s_bianjicitiao))
+            },
             text = {
                 Column {
                     OutlinedTextField(
@@ -217,7 +284,11 @@ fun ImportedDictContent(onBack: () -> Unit) {
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = viewModel::commitEdit) { Text(tr(R.string.s_baocun)) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (uiState.addingNew) viewModel.commitAddEntry() else viewModel.commitEdit()
+                }) { Text(tr(R.string.s_baocun)) }
+            },
             dismissButton = { TextButton(onClick = viewModel::cancelEdit) { Text(tr(R.string.s_quxiao)) } },
         )
     }

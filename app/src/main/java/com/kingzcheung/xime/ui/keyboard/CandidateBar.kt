@@ -269,7 +269,7 @@ fun CandidateBar(
     var preeditBubbleText by remember(state) {
         val cs = state as? CandidateBarState.ChineseCandidates
         mutableStateOf(
-            if (showRawPinyin) cs?.inputText ?: ""
+            if (showRawPinyin) DoublePinyinRawOutput.group(cs?.inputText.orEmpty())
             else cs?.preeditText?.takeIf { it.isNotEmpty() } ?: cs?.inputText ?: ""
         )
     }
@@ -383,7 +383,7 @@ fun CandidateBar(
         }
 
         val cs = state as? CandidateBarState.ChineseCandidates
-        val displayText = if (showRawPinyin) cs?.inputText ?: ""
+        val displayText = if (showRawPinyin) DoublePinyinRawOutput.group(cs?.inputText.orEmpty())
             else cs?.preeditText?.takeIf { it.isNotEmpty() } ?: cs?.inputText ?: ""
         // 编码显示已改为候选栏顶部的悬浮气泡（drawBehind 绘制，见 drawPreeditBubble），
         // 栏内不再为编码保留布局空间——打字态与联想态的候选行共用同一垂直位置。

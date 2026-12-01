@@ -70,13 +70,20 @@ object SogouScelParser {
     }
 
     /**
-     * 解析并返回以"连写全拼"为编码的码表条目，可直接写进 `custom_phrase`。
-     * 拼音下标与词长不一致的记录会被丢弃（结构错位的迹象）。
+     * 解析并返回码表条目，编码是**空格分隔的音节串**（`a ba ga qi wei dang xiao`）。
+     *
+     * 这是 Rime tabledb 的规范格式：speller 先把键入串按方案音节表切成合法音节，
+     * 再按空格拼成查表键。写成连写全拼（`abagaqiweidangxiao`）时输入切不出音节，
+     * 翻译器收不到这个串，词条永远不会出现在候选里——这正是"导入了但打不出来"的原因。
+     *
+     * 不需要额外写一份连写编码：用户照常打 `abagaqi`，speller 自然切成
+     * `a ba ga qi`，与表里的键一致。
      */
     fun parseToDictEntries(bytes: ByteArray): Pair<String, List<DictEntry>> {
         val result = parse(bytes)
         val entries = result.entries.mapNotNull { entry ->
-            if (entry.code.isEmpty()) null else DictEntry(entry.word, entry.code)
+            val code = entry.syllables.joinToString(" ")
+            if (code.isEmpty()) null else DictEntry(entry.word, code)
         }
         return result.dictionaryName to entries
     }

@@ -98,6 +98,17 @@ object SogouScelImporter {
     /** 预览里展示的样例条数。 */
     private const val SAMPLE_COUNT = 5
 
+    /** 从 Uri 取展示名（去掉扩展名），取不到时返回默认名。 */
+    fun fileDisplayName(context: Context, uri: Uri): String {
+        val name = runCatching {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+        return name.substringBeforeLast('.').ifBlank { "导入词库" }
+    }
+
     /** 读取所选 `.scel` 的原始字节（带体积上限）。 */
     fun readBytes(context: Context, uri: Uri): ByteArray = readAll(context, uri)
 

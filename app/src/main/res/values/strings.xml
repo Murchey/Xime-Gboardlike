@@ -87,6 +87,9 @@
 <string name="s_yidaoru_ciku_tiaoci_hebing_dao">已导入「%1$s」%2$d 条词到 %3$s（合并）</string>
 <string name="s_daoru_sougou_ciku">导入搜狗细胞词库</string>
 <string name="s_daoruciku">导入词库</string>
+<string name="s_tianjia_citiao">添加词汇</string>
+<string name="s_daochu_wenbenmabiao">导出文本码表</string>
+<string name="s_daoru_wenbenmabiao">导入文本码表</string>
 <string name="s_kan_chaxiao_bianji_zhou_ciku">查看、搜索、编辑与删除导入的词库</string>
 <string name="s_hai_meiyou_daoru_ciku">还没有导入任何词库</string>
 <string name="s_daoru_sougou_ciku_shuoming_duan">点右下角 + 导入搜狗细胞词库（.scel）</string>

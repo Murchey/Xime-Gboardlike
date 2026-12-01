@@ -2,6 +2,7 @@ package com.kingzcheung.xime.settings
 
 import android.content.Context
 import com.kingzcheung.xime.rime.RimeConfigHelper
+import com.kingzcheung.xime.rime.RimeEngine
 import com.kingzcheung.xime.util.FileLogger
 import java.io.File
 
@@ -140,6 +141,27 @@ object ImportedDictStore {
         return ImportResult(dict, unique.size)
     }
 
+    /**
+     * 手工往某个导入词库追加/更新一条词。
+     *
+     * @return 追加后该词库的条数
+     */
+    fun addEntry(context: Context, slug: String, word: String, code: String): Int {
+        val w = word.trim()
+        val c = code.trim().replace("\t", "").replace("\n", "")
+        require(w.isNotEmpty()) { "词不能为空" }
+        require(c.isNotEmpty()) { "编码不能为空" }
+        val existing = list(context).find { it.slug == slug } ?: error("词库不存在")
+        val entries = readEntries(context, slug).toMutableList()
+        // 同词同码视为更新，不重复追加
+        val idx = entries.indexOfFirst { it.word == w && it.code == c }
+        if (idx < 0) entries += DictEntry(w, c)
+        writeSource(context, slug, existing.displayName, entries)
+        rebuildMerged(context)
+        deploy(context)
+        return entries.size
+    }
+
     /** 删除指定的导入词库（可一次多个）。 */
     fun delete(context: Context, slugs: Collection<String>): Int {
         var removed = 0
@@ -183,6 +205,47 @@ object ImportedDictStore {
             append("#@/db_type\ttabledb\n#\n")
             for (e in unique) append(e.word).append('\t').append(e.code).append('\n')
         }, Charsets.UTF_8)
+    }
+
+    // ── 导入 / 导出文本码表 ──
+
+    /**
+     * 把某个导入词库导出成文本码表（`词<TAB>码`，标准 Rime tabledb 格式）。
+     * 与其它用户词库的导出格式一致，可直接再导入回来。
+     */
+    fun exportText(context: Context, slug: String): String {
+        val name = list(context).find { it.slug == slug }?.displayName ?: slug
+        return buildString {
+            append("# name ").append(name).append('\n')
+            for (e in readEntries(context, slug)) {
+                append(e.word).append('\t').append(e.code).append('\n')
+            }
+        }
+    }
+
+    /**
+     * 从文本码表新建一个导入词库（`词<TAB>码` 或 `词<TAB>码<TAB>频率`，`#` 开头为注释）。
+     *
+     * @return 新建的导入词库
+     */
+    fun importText(context: Context, displayName: String, text: String, slug: String): ImportedDict {
+        val entries = mutableListOf<DictEntry>()
+        text.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) return@forEach
+            val parts = line.split('\t')
+            if (parts.size >= 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                entries += DictEntry(parts[0].trim(), parts[1].trim())
+            }
+        }
+        require(entries.isNotEmpty()) { "没有从文件里解析出任何词条" }
+        val unique = entries.distinctBy { it.word + "\u0000" + it.code }
+        if (unique.size > MAX_ENTRIES) error("词条过多，超过 $MAX_ENTRIES 条上限")
+        writeSource(context, slug, displayName.ifBlank { slug }, unique)
+        rebuildMerged(context)
+        registerTranslators(context)
+        deploy(context)
+        return ImportedDict(slug, displayName.ifBlank { slug }, unique.size, sourceFile(context, slug).lastModified())
     }
 
     // ── 方案注册 ──
@@ -231,7 +294,8 @@ object ImportedDictStore {
                     append("    dictionary: \"\"\n")
                     append("    user_dict: ").append(MERGED_NAME).append('\n')
                     append("    db_class: stabledb\n")
-                    append("    enable_completion: false\n")
+                    // 允许按前缀边打边补全：连写全拼编码只有开了它才能在打一半时命中
+                    append("    enable_completion: true\n")
                     append("    enable_sentence: false\n")
                     append("    initial_quality: 90\n")
                 }
@@ -257,10 +321,18 @@ object ImportedDictStore {
         }
     }
 
-    /** 触发部署让新词库生效；失败只记日志（下次启动会增量补编）。 */
+    /**
+     * 触发部署让新词库生效，并重建输入会话。
+     *
+     * 部署会销毁 librime 的输入会话；不重建的话当前会话还挂在旧的翻译器列表上，
+     * 表现为"导入成功了但打字完全不出这些词"，要等下次启动才生效。
+     */
     private fun deploy(context: Context) {
         runCatching { RimeConfigHelper.ensureDeployment(context) }
             .onFailure { FileLogger.w(TAG, "deploy after imported-dict change failed: ${it.message}") }
+        runCatching {
+            if (RimeEngine.isInitialized()) RimeEngine.getInstance().recreateSession()
+        }.onFailure { FileLogger.w(TAG, "recreate session failed: ${it.message}") }
     }
 
     /** 由词库名派生文件 slug：保留字母数字与汉字，其余替换为下划线。 */

@@ -483,16 +483,18 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         lastSpaceAt > 0L && now >= lastSpaceAt &&
                         now - lastSpaceAt <= DoubleSpacePunctuation.TIMEOUT_MS
                     // 只有确实可能触发时才读输入框，普通空格路径零额外 IPC。
-                    val previousChar = if (withinDoubleSpaceWindow) {
+                    // 取光标前 2 个字符：末尾必须是空格，且空格前还得有可见字符，
+                    // 否则「行首连按两次空格」也会满足条件而凭空插入标点。
+                    val previousText = if (withinDoubleSpaceWindow) {
                         withContext(Dispatchers.Main) {
                             runCatching {
-                                service.currentInputConnection?.getTextBeforeCursor(1, 0)?.toString()
+                                service.currentInputConnection?.getTextBeforeCursor(2, 0)?.toString()
                             }.getOrNull()
                         }
                     } else null
 
                     if (DoubleSpacePunctuation.shouldReplace(
-                            doubleSpaceEnabled, previousChar, lastSpaceAt, now
+                            doubleSpaceEnabled, previousText, lastSpaceAt, now
                         )
                     ) {
                         val punctuation = SettingsPreferences.getDoubleSpacePunctuation(service)
