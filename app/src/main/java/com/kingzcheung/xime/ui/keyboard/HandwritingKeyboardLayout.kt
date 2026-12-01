@@ -76,6 +76,14 @@ import kotlinx.coroutines.withContext
 private const val HW_CLEAR_IDLE_MS = 3000L
 
 /**
+ * 手写公式入口开关（左上角 ∑）。
+ *
+ * 暂时停用：公式模型体积大、入口常被误触，先隐藏入口，识别/下载代码保留，
+ * 改回 true 即恢复。
+ */
+private const val HW_FORMULA_ENTRY_ENABLED = false
+
+/**
  * 手写键盘「键面」（底栏 / 右侧符号栏）的设备档尺寸（画布本身不受影响）。
  *
  * 这几处是定尺的，**不随键盘区高度自动放大**，而平板键盘区高度约为手机的 1.6 倍
@@ -171,7 +179,8 @@ fun HandwritingKeyboardLayout(
     // 公式模型（encoder/decoder，约 32MB）不随包：首次使用时按需下载到 files/models/handwriting-formula。
     var formulaAvailable by remember { mutableStateOf(FormulaRecognizer.isAvailable(context)) }
     var formulaMode by remember { mutableStateOf(formulaAvailable && SettingsPreferences.isFormulaModeEnabled(context)) }
-    val formulaActive = formulaMode && formulaAvailable
+    // 入口停用期间恒为 false：分字逻辑走普通路径，笔迹不进入公式识别
+    val formulaActive = HW_FORMULA_ENTRY_ENABLED && formulaMode && formulaAvailable
     var formulaPreview by remember { mutableStateOf("") }
     var formulaDialog by remember { mutableStateOf(false) }
     var formulaDownloading by remember { mutableStateOf(false) }
@@ -514,7 +523,7 @@ fun HandwritingKeyboardLayout(
                 }
         )
         // 公式开关（左上角）：点按切换模式；模型缺失时打开下载对话框；长按打开选项
-        Box(
+        if (HW_FORMULA_ENTRY_ENABLED) Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(8.dp)
@@ -550,7 +559,7 @@ fun HandwritingKeyboardLayout(
         }
 
         // 首选公式的实时预览（KaTeX）：只在有笔迹/有结果时显示；不可在预览区继续书写
-        if (formulaActive && formulaPreview.isNotEmpty()) {
+        if (HW_FORMULA_ENTRY_ENABLED && formulaActive && formulaPreview.isNotEmpty()) {
             KatexView(
                 latex = formulaPreview,
                 modifier = Modifier
@@ -563,7 +572,7 @@ fun HandwritingKeyboardLayout(
             )
         }
 
-        if (formulaDialog) {
+        if (HW_FORMULA_ENTRY_ENABLED && formulaDialog) {
             FormulaDialog(
                 available = formulaAvailable,
                 downloading = formulaDownloading,
