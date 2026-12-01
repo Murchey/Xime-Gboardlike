@@ -526,6 +526,10 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             }
             val ascii = service.rimeEngine.isAsciiMode()
             if (!ascii) service.rimeEngine.setOption("ascii_punct", false)
+            // 新方案加载后引擎会把选项重置成方案声明的 reset 值：这里用用户上次在该方案下
+            // 选过的值覆盖回来（全角/半角、简/繁等），切走再切回不会被冲掉。
+            // 放在 ascii_punct 之后：否则会被上面的默认值覆盖。
+            service.sessionController.restorePersistedSchemaOptions()
             val name = SchemaManager.getSchemaDisplayName(service, schemaId) ?: schemaId
             com.kingzcheung.xime.handwriting.HandwritingEngine.release()
             withContext(Dispatchers.Main) {

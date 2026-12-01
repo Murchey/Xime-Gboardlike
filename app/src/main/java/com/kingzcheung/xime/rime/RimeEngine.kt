@@ -797,6 +797,12 @@ class RimeEngine {
         return nativeGetUserConfigBool(key)
     }
 
+    /** user.yaml 里是否真的存在这个布尔 key（用来区分「用户设过 false」与「没设过」）。 */
+    fun hasUserConfigBool(key: String): Boolean {
+        if (!isInitialized) return false
+        return nativeHasUserConfigBool(key)
+    }
+
     /** 写 user.yaml 用户状态字符串（auto_save，自动落盘）。 */
     fun setUserConfigString(key: String, value: String) {
         if (!isInitialized) return
@@ -949,6 +955,7 @@ class RimeEngine {
     private external fun nativeQueryGramScore(schemaId: String, context: String, word: String): Double
     private external fun nativeGetUserConfigString(key: String): String?
     private external fun nativeGetUserConfigBool(key: String): Boolean
+    private external fun nativeHasUserConfigBool(key: String): Boolean
     private external fun nativeSetUserConfigString(key: String, value: String): Boolean
     private external fun nativeSetUserConfigBool(key: String, value: Boolean): Boolean
     private external fun nativeIsModuleRegistered(moduleName: String): Boolean

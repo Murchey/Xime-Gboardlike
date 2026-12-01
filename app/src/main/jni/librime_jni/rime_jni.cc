@@ -1549,6 +1549,20 @@ public:
         return value == True;
     }
 
+    // user.yaml 里该 key 是否真实存在（bool 类型）
+    bool hasUserConfigBool(const char *key)
+    {
+        if (!rime || !initialized_)
+            return false;
+        RimeConfig config;
+        if (!rime->user_config_open("user", &config))
+            return false;
+        Bool value = False;
+        bool exists = rime->config_get_bool(&config, key, &value);
+        rime->config_close(&config);
+        return exists;
+    }
+
     // 写 user.yaml 用户状态字符串（user_config 组件 auto_save=true）
     bool setUserConfigString(const char *key, const char *value)
     {
@@ -2740,6 +2754,21 @@ extern "C"
         bool value = Rime::Instance().getUserConfigBool(key_ptr);
         env->ReleaseStringUTFChars(key, key_ptr);
         return value ? JNI_TRUE : JNI_FALSE;
+    }
+
+    // user.yaml 里是否存在该布尔 key（区分「设为 false」与「从未设置」）
+    JNIEXPORT jboolean JNICALL
+    Java_com_kingzcheung_xime_rime_RimeEngine_nativeHasUserConfigBool(
+        JNIEnv *env,
+        jobject thiz,
+        jstring key)
+    {
+        const char *key_ptr = env->GetStringUTFChars(key, nullptr);
+        if (!key_ptr)
+            return JNI_FALSE;
+        bool exists = Rime::Instance().hasUserConfigBool(key_ptr);
+        env->ReleaseStringUTFChars(key, key_ptr);
+        return exists ? JNI_TRUE : JNI_FALSE;
     }
 
     // 写 user.yaml 用户状态字符串

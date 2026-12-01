@@ -488,16 +488,32 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         }
     }
 
-    /** 将方案选项状态写入 librime user.yaml（var/option/<name>）。 */
+    /**
+     * 记住当前方案下某个开关的用户取值。
+     *
+     * 同一份 librime 会话里切换方案会按新方案声明的 `reset` 值重置选项
+     * （例如全角/半角、简/繁），所以「用户改过什么」必须自己按方案记下来，
+     * 切回来时再恢复。存在 App 偏好里而不是 librime user.yaml —— 后者的
+     * user_config 写入在部分 librime 版本上会被组件自身的保存覆盖掉。
+     */
     internal fun persistSchemaOption(name: String, value: Boolean) {
-        if (RimeEngine.isInitialized()) {
-            service.rimeEngine.setUserConfigBool("var/option/$name", value)
-        }
+        if (name.isEmpty()) return
+        val schemaId = service.uiState.value.currentSchemaId
+            .ifEmpty { service.rimeEngine.getCurrentSchema() }
+        if (schemaId.isEmpty()) return
+        SettingsPreferences.setSchemaOption(service, schemaId, name, value)
     }
 
-    /** 从 librime user.yaml 恢复方案选项（简/繁等），在切换方案后调用。
-     *  ascii_mode 不在此恢复：由 AsciiModeController.applyStartDecision 按编辑框
-     *  类型与用户显式选择决策，避免通用恢复盖过会话级决策。 */
+    /**
+     * 从 librime user.yaml 恢复方案选项（全角/半角、简/繁等），在切换方案后调用。
+     *
+     * 每个方案记住自己最后一次的开关状态：user.yaml 里按方案 id 分层存
+     * （`var/option/<schemaId>/<option>`），切走再切回来时读回该方案自己的值，
+     * 而不是被方案声明的 reset 值覆盖。没有存过的项才回退到旧的全局面量。
+     *
+     * ascii_mode 不在此恢复：由 AsciiModeController.applyStartDecision 按编辑框
+     * 类型与用户显式选择决策，避免通用恢复盖过会话级决策。
+     */
     internal fun restorePersistedSchemaOptions() {
         if (!RimeEngine.isInitialized()) return
         val schemaId = service.rimeEngine.getCurrentSchema()
@@ -506,15 +522,20 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         for (def in defs) {
             if (def.name.isNotEmpty()) {
                 if (def.name == "ascii_mode") continue
-                service.rimeEngine.setOption(def.name, service.rimeEngine.getUserConfigBool("var/option/${def.name}"))
+                val value = SettingsPreferences.getSchemaOption(service, schemaId, def.name) ?: continue
+                service.rimeEngine.setOption(def.name, value)
             } else if (def.options.isNotEmpty()) {
-                val activeIndex = def.options.indexOfFirst { service.rimeEngine.getUserConfigBool("var/option/$it") }
-                if (activeIndex >= 0) {
-                    def.options.forEachIndexed { i, opt -> service.rimeEngine.setOption(opt, i == activeIndex) }
-                }
+                val active = def.options.firstOrNull {
+                    SettingsPreferences.getSchemaOption(service, schemaId, it) == true
+                } ?: continue
+                def.options.forEachIndexed { i, opt -> service.rimeEngine.setOption(opt, opt == active) }
             }
         }
+        // 恢复完必须刷新菜单栏开关的快照：否则芯片仍显示方案默认值（简），
+        // 引擎实际已是用户选的繁，界面与行为不一致。
+        refreshSchemaSwitches()
     }
+
 
     /**
      * T9 键盘切换离开时：提交右侧候选词列表首位候选词并清理 T9 和 Rime 状态。

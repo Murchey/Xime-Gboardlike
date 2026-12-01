@@ -1027,6 +1027,31 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
             .apply()
     }
 
+    // ── 每个方案自己的开关取值（全角/半角、简/繁…） ──
+
+    /**
+     * 用户在某方案下改过的开关值，key 形如 `schema_option.<schemaId>.<option>`。
+     *
+     * librime 切方案时会按新方案声明的 reset 值重置选项，所以「用户改过什么」要自己
+     * 按方案记；切回来时 [com.kingzcheung.xime.service.ImeSessionController]
+     * 用这些值覆盖方案默认，保证用户的半角/繁体等选择不被切走再切回冲掉。
+     */
+    private const val KEY_SCHEMA_OPTION_PREFIX = "schema_option."
+
+    fun getSchemaOption(context: Context, schemaId: String, option: String): Boolean? {
+        if (schemaId.isEmpty() || option.isEmpty()) return null
+        val prefs = getPrefs(context)
+        val key = KEY_SCHEMA_OPTION_PREFIX + schemaId + "." + option
+        return if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+
+    fun setSchemaOption(context: Context, schemaId: String, option: String, value: Boolean) {
+        if (schemaId.isEmpty() || option.isEmpty()) return
+        getPrefs(context).edit()
+            .putBoolean(KEY_SCHEMA_OPTION_PREFIX + schemaId + "." + option, value)
+            .apply()
+    }
+
     // ── 派生方案格式版本（生成规则变化后 +1，让老用户的派生文件重写一次） ──
 
     /**
