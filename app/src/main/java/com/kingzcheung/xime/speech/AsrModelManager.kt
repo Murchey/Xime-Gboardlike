@@ -49,7 +49,7 @@ class AsrModelManager(private val context: Context) {
             description: String = this.description,
             size: String = this.size,
             downloadUrl: String = this.downloadUrl,
-            files: List<String> = listOf(encoderFile, decoderFile, joinerFile, tokensFile)
+            files: List<String> = listOf(encoderFile, encoderMetaFile, decoderFile, joinerFile, tokensFile)
         ): AsrModelInfo = AsrModelInfo(
             id = id,
             name = name,

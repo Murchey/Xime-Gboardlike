@@ -1,4 +1,4 @@
-package com.kingzcheung.xime.association
+﻿package com.kingzcheung.xime.association
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -14,7 +14,7 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * 真机验证「单字 → 双字」联想扩展：用真实 int8 模型跑 NativeOnnxEngine，
+ * 真机验证「单字 → 双字」联想扩展：用真实 int8 模型跑 MnnPredictionEngine，
  * 再把首字交给 AssociationExpander 续写，检查候选栏拿到的确实是词且排在首字之后。
  */
 @RunWith(AndroidJUnit4::class)
@@ -25,7 +25,7 @@ class AssociationExpanderDeviceTest {
 
     private fun modelDir(): File {
         val unified = File(context.filesDir, "models/predictive-text-small")
-        return if (File(unified, "model_int8_dynamic.onnx").exists()) unified else context.filesDir
+        return if (File(unified, "model.mnn").exists()) unified else context.filesDir
     }
 
     @Before
@@ -33,7 +33,7 @@ class AssociationExpanderDeviceTest {
         context = ApplicationProvider.getApplicationContext()
         val dir = modelDir()
         val vocabFile = File(dir, "vocab.json")
-        val modelFile = File(dir, "model_int8_dynamic.onnx")
+        val modelFile = File(dir, "model.mnn")
         hasModel = vocabFile.exists() && modelFile.exists()
         org.junit.Assume.assumeTrue("模型缺失，跳过：" + dir.absolutePath, hasModel)
         if (!hasModel) return
@@ -44,20 +44,20 @@ class AssociationExpanderDeviceTest {
             else -> json
         }
         val vocab = map.keys().asSequence().associateWith { map.getInt(it) }
-        NativeOnnxEngine.initialize(context, modelFile.absolutePath)
-        NativeOnnxEngine.initVocab(vocab)
+        MnnPredictionEngine.initialize(context, modelFile.absolutePath)
+        MnnPredictionEngine.initVocab(vocab)
     }
 
     @After
     fun tearDown() {
-        if (hasModel) NativeOnnxEngine.release()
+        if (hasModel) MnnPredictionEngine.release()
     }
 
     /** 生产路径：AssociationManager → IPC(:inference 进程) → 融合，验证候选里确实有双字词。 */
     @Test
     fun managerPredictReturnsWordCandidates() = runBlocking {
         org.junit.Assume.assumeTrue("模型缺失", hasModel)
-        NativeOnnxEngine.release()
+        MnnPredictionEngine.release()
         val ok = AssociationManager.initialize(context)
         println("AssociationManager.initialize=" + ok)
         org.junit.Assume.assumeTrue("引擎未就绪", ok)
@@ -76,10 +76,10 @@ class AssociationExpanderDeviceTest {
     fun expandProducesTwoCharCandidates() = runBlocking {
         var total = 0
         for (ctx in listOf("今天天气", "我想", "这个")) {
-            val seeds = NativeOnnxEngine.predict(ctx, 8)
+            val seeds = MnnPredictionEngine.predict(ctx, 8)
             val t0 = System.nanoTime()
             val phrases = AssociationExpander.expand(ctx, seeds) { prefix ->
-                NativeOnnxEngine.predict(prefix, AssociationExpander.DEFAULT.continuationTopK)
+                MnnPredictionEngine.predict(prefix, AssociationExpander.DEFAULT.continuationTopK)
             }
             println("  扩展耗时=" + (System.nanoTime() - t0) / 1_000_000 + "ms")
             println("ctx=" + ctx + " 首字=" + seeds.take(3).joinToString("|") { it.text })

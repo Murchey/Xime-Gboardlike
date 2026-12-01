@@ -1,4 +1,4 @@
-package com.kingzcheung.xime.correction
+﻿package com.kingzcheung.xime.correction
 
 import android.content.Context
 import android.util.Log
@@ -13,7 +13,7 @@ import java.io.File
  */
 object CorrectionNative {
     private const val TAG = "CorrectionNative"
-    private const val ASSET = "corrector/channel.onnx"
+    private const val ASSET = "corrector/channel.mnn"
 
     private val loaded: Boolean by lazy {
         try {
@@ -36,10 +36,10 @@ object CorrectionNative {
         }
     }
 
-    /** 把 channel.onnx 从 assets 解出到 filesDir（ONNX Runtime 需要文件路径）。 */
+    /** 把 channel.mnn 从 assets 解出到 filesDir（MNN 需要文件路径）。 */
     fun ensureChannelModel(context: Context): String? {
         return try {
-            val dst = File(context.filesDir, "corrector/channel.onnx")
+            val dst = File(context.filesDir, "corrector/channel.mnn")
             if (!dst.exists() || dst.length() == 0L) {
                 dst.parentFile?.mkdirs()
                 context.assets.open(ASSET).use { input ->

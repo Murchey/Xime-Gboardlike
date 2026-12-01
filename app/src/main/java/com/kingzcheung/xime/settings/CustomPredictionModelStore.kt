@@ -33,7 +33,7 @@ data class CustomPredictionModel(
                 version = "custom",
                 files = listOf(
                     ModelFile("vocab.json", ""),
-                    ModelFile("model_int8_dynamic.onnx", ""),
+                    ModelFile(com.kingzcheung.xime.model.ModelStorage.PREDICTION_MODEL_FILE, ""),
                 ),
             ),
         ),

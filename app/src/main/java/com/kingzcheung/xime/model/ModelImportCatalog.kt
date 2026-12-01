@@ -21,6 +21,7 @@ object ModelImportCatalog {
                         ModelVersion(
                             files = listOf(
                                 ModelFile(profile.encoderFile, profile.downloadUrl),
+                                ModelFile(profile.encoderMetaFile, profile.downloadUrl),
                                 ModelFile(profile.decoderFile, profile.downloadUrl),
                                 ModelFile(profile.joinerFile, profile.downloadUrl),
                                 ModelFile(profile.tokensFile, profile.downloadUrl),
@@ -40,7 +41,7 @@ object ModelImportCatalog {
                 versions = listOf(
                     ModelVersion(
                         files = listOf(
-                            ModelFile("ochwpro.onnx", ""),
+                            ModelFile(ModelStorage.HANDWRITING_MODEL_FILE, ""),
                             ModelFile("char_index.json", ""),
                         ),
                     ),
@@ -61,7 +62,7 @@ object ModelImportCatalog {
                     ModelVersion(
                         files = listOf(
                             ModelFile("vocab.json", ""),
-                            ModelFile("model_int8_dynamic.onnx", ""),
+                            ModelFile(ModelStorage.PREDICTION_MODEL_FILE, ""),
                         ),
                     ),
                 ),
@@ -78,7 +79,7 @@ object ModelImportCatalog {
                     ModelVersion(
                         files = listOf(
                             ModelFile("vocab.json", ""),
-                            ModelFile("model_int8_dynamic.onnx", ""),
+                            ModelFile(ModelStorage.PREDICTION_MODEL_FILE, ""),
                         ),
                     ),
                 ),

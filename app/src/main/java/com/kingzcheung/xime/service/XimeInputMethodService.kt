@@ -1286,7 +1286,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                             com.kingzcheung.xime.model.ModelStorage.migrateLegacyForModel(
                                 this@XimeInputMethodService, "ochwpro"
                             )
-                            val modelOk = java.io.File(hwDir, "ochwpro.onnx").exists() &&
+                            val modelOk = java.io.File(hwDir, com.kingzcheung.xime.model.ModelStorage.HANDWRITING_MODEL_FILE).exists() &&
                                 java.io.File(hwDir, "char_index.json").exists()
                             if (modelOk) {
                                 val page = keyboardViewModel.page.value
@@ -3286,7 +3286,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                         debugLog("onStartInput: saved schema is handwriting, checking model files")
                         val hwDir = com.kingzcheung.xime.model.ModelStorage.getModelDir(this, "ochwpro")
                         com.kingzcheung.xime.model.ModelStorage.migrateLegacyForModel(this, "ochwpro")
-                        val modelFile = java.io.File(hwDir, "ochwpro.onnx")
+                        val modelFile = java.io.File(hwDir, com.kingzcheung.xime.model.ModelStorage.HANDWRITING_MODEL_FILE)
                         val charIndexFile = java.io.File(hwDir, "char_index.json")
                         if (!modelFile.exists() || !charIndexFile.exists()) {
                             FileLogger.w(TAG, "Handwriting model not found, falling back to first available schema")
@@ -4302,7 +4302,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         voiceRecognitionHandler.release()
         com.kingzcheung.xime.handwriting.HandwritingEngine.release()
         ExtensionManager.release()
-        com.kingzcheung.xime.association.NativeOnnxEngine.releaseSharedEnv()
+        com.kingzcheung.xime.association.MnnPredictionEngine.releaseSharedEnv()
         serviceScope.cancel()
         keyProcessingDispatcher.close()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)

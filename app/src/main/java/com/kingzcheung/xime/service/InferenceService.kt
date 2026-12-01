@@ -1,4 +1,4 @@
-package com.kingzcheung.xime.service
+﻿package com.kingzcheung.xime.service
 
 import android.app.Service
 import android.content.Intent
@@ -7,7 +7,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.util.Log
 import com.kingzcheung.xime.association.AssociationCandidate
-import com.kingzcheung.xime.association.NativeOnnxEngine
+import com.kingzcheung.xime.association.MnnPredictionEngine
 import com.kingzcheung.xime.handwriting.HandwritingInference
 import com.kingzcheung.xime.handwriting.HandwritingNativeEngine
 import org.json.JSONObject
@@ -21,7 +21,7 @@ class InferenceService : Service() {
         private const val MODEL_HANDWRITING = "handwriting"
     }
 
-    private var onnxLibsLoaded = false
+    private var mnnLibsLoaded = false
 
     private var predictionVocab: Map<String, Int>? = null
 
@@ -47,7 +47,7 @@ class InferenceService : Service() {
             try {
                 when (modelId) {
                     MODEL_PREDICTION -> {
-                        NativeOnnxEngine.release()
+                        MnnPredictionEngine.release()
                         predictionVocab = null
                     }
                     MODEL_HANDWRITING -> {
@@ -63,7 +63,7 @@ class InferenceService : Service() {
         override fun isModelLoaded(modelId: String): Boolean {
             return try {
                 when (modelId) {
-                    MODEL_PREDICTION -> NativeOnnxEngine.isInitialized()
+                    MODEL_PREDICTION -> MnnPredictionEngine.isInitialized()
                     MODEL_HANDWRITING -> HandwritingNativeEngine.isInitialized()
                     else -> false
                 }
@@ -76,11 +76,11 @@ class InferenceService : Service() {
             if (modelId != MODEL_PREDICTION) return mutableListOf()
             // 模型未加载时（如进程重启后客户端状态未同步）直接返回空，
             // 避免在未初始化的 native 引擎上推理导致进程崩溃
-            if (!NativeOnnxEngine.isInitialized()) {
+            if (!MnnPredictionEngine.isInitialized()) {
                 Log.w(TAG, "predict called before model loaded, returning empty")
                 return mutableListOf()
             }
-            val candidates = NativeOnnxEngine.predict(text, topK)
+            val candidates = MnnPredictionEngine.predict(text, topK)
             val result = mutableListOf<String>()
             for (c in candidates) {
                 result.add(c.text)
@@ -98,16 +98,16 @@ class InferenceService : Service() {
          */
         override fun predictWithContinuations(modelId: String, text: String, topK: Int): MutableList<String> {
             if (modelId != MODEL_PREDICTION) return mutableListOf()
-            if (!NativeOnnxEngine.isInitialized()) {
+            if (!MnnPredictionEngine.isInitialized()) {
                 Log.w(TAG, "predictWithContinuations called before model loaded, returning empty")
                 return mutableListOf()
             }
-            val base = NativeOnnxEngine.predict(text, topK)
+            val base = MnnPredictionEngine.predict(text, topK)
             if (base.isEmpty()) return mutableListOf()
             val phrases = try {
                 kotlinx.coroutines.runBlocking {
                     com.kingzcheung.xime.association.AssociationExpander.expand(text, base) { prefix ->
-                        NativeOnnxEngine.predict(
+                        MnnPredictionEngine.predict(
                             prefix,
                             com.kingzcheung.xime.association.AssociationExpander.DEFAULT.continuationTopK
                         )
@@ -181,19 +181,19 @@ class InferenceService : Service() {
     override fun onBind(intent: Intent): IBinder = binder
 
     override fun onDestroy() {
-        NativeOnnxEngine.releaseSharedEnv()
+        MnnPredictionEngine.releaseSharedEnv()
         super.onDestroy()
     }
 
-    private fun loadOnnxLibs(): Boolean {
-        if (onnxLibsLoaded) return true
-        val success = NativeOnnxEngine.loadNativeLibrary(this)
-        onnxLibsLoaded = success
+    private fun loadMnnLibs(): Boolean {
+        if (mnnLibsLoaded) return true
+        val success = MnnPredictionEngine.loadNativeLibrary(this)
+        mnnLibsLoaded = success
         return success
     }
 
     private fun loadPredictionModel(modelPath: String, vocabPath: String): Boolean {
-        if (!loadOnnxLibs()) return false
+        if (!loadMnnLibs()) return false
 
         val vocabFile = File(vocabPath)
         if (!vocabFile.exists()) {
@@ -217,22 +217,22 @@ class InferenceService : Service() {
         }
 
         // 先释放旧 session：切换联想模型（small/base）或重复加载时，
-        // 避免 ORT 双 session 并存导致内存峰值过高、进程被系统查杀
-        if (NativeOnnxEngine.isInitialized()) {
-            NativeOnnxEngine.release()
+        // 避免 双 session 并存导致内存峰值过高、进程被系统查杀
+        if (MnnPredictionEngine.isInitialized()) {
+            MnnPredictionEngine.release()
         }
-        if (!NativeOnnxEngine.initialize(this, modelPath)) {
-            Log.e(TAG, "NativeOnnxEngine.initialize failed")
+        if (!MnnPredictionEngine.initialize(this, modelPath)) {
+            Log.e(TAG, "MnnPredictionEngine.initialize failed")
             return false
         }
-        NativeOnnxEngine.initVocab(vocab)
+        MnnPredictionEngine.initVocab(vocab)
         Log.i(TAG, "Prediction model loaded: ${vocab.size} vocab")
         return true
     }
 
     private fun loadHandwritingModel(modelPath: String, charIndexPath: String): Boolean {
-        if (!loadOnnxLibs()) return false
-        // 先释放旧 session：重复加载时避免 ORT 双 session 并存推高内存（同联想模型）
+        if (!loadMnnLibs()) return false
+        // 先释放旧 session：重复加载时避免 双 session 并存推高内存（同联想模型）
         if (HandwritingNativeEngine.isInitialized()) {
             HandwritingNativeEngine.release()
             HandwritingInference.clearChars()

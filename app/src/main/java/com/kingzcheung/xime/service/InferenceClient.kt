@@ -1,4 +1,4 @@
-package com.kingzcheung.xime.service
+﻿package com.kingzcheung.xime.service
 
 import android.content.ComponentName
 import android.content.Context
@@ -137,7 +137,7 @@ class InferenceClient(private val context: Context) {
         try {
             parsePairs(requireService().predict(MODEL_PREDICTION, text, topK))
         } catch (e: DeadObjectException) {
-            // 服务进程已死：重置绑定状态，让上层（OnnxAssociationEngine）感知失联并自愈
+            // 服务进程已死：重置绑定状态，让上层（AssociationEngine）感知失联并自愈
             invalidateBinding()
             FileLogger.e(TAG, "predict failed: service died", e)
             emptyList()

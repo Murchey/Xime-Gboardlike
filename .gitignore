@@ -30,6 +30,9 @@ DECISIONS.md
 app/src/main/jni/librime/
 app/src/main/jni/snappy/
 app/src/main/jni/boost*
+# MNN 源码（249MB）不入库：构建前需 `git submodule update --init app/src/main/jni/MNN`
+app/src/main/jni/MNN/
+# ONNX Runtime 头文件与 .so 由 downloadOnnx 任务按需下载（公式识别仍用 ORT Java API）
 app/src/main/jni/onnxruntime/
 app/src/main/jniLibs/
 app/src/main/jni/librime-t9/build_test/

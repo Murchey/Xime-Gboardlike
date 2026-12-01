@@ -1,4 +1,4 @@
-package com.kingzcheung.xime.association
+﻿package com.kingzcheung.xime.association
 
 import kotlin.math.exp
 
@@ -61,7 +61,7 @@ object AssociationExpander {
     /**
      * 为前 [Config.maxSeeds] 个可扩展首字各续一个字，返回拼好的双字候选（不含原单字）。
      *
-     * [predict] 注入推理函数，便于 JVM 单测；真实调用是 OnnxAssociationEngine.predict。
+     * [predict] 注入推理函数，便于 JVM 单测；真实调用是 AssociationEngine.predict。
      */
     suspend fun expand(
         context: String,

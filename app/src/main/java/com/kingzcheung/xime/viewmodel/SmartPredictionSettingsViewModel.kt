@@ -1,4 +1,4 @@
-package com.kingzcheung.xime.viewmodel
+﻿package com.kingzcheung.xime.viewmodel
 
 import com.kingzcheung.xime.R
 
@@ -71,7 +71,7 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
         val modelId = SettingsPreferences.getPredictionSelectedModel(context)
         val modelDir = ModelStorage.getModelDir(context, modelId)
         val vocabFile = modelDir.resolve("vocab.json")
-        val modelFile = modelDir.resolve("model_int8_dynamic.onnx")
+        val modelFile = modelDir.resolve(ModelStorage.PREDICTION_MODEL_FILE)
         val hasModel = vocabFile.exists() && modelFile.exists()
         _uiState.update { it.copy(hasModel = hasModel) }
     }
@@ -258,7 +258,7 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
 
                 val filesToDownload = listOf(
                     "vocab.json" to File(modelDir, "vocab.json"),
-                    "model_int8_dynamic.onnx" to File(modelDir, "model_int8_dynamic.onnx")
+                    ModelStorage.PREDICTION_MODEL_FILE to File(modelDir, ModelStorage.PREDICTION_MODEL_FILE)
                 )
                 
                 val totalFiles = filesToDownload.size
@@ -324,7 +324,7 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
         val modelId = SettingsPreferences.getPredictionSelectedModel(context)
         val modelDir = ModelStorage.getModelDir(context, modelId)
         val vocabFile = modelDir.resolve("vocab.json")
-        val modelFile = modelDir.resolve("model_int8_dynamic.onnx")
+        val modelFile = modelDir.resolve(ModelStorage.PREDICTION_MODEL_FILE)
         vocabFile.delete()
         modelFile.delete()
         

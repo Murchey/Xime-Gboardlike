@@ -1,4 +1,4 @@
-package com.kingzcheung.xime.model
+﻿package com.kingzcheung.xime.model
 
 import com.kingzcheung.xime.R
 
@@ -24,7 +24,7 @@ object ModelManager {
         FileLogger.i(TAG, "ModelManager initialized")
     }
 
-    /** 模型清单完全来自远程 index（xime_index.base_urls 指向的 models/index.yaml）。
+    /** 模型清单完全来自远程 index（xime_index.base_urls 指向的 models/mnn/index.yaml）。
      *  以 StateFlow 内的不可变列表为唯一状态源：读方拿到的是发布时的快照，
      *  与后续刷新互不干扰（历史上共享可变列表曾被遍历方并发 clear/addAll，
      *  连点刷新触发 ConcurrentModificationException 闪退）。 */
@@ -63,7 +63,7 @@ object ModelManager {
         // 预测模型直接检查核心文件，不依赖远程索引声明的文件名：
         // 自训练/第三方模型的文件名可能与索引不同，走 model.files.all 会误判为未下载
         if (model.category == ModelCategory.PREDICTION) {
-            val essential = listOf("vocab.json", "model_int8_dynamic.onnx")
+            val essential = listOf("vocab.json", ModelStorage.PREDICTION_MODEL_FILE)
             return essential.all { name ->
                 val f = File(dir, name)
                 f.exists() && f.length() > 0

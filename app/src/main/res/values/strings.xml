@@ -82,6 +82,8 @@
     <string name="s_fanganbushuzhong">方案部署中...</string>
     <string name="s_fanganbushuwancheng">方案部署完成</string>
     <string name="s_qingxianxiazaishouxiemoxing">请先下载手写模型</string>
+<string name="s_moxinggeishiyi_mnn">模型格式已升级</string>
+<string name="s_jiumoxingyiqingli_qingchongxin">旧版 ONNX 模型已被清理。请到「设置 → 智能 → 智能联想」重新导入或下载 MNN 格式的模型；手写与语音模型同理，需要重新下载后才能使用。</string>
     <string name="s_cikubushuzhong_qingshaohouzaiq_7d5ce">词库部署中，请稍后再切换方案</string>
     <string name="s_fanganweibushu_qingzaifangangu_63cf5">方案未部署，请在方案管理中部署后再试</string>
     <string name="s_yiqiehuanshurufangan">已切换输入方案</string>

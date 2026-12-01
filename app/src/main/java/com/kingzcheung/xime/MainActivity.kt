@@ -240,6 +240,24 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    // ONNX → MNN 迁移后首次进入：旧模型已被清理，提示用户重新导入/下载
+                    var showMnnNotice by remember {
+                        mutableStateOf(SettingsPreferences.needsMnnModelNotice(context))
+                    }
+                    if (showMnnNotice) {
+                        AlertDialog(
+                            onDismissRequest = {},
+                            title = { Text(tr(R.string.s_moxinggeishiyi_mnn)) },
+                            text = { Text(tr(R.string.s_jiumoxingyiqingli_qingchongxin)) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    SettingsPreferences.setNeedsMnnModelNotice(context, false)
+                                    showMnnNotice = false
+                                }) { Text(tr(R.string.s_zhidaole)) }
+                            },
+                        )
+                    }
+
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()

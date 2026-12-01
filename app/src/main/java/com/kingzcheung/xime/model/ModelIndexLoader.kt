@@ -1,4 +1,4 @@
-package com.kingzcheung.xime.model
+﻿package com.kingzcheung.xime.model
 
 import android.content.Context
 import android.util.Log
@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 object ModelIndexLoader {
 
     private const val TAG = "ModelIndexLoader"
-    private const val MODELS_INDEX_PATH = "models/index.yaml"
+    private const val MODELS_INDEX_PATH = "models/mnn/index.yaml"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)

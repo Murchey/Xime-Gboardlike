@@ -1052,6 +1052,24 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
             .apply()
     }
 
+    // ── ONNX→MNN 迁移 ──
+
+    /** 上次执行 ONNX 清理时的 versionCode（0 表示从未执行）。 */
+    fun getCheckpointVersion(context: Context): Int =
+        getPrefs(context).getInt("mnn_migration_version", 0)
+
+    fun setCheckpointVersion(context: Context, version: Int) {
+        getPrefs(context).edit().putInt("mnn_migration_version", version).apply()
+    }
+
+    /** 是否需要提示用户「旧模型已清理，请重新导入/下载 MNN 模型」。 */
+    fun needsMnnModelNotice(context: Context): Boolean =
+        getPrefs(context).getBoolean("needs_mnn_model_notice", false)
+
+    fun setNeedsMnnModelNotice(context: Context, needed: Boolean) {
+        getPrefs(context).edit().putBoolean("needs_mnn_model_notice", needed).apply()
+    }
+
     // ── 派生方案格式版本（生成规则变化后 +1，让老用户的派生文件重写一次） ──
 
     /**

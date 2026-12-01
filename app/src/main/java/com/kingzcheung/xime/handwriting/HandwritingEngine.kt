@@ -1,4 +1,4 @@
-package com.kingzcheung.xime.handwriting
+﻿package com.kingzcheung.xime.handwriting
 
 import android.content.Context
 import android.os.SystemClock
@@ -40,7 +40,7 @@ object HandwritingEngine {
         val modelDir = ModelStorage.getModelDir(ctx, "ochwpro")
         // 兼容旧版：旧版手写模型在 filesDir 根目录
         ModelStorage.migrateLegacyForModel(ctx, "ochwpro")
-        val modelFile = File(modelDir, "ochwpro.onnx")
+        val modelFile = File(modelDir, ModelStorage.HANDWRITING_MODEL_FILE)
         val charIndexFile = File(modelDir, "char_index.json")
 
         if (!modelFile.exists() || !charIndexFile.exists()) {
@@ -95,7 +95,7 @@ object HandwritingEngine {
     fun hasModel(context: Context): Boolean {
         ModelStorage.migrateLegacyForModel(context, "ochwpro")
         val modelDir = ModelStorage.getModelDir(context, "ochwpro")
-        return File(modelDir, "ochwpro.onnx").exists() && File(modelDir, "char_index.json").exists()
+        return File(modelDir, ModelStorage.HANDWRITING_MODEL_FILE).exists() && File(modelDir, "char_index.json").exists()
     }
 
     fun predict(

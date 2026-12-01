@@ -24,4 +24,7 @@ data class AsrModelProfile(
     val decoderFile: String,
     val joinerFile: String,
     val tokensFile: String = "tokens.txt",
-)
+) {
+    /** MNN 读不出 ONNX 元数据，转换时额外导出与 encoder 同名的 sidecar（`<encoder>.meta`）。 */
+    val encoderMetaFile: String get() = "$encoderFile.meta"
+}
