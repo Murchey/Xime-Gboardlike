@@ -379,17 +379,16 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             val engineSchemaId = service.rimeEngine.getCurrentSchema()
             // session 未就绪时 getCurrentSchema() 返回空串：用持久化方案兜底，
             // 避免空值覆盖已正确的 currentSchemaId/schemaName 导致键盘退化为全键盘
+            // 手写方案不进 rime 引擎（见 ImeSchemaController 的手写分支：它只切键盘页，
+            // 不调 switchSchema），引擎里永远是上一个真实方案。若让引擎优先，手写会被
+            // 覆盖成 rime_ice，随后 AsciiModeChanged 判定"非手写方案"把键盘切回全键盘——
+            // 表现就是手写打不开。故手写页在态且持久化方案也是手写时，手写优先。
+            // 部署 fallback 残留（页面是手写但持久化不是）仍以引擎为准。
+            val persistedSchema = SettingsPreferences.getCurrentSchema(context)
             val currentSchemaId = when {
-                // 引擎已切到非手写方案时以引擎为准：键盘若仍停留手写页（部署期间
-                // fallback 的残留），钉死 handwriting 会让 UI 与引擎永久脱节，
-                // 表现为选完方案后键盘卡在手写页
+                isHandwritingMode && isHandwritingSchema(persistedSchema) -> persistedSchema
                 engineSchemaId.isNotEmpty() && !isHandwritingSchema(engineSchemaId) -> engineSchemaId
-                // 手写页在态时报告当前持久化的手写方案 id（内置为 handwriting，
-                // 第三方手写方案报告其自身 id，方案名/图标显示才正确）
-                isHandwritingMode -> SettingsPreferences.getCurrentSchema(context)
-                    .takeIf { isHandwritingSchema(it) } ?: HANDWRITING_SCHEMA_ID
-                engineSchemaId.isNotEmpty() -> engineSchemaId
-                else -> SettingsPreferences.getCurrentSchema(context)
+                else -> persistedSchema
             }
             val name = SchemaManager.getSchemaDisplayName(context, currentSchemaId)
 
