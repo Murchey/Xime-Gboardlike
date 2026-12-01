@@ -301,6 +301,7 @@ fun SettingsScreen(
             DictionaryHubContent(
                 onNavigateToUserDict = { navController.navigate(SettingsRoutes.DictionaryUserDict) },
                 onNavigateToCustomPhrase = { navController.navigate(SettingsRoutes.DictionaryCustomPhrase) },
+                onNavigateToImported = { navController.navigate(SettingsRoutes.DictionaryImported) },
                 onBack = { navController.popBackStack() }
             )
         }
@@ -309,6 +310,9 @@ fun SettingsScreen(
         }
         composable(SettingsRoutes.DictionaryCustomPhrase) {
             CustomPhraseSettingsContent(onBack = { navController.popBackStack() })
+        }
+        composable(SettingsRoutes.DictionaryImported) {
+            ImportedDictContent(onBack = { navController.popBackStack() })
         }
         composable(SettingsRoutes.SchemaDictBrowser) {
             SchemaDictBrowserContent(

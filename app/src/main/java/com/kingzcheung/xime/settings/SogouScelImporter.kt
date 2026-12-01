@@ -98,6 +98,9 @@ object SogouScelImporter {
     /** 预览里展示的样例条数。 */
     private const val SAMPLE_COUNT = 5
 
+    /** 读取所选 `.scel` 的原始字节（带体积上限）。 */
+    fun readBytes(context: Context, uri: Uri): ByteArray = readAll(context, uri)
+
     private fun readAll(context: Context, uri: Uri): ByteArray {
         val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
             UserDictIoManager.readAllBytesLimited(input, MAX_SCEL_BYTES)

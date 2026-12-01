@@ -10,7 +10,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kingzcheung.xime.settings.DictEntry
 import com.kingzcheung.xime.settings.SchemaManager
-import com.kingzcheung.xime.settings.SogouScelImporter
 import com.kingzcheung.xime.settings.UserDictBookManager
 import com.kingzcheung.xime.settings.UserDictIoManager
 import kotlinx.coroutines.Dispatchers
@@ -50,8 +49,6 @@ data class UserDictUiState(
     /** 词库本管理的一次性提示。 */
     val bookMessage: String? = null,
     val bookMessageIsError: Boolean = false,
-    /** 待确认的搜狗细胞词库导入（解析完、等用户点确定）。 */
-    val pendingScel: UserDictViewModel.PendingScel? = null
 )
 
 /**
@@ -239,78 +236,6 @@ class UserDictViewModel(application: Application) : AndroidViewModel(application
                 r.fold(
                     onSuccess = { count -> tr(R.string.s_yidaoru_tiaocitiao_hebingjin, count, dictName) },
                     onFailure = { e -> tr(R.string.s_daorushibai_2, e.message) }
-                )
-            }
-        }
-    }
-
-    // ── 搜狗细胞词库（.scel）导入 ──
-
-    /** 待确认的细胞词库导入（解析完成、等用户点确定）。 */
-    data class PendingScel(
-        val uri: Uri,
-        val dictionaryName: String,
-        val count: Int,
-        val samples: List<DictEntry>,
-        val targetDict: String,
-    )
-
-    /**
-     * 解析用户选中的 `.scel` 并进入"待确认"状态，不写盘。
-     *
-     * 两步式是必要的：细胞词库动辄几万词，直接写进用户词库不可撤销，
-     * 先让用户看清"这是什么词库、多少词、写进哪本"再落盘。
-     */
-    fun previewScel(uri: Uri) {
-        val target = _uiState.value.selectedDict
-        if (target == null) {
-            _uiState.update { it.copy(message = tr(R.string.s_qingxianxuanze_yiben_yonghuciku), messageIsError = true) }
-            return
-        }
-        viewModelScope.launch {
-            _uiState.update { it.copy(isTransferring = true, message = null) }
-            val result = withContext(Dispatchers.IO) {
-                runCatching { SogouScelImporter.preview(context, uri) }
-            }
-            _uiState.update {
-                it.copy(
-                    isTransferring = false,
-                    pendingScel = result.getOrNull()?.let { p ->
-                        PendingScel(uri, p.dictionaryName, p.count, p.samples, target)
-                    },
-                    message = result.exceptionOrNull()?.let { e ->
-                        tr(R.string.s_jiexisibiao_ciku_shibai, e.message)
-                    },
-                    messageIsError = result.isFailure,
-                )
-            }
-        }
-    }
-
-    /** 取消待确认的细胞词库导入。 */
-    fun cancelScelImport() {
-        _uiState.update { it.copy(pendingScel = null) }
-    }
-
-    /** 确认导入待处理的细胞词库到原定目标词库。 */
-    fun confirmScelImport() {
-        val pending = _uiState.value.pendingScel ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isTransferring = true, pendingScel = null, message = null) }
-            val result = withContext(Dispatchers.IO) {
-                runCatching { SogouScelImporter.import(context, pending.uri, pending.targetDict) }
-            }
-            afterWriteResult(pending.targetDict, result) { r ->
-                r.fold(
-                    onSuccess = { res ->
-                        tr(
-                            R.string.s_yidaoru_ciku_tiaoci_hebing_dao,
-                            res.dictionaryName,
-                            res.imported,
-                            res.targetDict,
-                        )
-                    },
-                    onFailure = { e -> tr(R.string.s_daorushibai_2, e.message) },
                 )
             }
         }
