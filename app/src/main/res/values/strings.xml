@@ -82,6 +82,15 @@
     <string name="s_fanganbushuzhong">方案部署中...</string>
     <string name="s_fanganbushuwancheng">方案部署完成</string>
     <string name="s_qingxianxiazaishouxiemoxing">请先下载手写模型</string>
+<string name="s_qingxianxuanze_yiben_yonghuciku">请先选择一本用户词库</string>
+<string name="s_jiexisibiao_ciku_shibai">解析细胞词库失败：%1$s</string>
+<string name="s_yidaoru_ciku_tiaoci_hebing_dao">已导入「%1$s」%2$d 条词到 %3$s（合并）</string>
+<string name="s_daoru_sougou_ciku">导入搜狗细胞词库</string>
+<string name="s_sougou_ciku_shuoming">细胞词库（.scel）会转换成 Rime 文本码表（词 + 连写全拼）后合并进选定的用户词库。</string>
+<string name="s_jiangdaoru_dao">将导入到：%1$s</string>
+<string name="s_yulan_qian_tiao">预览（前 %1$d 条）</string>
+<string name="s_weizhimingcheng">未识别出词库名</string>
+<string name="s_gong_tiao_shu">共 %1$d 条</string>
 <string name="s_moxinggeishiyi_mnn">模型格式已升级</string>
 <string name="s_jiumoxingyiqingli_qingchongxin">旧版 ONNX 模型已被清理。请到「设置 → 智能 → 智能联想」重新导入或下载 MNN 格式的模型；手写与语音模型同理，需要重新下载后才能使用。</string>
     <string name="s_cikubushuzhong_qingshaohouzaiq_7d5ce">词库部署中，请稍后再切换方案</string>

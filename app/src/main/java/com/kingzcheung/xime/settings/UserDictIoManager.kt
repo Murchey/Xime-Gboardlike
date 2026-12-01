@@ -120,6 +120,27 @@ object UserDictIoManager {
         }
     }
 
+    /**
+     * 从**已解码的文本码表**直接导入（供搜狗细胞词库等转换器复用同一条写入通道）。
+     *
+     * 与 [importFrom] 的差异只有数据来源：那边来自系统文件选择器的 Uri，这边是调用方
+     * 解析好的码表文本。校验规则、合并语义、临时文件清理都与整库导入一致。
+     *
+     * @return 成功解析并写入的条目数
+     */
+    fun importFromText(context: Context, dictName: String, text: String): Result<Int> = runCatching {
+        validateImportText(text)?.let { throw IOException(it) }
+        val temp = File(context.cacheDir, IMPORT_TEMP_NAME)
+        try {
+            temp.writeText(text, Charsets.UTF_8)
+            val count = RimeEngine.getInstance().importUserDict(dictName, temp.absolutePath)
+            if (count < 0) throw IOException(tr(R.string.s_daorushibai_yinqingjujuelezheg_d34a6))
+            count
+        } finally {
+            temp.delete()
+        }
+    }
+
     /** 新增词条时的默认频率（librime 首次造词即 commits=1）。 */
     internal const val DEFAULT_COMMITS = 1
 

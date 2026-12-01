@@ -113,6 +113,12 @@ fun UserDictContent(onBack: () -> Unit) {
     ) { uri ->
         if (uri != null) viewModel.importFrom(uri)
     }
+    // 搜狗细胞词库（.scel）：先解析出词库名与条数让用户确认，再写入
+    val scelLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.previewScel(uri)
+    }
     var showMenu by remember { mutableStateOf(false) }
     var showBooksSheet by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
@@ -194,6 +200,13 @@ fun UserDictContent(onBack: () -> Unit) {
                                     onClick = {
                                         showMenu = false
                                         importLauncher.launch(arrayOf("*/*"))
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(tr(R.string.s_daoru_sougou_ciku)) },
+                                    onClick = {
+                                        showMenu = false
+                                        scelLauncher.launch(arrayOf("*/*"))
                                     }
                                 )
                             }
@@ -421,6 +434,15 @@ fun UserDictContent(onBack: () -> Unit) {
         )
     }
 
+    // 搜狗细胞词库导入确认：先把词库名、条数、目标词库摆清楚再落盘
+    uiState.pendingScel?.let { pending ->
+        ScelImportDialog(
+            pending = pending,
+            onConfirm = viewModel::confirmScelImport,
+            onDismiss = viewModel::cancelScelImport,
+        )
+    }
+
     // 词库本管理：新建 / 删除 / 指定当前记录词库
     if (showBooksSheet) {
         ModalBottomSheet(onDismissRequest = { showBooksSheet = false }) {
@@ -641,6 +663,68 @@ private fun UserDictAddSheet(
             Spacer(modifier = Modifier.height(8.dp))
         }
     }
+}
+
+/**
+ * 搜狗细胞词库导入确认。
+ *
+ * 细胞词库动辄几万词、写进用户词库无法一键撤销，所以落盘前把"是什么词库、
+ * 多少词、写进哪本"摆清楚，并给出前几条样例让人能判断是不是选错了文件。
+ */
+@Composable
+private fun ScelImportDialog(
+    pending: UserDictViewModel.PendingScel,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr(R.string.s_daoru_sougou_ciku)) },
+        text = {
+            Column {
+                Text(
+                    pending.dictionaryName.ifBlank { tr(R.string.s_weizhimingcheng) },
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    tr(R.string.s_sougou_ciku_shuoming),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    tr(R.string.s_jiangdaoru_dao, pending.targetDict),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    tr(R.string.s_gong_tiao_shu, pending.count),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (pending.samples.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        tr(R.string.s_yulan_qian_tiao, pending.samples.size),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    pending.samples.forEach { sample ->
+                        Text(
+                            "${sample.word}　${sample.code}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(tr(R.string.s_daoru)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(tr(R.string.s_quxiao)) }
+        },
+    )
 }
 
 /**

@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kingzcheung.xime.settings.DictEntry
 import com.kingzcheung.xime.settings.SchemaManager
+import com.kingzcheung.xime.settings.SogouScelImporter
 import com.kingzcheung.xime.settings.UserDictBookManager
 import com.kingzcheung.xime.settings.UserDictIoManager
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +49,9 @@ data class UserDictUiState(
     val isBookBusy: Boolean = false,
     /** 词库本管理的一次性提示。 */
     val bookMessage: String? = null,
-    val bookMessageIsError: Boolean = false
+    val bookMessageIsError: Boolean = false,
+    /** 待确认的搜狗细胞词库导入（解析完、等用户点确定）。 */
+    val pendingScel: UserDictViewModel.PendingScel? = null
 )
 
 /**
@@ -241,6 +244,78 @@ class UserDictViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    // ── 搜狗细胞词库（.scel）导入 ──
+
+    /** 待确认的细胞词库导入（解析完成、等用户点确定）。 */
+    data class PendingScel(
+        val uri: Uri,
+        val dictionaryName: String,
+        val count: Int,
+        val samples: List<DictEntry>,
+        val targetDict: String,
+    )
+
+    /**
+     * 解析用户选中的 `.scel` 并进入"待确认"状态，不写盘。
+     *
+     * 两步式是必要的：细胞词库动辄几万词，直接写进用户词库不可撤销，
+     * 先让用户看清"这是什么词库、多少词、写进哪本"再落盘。
+     */
+    fun previewScel(uri: Uri) {
+        val target = _uiState.value.selectedDict
+        if (target == null) {
+            _uiState.update { it.copy(message = tr(R.string.s_qingxianxuanze_yiben_yonghuciku), messageIsError = true) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTransferring = true, message = null) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching { SogouScelImporter.preview(context, uri) }
+            }
+            _uiState.update {
+                it.copy(
+                    isTransferring = false,
+                    pendingScel = result.getOrNull()?.let { p ->
+                        PendingScel(uri, p.dictionaryName, p.count, p.samples, target)
+                    },
+                    message = result.exceptionOrNull()?.let { e ->
+                        tr(R.string.s_jiexisibiao_ciku_shibai, e.message)
+                    },
+                    messageIsError = result.isFailure,
+                )
+            }
+        }
+    }
+
+    /** 取消待确认的细胞词库导入。 */
+    fun cancelScelImport() {
+        _uiState.update { it.copy(pendingScel = null) }
+    }
+
+    /** 确认导入待处理的细胞词库到原定目标词库。 */
+    fun confirmScelImport() {
+        val pending = _uiState.value.pendingScel ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTransferring = true, pendingScel = null, message = null) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching { SogouScelImporter.import(context, pending.uri, pending.targetDict) }
+            }
+            afterWriteResult(pending.targetDict, result) { r ->
+                r.fold(
+                    onSuccess = { res ->
+                        tr(
+                            R.string.s_yidaoru_ciku_tiaoci_hebing_dao,
+                            res.dictionaryName,
+                            res.imported,
+                            res.targetDict,
+                        )
+                    },
+                    onFailure = { e -> tr(R.string.s_daorushibai_2, e.message) },
+                )
+            }
+        }
+    }
+
     /**
      * 新增一条词条。走的是与「导入文本码表」同一条通道（写单行码表再 `Import`），
      * 因此键格式与引擎一致；库里已有同词同码时按 librime 的合并语义取较大频率。
@@ -285,6 +360,39 @@ class UserDictViewModel(application: Application) : AndroidViewModel(application
      * 写完用户词库之后的公共收尾（导出不经过这里）：重读词条让界面立刻反映增删、
      * 刷新词库时间戳、给一次性提示。期间用户可能已切到别的词库 ⇒ 丢弃过期结果。
      */
+    /**
+     * 与 [afterWrite] 相同，但接受任意结果类型（如细胞词库导入返回的统计对象）。
+     * 收尾只需要"成功与否"，具体类型由 [message] 自己消费。
+     */
+    private suspend fun <T> afterWriteResult(
+        dictName: String,
+        result: Result<T>,
+        message: (Result<T>) -> String,
+    ) {
+        val entries = if (result.isSuccess) {
+            withContext(Dispatchers.IO) { UserDictIoManager.readEntries(dictName) }
+        } else {
+            null
+        }
+        _uiState.update { state ->
+            if (state.selectedDict != dictName) {
+                state
+            } else {
+                val nextEntries = entries ?: state.entries
+                val aliveKeys = nextEntries.map { UserDictIoManager.entryKey(it.word, it.code) }.toSet()
+                state.copy(
+                    isTransferring = false,
+                    entries = nextEntries,
+                    filteredEntries = entries?.let { filterEntries(it, state.searchQuery) }
+                        ?: state.filteredEntries,
+                    selectedKeys = state.selectedKeys intersect aliveKeys,
+                    message = message(result),
+                    messageIsError = result.isFailure
+                )
+            }
+        }
+    }
+
     private suspend fun afterWrite(
         dictName: String,
         result: Result<Int>,
