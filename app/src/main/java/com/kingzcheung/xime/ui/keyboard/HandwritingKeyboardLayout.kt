@@ -6,9 +6,11 @@ import com.kingzcheung.xime.i18n.tr
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -607,7 +608,13 @@ fun HandwritingKeyboardLayout(
     }
 }
 
-/** 公式模型下载 / 上屏标记选择。 */
+/**
+ * 公式模型下载 / 上屏标记选择面板。
+ *
+ * 必须是键盘布局内的普通 Composable，不能用 [AlertDialog]：手写键盘跑在
+ * XimeInputMethodService 里，没有 Activity，Dialog/AlertDialog 拿不到 window token，
+ * 弹出即 BadTokenException 闪退。
+ */
 @Composable
 private fun FormulaDialog(
     available: Boolean,
@@ -620,52 +627,81 @@ private fun FormulaDialog(
     onDelete: () -> Unit,
     onDelimiterChange: (FormulaDelimiter) -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (available) "手写公式" else "下载公式模型") },
-        text = {
-            Column {
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            // 吃掉所有触摸：面板打开时不能继续在画板上写字
+            .pointerInteropFilter { true }
+            .background(Color(0x66000000))
+            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
+                onDismiss()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.82f)
+                .clip(RoundedCornerShape(20.dp))
+                .background(scheme.surface)
+                // 自己消费点击，避免落到遮罩上直接关闭
+                .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}
+                .padding(20.dp),
+        ) {
+            Text(
+                text = if (available) "手写公式" else "下载公式模型",
+                style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                color = scheme.onSurface,
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+            Text(
+                text = if (available) {
+                    "在画板上写数学公式，识别成 LaTeX 后按所选标记上屏。"
+                } else {
+                    "公式模型约 ${totalMb}MB，首次使用需要下载。模型来自公开模型包（基于 MathWriting，CC BY-NC-SA 4.0），仅限非商业用途。"
+                },
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            if (!available && downloading) {
+                androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                 Text(
-                    text = if (available) {
-                        "在画板上写数学公式，识别成 LaTeX 后按所选标记上屏。"
-                    } else {
-                        "公式模型约 ${totalMb}MB，首次使用需要下载。模型来自公开模型包（基于 MathWriting，CC BY-NC-SA 4.0），仅限非商业用途。"
-                    },
+                    "已下载 ${(progress * 100).toInt()}%",
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
                 )
-                if (!available && downloading) {
-                    androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                    Text("已下载 ${(progress * 100).toInt()}%", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+            Text(
+                "上屏标记",
+                style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
+                color = scheme.onSurface,
+            )
+            FormulaDelimiter.entries.forEach { option ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = delimiter == option, onClick = { onDelimiterChange(option) })
+                    Text(option.label, color = scheme.onSurface)
                 }
-                androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
-                Text("上屏标记", style = androidx.compose.material3.MaterialTheme.typography.labelLarge)
-                FormulaDelimiter.entries.forEach { option ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = delimiter == option, onClick = { onDelimiterChange(option) })
-                        Text(option.label)
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                if (available) {
+                    TextButton(onClick = onDelete) {
+                        Text("删除模型", color = scheme.error)
+                    }
+                    TextButton(onClick = onDismiss) { Text("完成") }
+                } else {
+                    TextButton(onClick = onDismiss) { Text("取消") }
+                    TextButton(onClick = onDownload, enabled = !downloading) {
+                        Text(if (downloading) "下载中…" else "下载")
                     }
                 }
             }
-        },
-        confirmButton = {
-            if (available) {
-                TextButton(onClick = onDismiss) { Text("完成") }
-            } else {
-                TextButton(onClick = onDownload, enabled = !downloading) {
-                    Text(if (downloading) "下载中…" else "下载")
-                }
-            }
-        },
-        dismissButton = {
-            if (available) {
-                TextButton(onClick = onDelete) {
-                    Text("删除模型", color = androidx.compose.material3.MaterialTheme.colorScheme.error)
-                }
-            } else {
-                TextButton(onClick = onDismiss) { Text("取消") }
-            }
-        },
-    )
+        }
+    }
 }
 
