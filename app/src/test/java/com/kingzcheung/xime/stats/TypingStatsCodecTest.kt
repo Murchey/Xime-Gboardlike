@@ -1,0 +1,59 @@
+package com.kingzcheung.xime.stats
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 统计文本格式的往返：备份打包、手动导出、恢复导入都依赖 encode/decode 对称。
+ *
+ * 只测纯数据层——TypingStats 的 IO 需要 Context，端到端在真机上验。
+ */
+class TypingStatsCodecTest {
+
+    private fun sample(): TypingStatsData {
+        val d = TypingStatsData()
+        d.add(0, TypingStatsData.Day.CHARS, 12)
+        d.add(0, TypingStatsData.Day.KEYS, 40)
+        d.add(0, TypingStatsData.Day.DELETES, 3)
+        d.add(0, TypingStatsData.Day.CORRECTIONS, 2)
+        d.add(0, TypingStatsData.Day.ACTIVE_MS, 30_000)
+        d.add(0, TypingStatsData.Day.ACTIVE_CHARS, 10)
+        d.fixes[TypingStatsData.Fix.REPLACE.ordinal] = 2
+        d.wrongPairs[23 * 26 + 2] = 1
+        d.bestSpeed = 142
+        d.bestDayChars = 12
+        d.bestDay = 0
+        d.combo("rime_ice|full|zh", "简体全拼")?.counts?.set(TypingStatsData.Combo.CHARS, 12)
+        return d
+    }
+
+    @Test
+    fun `编码解码往返保留各项计数`() {
+        val src = sample()
+        val back = TypingStatsData.decode(src.encode())
+        assertEquals(12L, back.total[TypingStatsData.Day.CHARS])
+        assertEquals(40L, back.total[TypingStatsData.Day.KEYS])
+        assertEquals(2L, back.total[TypingStatsData.Day.CORRECTIONS])
+        assertEquals(2L, back.fixes[TypingStatsData.Fix.REPLACE.ordinal])
+        assertEquals(1L, back.wrongPairs[23 * 26 + 2])
+        assertEquals(142L, back.bestSpeed)
+        assertEquals(12L, back.chars(0))
+        assertEquals(12L, back.comboList().first().chars)
+    }
+
+    @Test
+    fun `编码以版本号开头`() {
+        assertTrue(sample().encode().startsWith("v=1"))
+    }
+
+    @Test
+    fun `坏行与空文本不会抛异常`() {
+        val empty = TypingStatsData.decode("")
+        assertEquals(0L, empty.total[TypingStatsData.Day.CHARS])
+        // 未知键、缺等号、数值非法：逐行跳过，不影响其余行
+        val mixed = TypingStatsData.decode("v=1\ngarbage\nunknown=1,2,3\ntotal=x,y,z\nhours=1")
+        assertEquals(0L, mixed.total[TypingStatsData.Day.CHARS])
+        assertEquals(1L, mixed.hours[0])
+    }
+}

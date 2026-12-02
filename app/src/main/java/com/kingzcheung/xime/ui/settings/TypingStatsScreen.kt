@@ -20,9 +20,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.twotone.QueryStats
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -56,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
 import com.kingzcheung.xime.stats.TypingStats
 import com.kingzcheung.xime.stats.TypingStatsData
 import com.kingzcheung.xime.stats.TypingStatsData.Day
@@ -76,13 +82,75 @@ fun TypingStatsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var data by remember { mutableStateOf<TypingStatsData?>(null) }
     var enabled by remember { mutableStateOf(TypingStats.isEnabled(context)) }
-    LaunchedEffect(Unit) { data = withContext(Dispatchers.IO) { TypingStats.snapshot(context) } }
+    val scope = rememberCoroutineScope()
+    var reloadKey by remember { mutableStateOf(0) }
+    LaunchedEffect(reloadKey) { data = withContext(Dispatchers.IO) { TypingStats.snapshot(context) } }
     val today = remember { TypingStats.today() }
+    var showMenu by remember { mutableStateOf(false) }
+
+    fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+    // 导出：写一份与 typing_stats.txt 同格式的纯文本，可再导回来，也能直接读
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = TypingStats.exportText(context)
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                        ?: return@runCatching false
+                    true
+                }.getOrDefault(false)
+            }
+            toast(if (ok) "统计已导出" else "导出失败")
+        }
+    }
+
+    // 导入：整体覆盖当前统计（与备份恢复同语义），解析不出计数时不动现有数据
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = context.contentResolver.openInputStream(uri)?.use {
+                        it.readBytes().toString(Charsets.UTF_8)
+                    } ?: return@runCatching false
+                    TypingStats.replaceFromText(context, text)
+                }.getOrDefault(false)
+            }
+            toast(if (ok) "统计已导入" else "文件无效或没有统计数据")
+            if (ok) reloadKey++
+        }
+    }
 
     Scaffold(modifier = Modifier.testTag("typing-stats"), containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(title = { Text("打字统计") }, navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+            }, actions = {
+                IconButton(onClick = { showMenu = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+                }
+                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("导出统计") },
+                        onClick = {
+                            showMenu = false
+                            exportLauncher.launch("typing-stats.txt")
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("导入统计") },
+                        onClick = {
+                            showMenu = false
+                            importLauncher.launch(arrayOf("text/plain", "*/*"))
+                        },
+                    )
+                }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface))
         }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),

@@ -76,6 +76,34 @@ class BackupManagerTest {
     }
 
     @Test
+    fun `restore writes typing stats to filesDir root`() {
+        val filesDir = tempDir.newFolder("files")
+        val stats = "v=1\ntotal=12,0,40,0,0,0,0,0,0,0,0\n"
+        val bytes = zipOfText(mapOf("_xime_backup/typing_stats.txt" to stats))
+
+        val result = restore(filesDir, bytes)
+
+        assertTrue(result.isSuccess)
+        // 统计落在 filesDir 根，不在 rime/ 下
+        assertEquals(stats, File(filesDir, "typing_stats.txt").readText())
+        assertFalse(File(filesDir, "rime/typing_stats.txt").exists())
+    }
+
+    @Test
+    fun `restore without typing stats keeps existing one`() {
+        val filesDir = tempDir.newFolder("files")
+        val existing = "v=1\ntotal=5,0,0,0,0,0,0,0,0,0,0\n"
+        File(filesDir, "typing_stats.txt").writeText(existing)
+        // 旧包不含统计条目：恢复不应抹掉本机已有统计
+        val bytes = zipOfText(mapOf("default.yaml" to "config:"))
+
+        val result = restore(filesDir, bytes)
+
+        assertTrue(result.isSuccess)
+        assertEquals(existing, File(filesDir, "typing_stats.txt").readText())
+    }
+
+    @Test
     fun `restore rejects path traversal entries`() {
         val filesDir = tempDir.newFolder("files")
         val bytes = zipOfText(mapOf("../evil.txt" to "boom"))

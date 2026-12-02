@@ -182,6 +182,65 @@ object TypingStats {
         prefs(context).edit().putBoolean(PREF_ENABLED, value).apply()
     }
 
+    /**
+     * 导出当前统计为文本（与 `typing_stats.txt` 同格式），供备份打包与手动导出。
+     *
+     * 先结算当前这一段的速度纪录并裁剪过期日，导出的是"现在"的内容，
+     * 而不是上次键盘收起时落盘的那份。
+     */
+    fun exportText(context: Context): String {
+        init(context)
+        ensureLoaded()
+        synchronized(lock) {
+            finishBurstLocked()
+            zone = TimeZone.getDefault()
+            data.prune(today())
+            return data.encode()
+        }
+    }
+
+    /**
+     * 用给定文本覆盖当前统计（备份恢复 / 手动导入）。
+     *
+     * 解析不出任何计数时保持原数据不变并返回 false——空文件或坏文件不该把已有统计抹掉。
+     */
+    fun replaceFromText(context: Context, text: String): Boolean {
+        init(context)
+        val parsed = runCatching { TypingStatsData.decode(text) }.getOrNull() ?: return false
+        if (parsed.days.isEmpty() && parsed.total[Day.CHARS] == 0L) return false
+        synchronized(lock) {
+            data = parsed
+            dirty = false
+            loaded = true
+            lastTypedAt = 0; burstChars = 0; burstMs = 0
+            clearPendingLocked()
+        }
+        runCatching {
+            val target = file() ?: return false
+            target.parentFile?.mkdirs()
+            val tmp = File(target.parentFile, "$FILE_NAME.tmp")
+            tmp.writeText(text)
+            if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
+        }.getOrElse { return false }
+        return true
+    }
+
+    /**
+     * 丢弃内存态，下次读取重新从磁盘加载。
+     *
+     * 备份恢复把新的 `typing_stats.txt` 写进 filesDir 之后必须调用一次，
+     * 否则内存里还是旧数据，下一次 [flush] 会把刚恢复的内容覆盖回去。
+     */
+    fun invalidateLoaded() {
+        synchronized(lock) {
+            data = TypingStatsData()
+            dirty = false
+            loaded = false
+            lastTypedAt = 0; burstChars = 0; burstMs = 0
+            clearPendingLocked()
+        }
+    }
+
     /** 清空统计（内存 + 文件一起删）；设置页提供入口。 */
     fun clear(context: Context) {
         init(context)

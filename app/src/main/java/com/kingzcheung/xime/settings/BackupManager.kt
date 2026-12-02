@@ -9,6 +9,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import com.kingzcheung.xime.plugin.core.api.BackupPlugin
 import com.kingzcheung.xime.plugin.core.api.RemoteBackupEntry
+import com.kingzcheung.xime.stats.TypingStats
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -25,6 +26,7 @@ import java.util.zip.ZipInputStream
  * 备份包格式（v1，兼容旧格式：`_xime_backup/` 前缀外的条目一律视为 rime 目录相对路径）：
  * - rime 目录文件（含 librime userdb 与 t9_digit.userdb，即自造词）在包根
  * - `_xime_backup/settings.json`                    设置项（kime_settings，类型保留）
+ * - `_xime_backup/typing_stats.txt`                打字统计（与 filesDir/typing_stats.txt 同格式）
  * - `_xime_backup/plugin_configs/<pluginId>.json`   插件配置（密文原样，安全换机不解密）
  * - `_xime_backup/plugins.xml`                      插件注册表（含启用状态）
  * - `_xime_backup/plugins/<pluginId>/…`             插件包（仅完整备份，包体可能数 MB）
@@ -51,6 +53,9 @@ object BackupManager {
 
     /** v3 插件注册表条目（仅完整方案档，与插件包同档）：安装记录 + 启用状态。 */
     private const val PLUGINS_REGISTRY_ENTRY = "plugins.json"
+
+    /** 打字统计条目（落 filesDir 根，不在 rime 目录下）。 */
+    private const val TYPING_STATS_ENTRY = "typing_stats.txt"
 
     /**
      * 云备份到远端。返回 BackupResult（失败含原因）。
@@ -296,6 +301,11 @@ object BackupManager {
                             rel == "plugins.xml" -> writeChecked(File(filesDir, "plugins.xml"), filesDir, data)
                             // v3 插件注册表（安装记录 + 启用状态）：与插件包同档（完整方案）
                             rel == "plugins.json" -> writeChecked(File(filesDir, "plugins.json"), filesDir, data)
+                            // 打字统计：落 filesDir 根；写完让内存态失效，否则下次 flush 会把它覆盖回去
+                            rel == TYPING_STATS_ENTRY -> {
+                                writeChecked(File(filesDir, TYPING_STATS_ENTRY), filesDir, data)
+                                TypingStats.invalidateLoaded()
+                            }
                             // 方案清单（文件所有权/校验）：完整方案档随方案本体一起恢复
                             rel == SCHEME_REGISTRY_ENTRY -> writeChecked(
                                 SchemaManifestManager.getRegistryFile(filesDir), filesDir, data
@@ -450,6 +460,11 @@ object BackupManager {
         val entries = mutableListOf<Pair<String, ByteArray>>()
         val settingsPrefs = context.getSharedPreferences(PREFS_NAME_SETTINGS, Context.MODE_PRIVATE)
         entries += (META_PREFIX + "settings.json") to prefsToJson(settingsPrefs).toByteArray(Charsets.UTF_8)
+
+        // 打字统计：用户自己的累积数据，换机不该丢。
+        // 取 TypingStats 的实时快照而不是直接读文件——内存里可能还有这段没落盘的计数。
+        entries += (META_PREFIX + TYPING_STATS_ENTRY) to
+            TypingStats.exportText(context).toByteArray(Charsets.UTF_8)
 
         val sharedPrefsDir = File(context.filesDir.parentFile, "shared_prefs")
         sharedPrefsDir.listFiles()
