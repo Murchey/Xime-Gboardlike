@@ -52,9 +52,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.handwriting.HandwritingEngine
-import com.kingzcheung.xime.handwriting.FormulaDelimiter
-import com.kingzcheung.xime.handwriting.FormulaModelDownloader
-import com.kingzcheung.xime.handwriting.FormulaRecognizer
 import com.kingzcheung.xime.handwriting.HandwritingCandidate
 import com.kingzcheung.xime.handwriting.HandwritingStrokeFx
 import com.kingzcheung.xime.handwriting.HW_RECOGNIZE_WINDOW_LIMIT
@@ -62,7 +59,6 @@ import com.kingzcheung.xime.handwriting.OverlappedHandwritingRecognizer
 import com.kingzcheung.xime.handwriting.StrokePoint
 import com.kingzcheung.xime.handwriting.renderStrokes
 import com.kingzcheung.xime.settings.SettingsPreferences
-import com.kingzcheung.xime.ui.settings.KatexView
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.ui.isTablet
 import kotlinx.coroutines.Dispatchers
@@ -74,14 +70,6 @@ import kotlinx.coroutines.withContext
 
 /** 超长闲置（ms）：停顿变淡后无新笔画达到此时长才真正清空识别窗口。 */
 private const val HW_CLEAR_IDLE_MS = 3000L
-
-/**
- * 手写公式入口开关（左上角 ∑）。
- *
- * 暂时停用：公式模型体积大、入口常被误触，先隐藏入口，识别/下载代码保留，
- * 改回 true 即恢复。
- */
-private const val HW_FORMULA_ENTRY_ENABLED = false
 
 /**
  * 手写键盘「键面」（底栏 / 右侧符号栏）的设备档尺寸（画布本身不受影响）。
@@ -175,18 +163,6 @@ fun HandwritingKeyboardLayout(
     val recognizer = remember { OverlappedHandwritingRecognizer() }
     var recognizeJob by remember { mutableStateOf<Job?>(null) }
 
-    // ── 手写公式（LaTeX）──
-    // 公式模型（encoder/decoder，约 32MB）不随包：首次使用时按需下载到 files/models/handwriting-formula。
-    var formulaAvailable by remember { mutableStateOf(FormulaRecognizer.isAvailable(context)) }
-    var formulaMode by remember { mutableStateOf(formulaAvailable && SettingsPreferences.isFormulaModeEnabled(context)) }
-    // 入口停用期间恒为 false：分字逻辑走普通路径，笔迹不进入公式识别
-    val formulaActive = HW_FORMULA_ENTRY_ENABLED && formulaMode && formulaAvailable
-    var formulaPreview by remember { mutableStateOf("") }
-    var formulaDialog by remember { mutableStateOf(false) }
-    var formulaDownloading by remember { mutableStateOf(false) }
-    var formulaProgress by remember { mutableStateOf(0f) }
-    var delimiter by remember { mutableStateOf(SettingsPreferences.getFormulaDelimiter(context)) }
-
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             HandwritingEngine.initialize(context)
@@ -212,9 +188,7 @@ fun HandwritingKeyboardLayout(
     // 全窗口重新识别自动纠正（"口"→"中"）。分字完全交给 DP 的时间偏置+
     // 相对停顿阈值，滑窗（HW_RECOGNIZE_WINDOW_LIMIT）兜底。
     // 超长闲置（CLEAR_IDLE_MS）无新笔画才真正清窗（下个字从零开始）。
-    LaunchedEffect(lastStrokeEndMs, formulaActive) {
-        // 公式模式下不清板：公式由整段笔迹重认，画错逐笔撤销（侧栏删除键）
-        if (formulaActive) return@LaunchedEffect
+    LaunchedEffect(lastStrokeEndMs) {
         if (lastStrokeEndMs > 0L) {
             delay(HandwritingStrokeFx.splitPauseMs(strokes.size - settledCount))
             if (strokes.isNotEmpty()) {
@@ -232,7 +206,6 @@ fun HandwritingKeyboardLayout(
         }
     }
     LaunchedEffect(clearSignal) {
-        formulaPreview = ""
         strokes.clear()
         fadingPrefix = 0
         gonePrefix = 0
@@ -256,31 +229,6 @@ fun HandwritingKeyboardLayout(
         recognizeJob?.cancel()
         if (settledCount >= strokes.size) return
         recognizeJob = scope.launch {
-            // 公式模式：整段笔迹一次认成 LaTeX，走同一套"替换式上屏"，不做中文字段切分
-            if (formulaActive) {
-                val window = strokes.drop(settledCount)
-                if (window.isEmpty()) return@launch
-                val pairs = window.map { stroke -> stroke.map { Pair(it.x, it.y) } }
-                val results = withContext(Dispatchers.Default) {
-                    FormulaRecognizer.recognize(context, pairs)
-                }
-                if (!isActive) return@launch
-                formulaPreview = results.firstOrNull()?.first.orEmpty()
-                if (results.isNotEmpty()) {
-                    onRecognition?.invoke(
-                        listOf(
-                            OverlappedHandwritingRecognizer.Segment(
-                                startStroke = 0,
-                                strokeCount = window.size,
-                                candidates = results.map { (latex, score) ->
-                                    HandwritingCandidate(delimiter.wrap(latex), score)
-                                },
-                            )
-                        )
-                    )
-                }
-                return@launch
-            }
             // 窗口超限：识别一次取最早段固化出窗，循环至不超限
             while (strokes.size - settledCount > HW_RECOGNIZE_WINDOW_LIMIT && isActive) {
                 val window = strokes.drop(settledCount)
@@ -522,195 +470,5 @@ fun HandwritingKeyboardLayout(
                     }
                 }
         )
-        // 公式开关（左上角）：点按切换模式；模型缺失时打开下载对话框；长按打开选项
-        if (HW_FORMULA_ENTRY_ENABLED) Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(8.dp)
-                .size(38.dp)
-                .clip(RoundedCornerShape(19.dp))
-                .background(if (formulaActive) Color(0x332196F3) else Color(0x14000000))
-                .combinedClickable(
-                    onClick = {
-                        if (!formulaAvailable) {
-                            formulaDialog = true
-                        } else {
-                            formulaMode = !formulaMode
-                            SettingsPreferences.setFormulaModeEnabled(context, formulaMode)
-                            strokes.clear()
-                            settledCount = 0
-                            fadingPrefix = 0
-                            gonePrefix = 0
-                            formulaPreview = ""
-                            dragVersion++
-                            recognizer.reset()
-                        }
-                    },
-                    onLongClick = { formulaDialog = true },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "∑",
-                color = if (formulaActive) Color(0xFF1A73E8) else keyTextColor.copy(alpha = 0.75f),
-                fontSize = 18.sp,
-                fontFamily = AppFonts.keyFontFamily,
-            )
-        }
-
-        // 首选公式的实时预览（KaTeX）：只在有笔迹/有结果时显示；不可在预览区继续书写
-        if (HW_FORMULA_ENTRY_ENABLED && formulaActive && formulaPreview.isNotEmpty()) {
-            KatexView(
-                latex = formulaPreview,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 6.dp)
-                    .fillMaxWidth(0.7f)
-                    .height(58.dp)
-                    .pointerInteropFilter { true },
-                color = keyTextColor,
-            )
-        }
-
-        if (HW_FORMULA_ENTRY_ENABLED && formulaDialog) {
-            FormulaDialog(
-                available = formulaAvailable,
-                downloading = formulaDownloading,
-                progress = formulaProgress,
-                delimiter = delimiter,
-                totalMb = (FormulaModelDownloader.totalBytes() / 1024 / 1024).toInt(),
-                onDismiss = { formulaDialog = false },
-                onDelimiterChange = { option ->
-                    delimiter = option
-                    SettingsPreferences.setFormulaDelimiter(context, option)
-                },
-                onDownload = {
-                    if (!formulaDownloading) {
-                        formulaDownloading = true
-                        formulaProgress = 0f
-                        scope.launch {
-                            val result = FormulaModelDownloader.download(context) { p -> formulaProgress = p }
-                            formulaDownloading = false
-                            if (result.isSuccess) {
-                                formulaAvailable = true
-                                formulaMode = true
-                                SettingsPreferences.setFormulaModeEnabled(context, true)
-                                strokes.clear()
-                                dragVersion++
-                                formulaPreview = ""
-                                formulaDialog = false
-                            }
-                        }
-                    }
-                },
-                onDelete = {
-                    if (FormulaModelDownloader.delete(context)) {
-                        FormulaRecognizer.release()
-                        formulaAvailable = false
-                        formulaMode = false
-                        SettingsPreferences.setFormulaModeEnabled(context, false)
-                        formulaDialog = false
-                    }
-                },
-            )
-        }
     }
 }
-
-/**
- * 公式模型下载 / 上屏标记选择面板。
- *
- * 必须是键盘布局内的普通 Composable，不能用 [AlertDialog]：手写键盘跑在
- * XimeInputMethodService 里，没有 Activity，Dialog/AlertDialog 拿不到 window token，
- * 弹出即 BadTokenException 闪退。
- */
-@Composable
-private fun FormulaDialog(
-    available: Boolean,
-    downloading: Boolean,
-    progress: Float,
-    delimiter: FormulaDelimiter,
-    totalMb: Int,
-    onDismiss: () -> Unit,
-    onDownload: () -> Unit,
-    onDelete: () -> Unit,
-    onDelimiterChange: (FormulaDelimiter) -> Unit,
-) {
-    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            // 吃掉所有触摸：面板打开时不能继续在画板上写字
-            .pointerInteropFilter { true }
-            .background(Color(0x66000000))
-            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
-                onDismiss()
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth(0.82f)
-                .clip(RoundedCornerShape(20.dp))
-                .background(scheme.surface)
-                // 自己消费点击，避免落到遮罩上直接关闭
-                .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}
-                .padding(20.dp),
-        ) {
-            Text(
-                text = if (available) "手写公式" else "下载公式模型",
-                style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
-                color = scheme.onSurface,
-            )
-            androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
-            Text(
-                text = if (available) {
-                    "在画板上写数学公式，识别成 LaTeX 后按所选标记上屏。"
-                } else {
-                    "公式模型约 ${totalMb}MB，首次使用需要下载。模型来自公开模型包（基于 MathWriting，CC BY-NC-SA 4.0），仅限非商业用途。"
-                },
-                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-            )
-            if (!available && downloading) {
-                androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
-                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                Text(
-                    "已下载 ${(progress * 100).toInt()}%",
-                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-            androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
-            Text(
-                "上屏标记",
-                style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
-                color = scheme.onSurface,
-            )
-            FormulaDelimiter.entries.forEach { option ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = delimiter == option, onClick = { onDelimiterChange(option) })
-                    Text(option.label, color = scheme.onSurface)
-                }
-            }
-            androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                if (available) {
-                    TextButton(onClick = onDelete) {
-                        Text("删除模型", color = scheme.error)
-                    }
-                    TextButton(onClick = onDismiss) { Text("完成") }
-                } else {
-                    TextButton(onClick = onDismiss) { Text("取消") }
-                    TextButton(onClick = onDownload, enabled = !downloading) {
-                        Text(if (downloading) "下载中…" else "下载")
-                    }
-                }
-            }
-        }
-    }
-}
-

@@ -155,9 +155,6 @@ android {
         // 但按 ABI 安装时整体占用反而少一份解压副本（约 -16MB），且省去安装解压时间。
         jniLibs {
             useLegacyPackaging = false
-            // 公式识别的 onnxruntime-android AAR 与 jniLibs 里的 libonnxruntime.so 同名，
-            // 只保留一份，否则打包报重复。
-            pickFirsts += "**/libonnxruntime.so"
         }
         // dex 保持压缩：classes.dex 原始 10.0MB、压缩后 4.6MB，省 5.4MB。
         // 代价是首次启动多一次 dexopt（minSdk 28 起系统会缓存）。
@@ -266,10 +263,6 @@ dependencies {
 
     // ExecuTorch（FUTO 滑动编码器推理；仅 x86_64/arm64-v8a 带原生库）
     implementation("org.pytorch:executorch-android:1.5.1")
-
-    // Java ONNX Runtime 绑定：仅手写公式识别（笔迹→LaTeX）仍用 ORT 的 Java API；
-    // 联想/手写/ASR 已迁到内嵌 MNN，不再依赖仓库内的 libonnxruntime.so。
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
 
     // Coil (Image Loading)
     implementation(libs.coil)
