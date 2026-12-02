@@ -400,7 +400,9 @@ tasks.configureEach {
 }
 
 tasks.named("preBuild").configure {
-    dependsOn(downloadOnnx)
+    // downloadOnnx 不再挂在 preBuild 上：联想/手写/ASR 已迁到内嵌 MNN，公式识别走
+    // onnxruntime-android 的 Maven AAR（含 so），CMake 侧不引用 jni/onnxruntime。
+    // 该任务保留仅为兼容旧的本地脚本，需要时手动 `gradlew downloadOnnx`。
     dependsOn(downloadKnf)
     dependsOn(buildTrie)
 }

@@ -127,21 +127,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build
 
-      # 原生依赖一次下载 4 个 ABI，各 job 内容一致，故不按 ABI 分缓存；
+      # 不再预下载 ONNX Runtime：联想/手写/ASR 已用内嵌 MNN，公式走 Maven AAR。
       # CMake 产物（app/.cxx）按 ABI 分目录，才需要分开缓存。
-      - name: Cache native deps
-        uses: actions/cache@v6
-        with:
-          path: |
-            app/src/main/jni/onnxruntime
-            app/src/main/jniLibs/**/libonnxruntime.so
-          key: native-${{ runner.os }}-${{ hashFiles('app/build-logic/tasks-native.gradle.kts') }}
-          restore-keys: |
-            native-${{ runner.os }}-
-
-      - name: Download native deps
-        run: ./gradlew downloadOnnx --no-daemon --refresh-dependencies
-
       - name: Cache CMake build
         uses: actions/cache@v6
         with:
