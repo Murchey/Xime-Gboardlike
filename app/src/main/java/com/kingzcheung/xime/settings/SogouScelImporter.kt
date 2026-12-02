@@ -10,12 +10,11 @@ import java.io.IOException
  * 搜狗细胞词库（`.scel`）导入。
  *
  * 细胞词库是搜狗自有二进制格式，Rime 无法直接读取。这里把它转成 **Rime 文本码表**
- * （`词<TAB>连写全拼`），再走用户词库既有的导入通道写进指定 `.userdb`——
+ * （`词<TAB>连写全拼`），再合并进统一的导入词库表——
  * 不引入新格式、不改 native，导入后立刻能在候选里用。
  *
- * 码表编码用"连写全拼"（北京大学 → beijingdaxue）而不是首字母缩写：
- * librime 的 userdb 是精确键匹配，缩写会与大量二字词冲突；全拼与方案自身的
- * 编码习惯一致，撞键概率最低。
+ * 编码必须连写（北京大学 → `beijingdaxue`）：这条通道的翻译器拿原始键入串
+ * 直接当查表键，空格分词的键与它逐字符对不上（详见 SogouScelParser.parseToDictEntries）。
  */
 object SogouScelImporter {
 

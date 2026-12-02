@@ -70,20 +70,21 @@ object SogouScelParser {
     }
 
     /**
-     * 解析并返回码表条目，编码是**空格分隔的音节串**（`a ba ga qi wei dang xiao`）。
+     * 解析并返回码表条目，编码是**连写全拼**（`abagaqiweidangxiao`）。
      *
-     * 这是 Rime tabledb 的规范格式：speller 先把键入串按方案音节表切成合法音节，
-     * 再按空格拼成查表键。写成连写全拼（`abagaqiweidangxiao`）时输入切不出音节，
-     * 翻译器收不到这个串，词条永远不会出现在候选里——这正是"导入了但打不出来"的原因。
+     * 必须连写，不能写成空格分词的音节串。这条通道是
+     * `table_translator` + `dictionary: ""` + `db_class: stabledb`（与 custom_phrase 同款），
+     * 翻译器把**原始键入串**直接当查表键（table_translator.cc: `user_dict_->LookupWords(&uter, code)`，
+     * 其中 code 就是 input）。表里的键则是 `编码 + " \t" + 词`：
+     *   - 连写 `abagaqiweidangxiao` → 与 input 逐字符相同，命中 ✓
+     *   - 分词 `a ba ga qi ...` → input 第 2 个字符起就对不上，一条也查不到 ✗
      *
-     * 不需要额外写一份连写编码：用户照常打 `abagaqi`，speller 自然切成
-     * `a ba ga qi`，与表里的键一致。
+     * 前缀补全由 translator 的 enable_completion 负责（打 `abagaqi` 就能命中整串）。
      */
     fun parseToDictEntries(bytes: ByteArray): Pair<String, List<DictEntry>> {
         val result = parse(bytes)
         val entries = result.entries.mapNotNull { entry ->
-            val code = entry.syllables.joinToString(" ")
-            if (code.isEmpty()) null else DictEntry(entry.word, code)
+            if (entry.code.isEmpty()) null else DictEntry(entry.word, entry.code)
         }
         return result.dictionaryName to entries
     }

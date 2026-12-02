@@ -55,6 +55,16 @@ class SogouScelParserTest {
         assertTrue(dictEntries.all { it.word.isNotEmpty() && it.code.isNotEmpty() })
     }
 
+    @Test
+    fun `码表条目使用连写编码`() {
+        // 回归：这条通道的翻译器拿原始键入串当查表键，编码必须连写。
+        // 曾误改成空格分词，结果表里的键与键入串逐字符对不上，导入的词一条都不出。
+        val (_, dictEntries) = SogouScelParser.parseToDictEntries(fixture("sogou-university-subset.scel"))
+        val first = dictEntries.first { it.word == "阿巴嘎旗委党校" }
+        assertEquals("abagaqiweidangxiao", first.code)
+        assertTrue("编码不能含空格", dictEntries.none { it.code.contains(' ') })
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `非搜狗文件被拒绝`() {
         SogouScelParser.parse(ByteArray(0x2000) { 0x41 })
