@@ -20,7 +20,12 @@ data class UpdateInfo(val latestVersion: String, val releaseUrl: String)
  */
 object UpdateChecker {
 
-    private const val TAGS_URL = "https://api.github.com/repos/Murchey/Xime-Gboardlike/tags"
+    /**
+     * 用 releases 列表而不是 tags：tags 接口没有 prerelease/draft 概念，
+     * 打了 tag 就会被当成正式版提示更新；releases 带这两个字段才能过滤预发布。
+     */
+    private const val RELEASES_API =
+        "https://api.github.com/repos/Murchey/Xime-Gboardlike/releases?per_page=30"
     private const val RELEASES_URL = "https://github.com/Murchey/Xime-Gboardlike/releases"
     private const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
     private const val KEY_LAST_CHECK_AT = "update_last_check_at"
@@ -47,7 +52,7 @@ object UpdateChecker {
     }
 
     private fun fetchLatestVersion(): String? {
-        val connection = (URL(TAGS_URL).openConnection() as HttpURLConnection).apply {
+        val connection = (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
             connectTimeout = 5000
             readTimeout = 5000
             requestMethod = "GET"
@@ -57,11 +62,14 @@ object UpdateChecker {
         try {
             if (connection.responseCode !in 200..299) return null
             val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val tags = JSONArray(body)
+            val releases = JSONArray(body)
             var best: String? = null
-            for (i in 0 until tags.length()) {
-                val name = tags.optJSONObject(i)?.optString("name").orEmpty()
-                val version = normalizeTag(name) ?: continue
+            for (i in 0 until releases.length()) {
+                val release = releases.optJSONObject(i) ?: continue
+                // 草稿与预发布不参与更新提示：它们要么没发布，要么还没打算推给所有人
+                if (release.optBoolean("draft", false)) continue
+                if (release.optBoolean("prerelease", false)) continue
+                val version = normalizeTag(release.optString("tag_name").orEmpty()) ?: continue
                 if (best == null || isNewerVersion(version, best)) best = version
             }
             return best
