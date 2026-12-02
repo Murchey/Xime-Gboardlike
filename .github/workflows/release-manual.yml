@@ -1,0 +1,241 @@
+name: Manual Release
+
+# 手动发布：在 Actions 页面点 “Run workflow”，填写标题 / 文案，勾选要发布的 ABI。
+# 与 tag 触发的 release.yml 互不影响：那个出全量（4 ABI + 插件 + xipm），
+# 这个只出你勾选的 APK，适合补发单架构包或发小版本。
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: '发布 tag（如 v1.2.7）。不存在时会基于当前提交自动创建'
+        required: true
+        type: string
+      release_title:
+        description: 'Release 标题（如 曦码Gboard 1.2.7）'
+        required: true
+        type: string
+      release_body:
+        description: 'Release 文案，支持 Markdown。多行内容建议改用下面的 body_file'
+        required: false
+        type: string
+      body_file:
+        description: '也可填仓库内的文案文件路径（如 docs/release-1.2.7.md）；填了优先于上面的文案'
+        required: false
+        type: string
+      abi_arm64_v8a:
+        description: 'arm64-v8a —— 现在绝大多数手机'
+        type: boolean
+        default: true
+      abi_armeabi_v7a:
+        description: 'armeabi-v7a —— 32 位老设备'
+        type: boolean
+        default: false
+      abi_x86_64:
+        description: 'x86_64 —— 模拟器 / 部分平板'
+        type: boolean
+        default: false
+      abi_x86:
+        description: 'x86 —— 老旧模拟器'
+        type: boolean
+        default: false
+      draft:
+        description: '保存为草稿（不公开）'
+        type: boolean
+        default: false
+      prerelease:
+        description: '标记为预发布'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: manual-release-${{ inputs.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  # 把勾选的 ABI 收集成 JSON，供后面的 matrix 使用；一个都没勾直接失败。
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      abis: ${{ steps.pick.outputs.abis }}
+    steps:
+      - name: Collect selected ABIs
+        id: pick
+        env:
+          A64: ${{ inputs.abi_arm64_v8a }}
+          A32: ${{ inputs.abi_armeabi_v7a }}
+          X64: ${{ inputs.abi_x86_64 }}
+          X86: ${{ inputs.abi_x86 }}
+        run: |
+          set -euo pipefail
+          ABIS=()
+          if [ "$A64" = "true" ]; then ABIS+=("arm64-v8a"); fi
+          if [ "$A32" = "true" ]; then ABIS+=("armeabi-v7a"); fi
+          if [ "$X64" = "true" ]; then ABIS+=("x86_64"); fi
+          if [ "$X86" = "true" ]; then ABIS+=("x86"); fi
+          if [ ${#ABIS[@]} -eq 0 ]; then
+            echo "::error::至少勾选一个 ABI"
+            exit 1
+          fi
+          JSON=$(printf '%s\n' "${ABIS[@]}" | jq -R . | jq -s -c .)
+          echo "abis=$JSON" >> "$GITHUB_OUTPUT"
+          echo "本次构建：$JSON"
+
+  # 每个勾选的 ABI 一个 job，各自用 -PximeAbi 单架构构建，产物各自命名正确。
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: ${{ fromJSON(needs.plan.outputs.abis) }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+          cache-dependency-path: |
+            gradle/libs.versions.toml
+            **/*.gradle*
+            **/gradle-wrapper.properties
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Install NDK and SDK platform
+        run: |
+          sdkmanager "ndk;29.0.14206865" "platforms;android-37.2"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> $GITHUB_ENV
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> $GITHUB_ENV
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+
+      # 原生依赖一次下载 4 个 ABI，各 job 内容一致，故不按 ABI 分缓存；
+      # CMake 产物（app/.cxx）按 ABI 分目录，才需要分开缓存。
+      - name: Cache native deps
+        uses: actions/cache@v6
+        with:
+          path: |
+            app/src/main/jni/onnxruntime
+            app/src/main/jniLibs/**/libonnxruntime.so
+          key: native-${{ runner.os }}-${{ hashFiles('app/build-logic/tasks-native.gradle.kts') }}
+          restore-keys: |
+            native-${{ runner.os }}-
+
+      - name: Download native deps
+        run: ./gradlew downloadOnnx --no-daemon --refresh-dependencies
+
+      - name: Cache CMake build
+        uses: actions/cache@v6
+        with:
+          path: |
+            app/.cxx
+            app/src/main/jni/boost
+            app/src/main/jni/boost-*.tar.xz
+          key: cmake-${{ runner.os }}-${{ matrix.abi }}-${{ hashFiles('app/src/main/jni/CMakeLists.txt') }}
+          restore-keys: |
+            cmake-${{ runner.os }}-${{ matrix.abi }}-
+            cmake-${{ runner.os }}-
+
+      - name: Setup signing keystore
+        run: |
+          cat > app/keystore.properties <<'EOF'
+          keyBase64=${{ secrets.SIGNING_KEY }}
+          storePassword=${{ secrets.KEY_STORE_PASSWORD }}
+          keyAlias=${{ secrets.ALIAS }}
+          keyPassword=${{ secrets.KEY_PASSWORD }}
+          EOF
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build release APK (${{ matrix.abi }})
+        run: ./gradlew assembleRelease --no-daemon -PximeAbi=${{ matrix.abi }}
+
+      - name: Verify APK signature
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          shopt -s nullglob
+          found=0
+          for apk in app/build/outputs/apk/release/XimeGboard-*.apk; do
+            "$APKSIGNER" verify --print-certs "$apk" >/dev/null
+            echo "Verified: $apk"
+            found=1
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "::error::没有找到 ${{ matrix.abi }} 的 APK"
+            exit 1
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk-${{ matrix.abi }}
+          path: app/build/outputs/apk/release/XimeGboard-*.apk
+          if-no-files-found: error
+
+  release:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Download all APKs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: apk-*
+          merge-multiple: true
+          path: dist
+
+      - name: List artifacts
+        run: ls -lh dist
+
+      # 多行文案用 delimiter 语法传给 output，避免换行被吞或被 shell 转义。
+      - name: Resolve release body
+        id: body
+        env:
+          INLINE: ${{ inputs.release_body }}
+          FILE: ${{ inputs.body_file }}
+        run: |
+          set -euo pipefail
+          {
+            echo 'body<<__BODY_EOF__'
+            if [ -n "$FILE" ] && [ -f "$FILE" ]; then
+              cat "$FILE"
+            else
+              printf '%s\n' "$INLINE"
+            fi
+            echo '__BODY_EOF__'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.tag_name }}
+          name: ${{ inputs.release_title }}
+          body: ${{ steps.body.outputs.body }}
+          files: |
+            dist/*.apk
+          draft: ${{ inputs.draft }}
+          prerelease: ${{ inputs.prerelease }}
+          overwrite: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
