@@ -1,4 +1,4 @@
-name: Manual Release
+name: '(Fork)Build_Release_apk'
 
 # 手动发布：在 Actions 页面点 “Run workflow”，填写标题 / 文案，勾选要发布的 ABI。
 # 与 tag 触发的 release.yml 互不影响：那个出全量（4 ABI + 插件 + xipm），
