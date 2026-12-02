@@ -141,32 +141,9 @@ jobs:
             cmake-${{ runner.os }}-${{ matrix.abi }}-
             cmake-${{ runner.os }}-
 
-      - name: Check signing secrets
-        env:
-          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
-          ALIAS: ${{ secrets.ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          missing=""
-          for v in SIGNING_KEY KEY_STORE_PASSWORD ALIAS KEY_PASSWORD; do
-            if [ -z "${!v}" ]; then missing="$missing $v"; fi
-          done
-          if [ -n "$missing" ]; then
-            echo "::error::签名 secrets 缺失:$missing（仓库 Settings → Secrets and variables → Actions 里补齐）"
-            exit 1
-          fi
-          echo "签名 secrets 齐全"
-
-      - name: Setup signing keystore
-        run: |
-          cat > app/keystore.properties <<'EOF'
-          keyBase64=${{ secrets.SIGNING_KEY }}
-          storePassword=${{ secrets.KEY_STORE_PASSWORD }}
-          keyAlias=${{ secrets.ALIAS }}
-          keyPassword=${{ secrets.KEY_PASSWORD }}
-          EOF
-
+      # 签名用仓库自带的 app/xime-gboard.jks（公开自签名证书，见 keystore.properties 注释），
+      # 不需要 Actions secrets。不要在这里覆盖 keystore.properties，否则 storeFile 会丢失、
+      # 构建转到 keyBase64 分支而失败。若要换成自己的证书，直接替换仓库里的 jks 与密码。
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
