@@ -84,8 +84,10 @@ android {
                 storeFile = if (storeFileProp != null && storeFileProp.exists()) {
                     storeFileProp
                 } else {
-                    keystoreProperties.getProperty("keyBase64")?.let { keyBase64 ->
+                    keystoreProperties.getProperty("keyBase64")?.takeIf { it.isNotBlank() }?.let { keyBase64 ->
                         val ks = File(layout.buildDirectory.get().asFile, "release-keystore.jks")
+                        // 配置阶段就会走到这里，而干净的 CI 工作区里 build/ 尚未创建。
+                        ks.parentFile?.mkdirs()
                         ks.writeBytes(Base64.getDecoder().decode(keyBase64.replace("\n", "").trim()))
                         ks
                     }
