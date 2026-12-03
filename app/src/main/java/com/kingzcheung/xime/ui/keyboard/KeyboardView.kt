@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kingzcheung.xime.handwriting.HandwritingCandidate
+import com.kingzcheung.xime.handwriting.HandwritingStrokeFx
 import com.kingzcheung.xime.ui.theme.renderFrostedBackdrop
 import com.kingzcheung.xime.keyboard.KeyboardPage
 import com.kingzcheung.xime.rime.RimeEngine
@@ -1219,9 +1220,14 @@ fun KeyboardView(
                                     "delete" -> {
                                         when {
                                             handwritingActiveLen > 0 -> {
-                                                // 撤销当前字：删屏上活动区文本，清笔画重写
-                                                callbacks.onDeleteText?.invoke(handwritingActiveLen)
-                                                handwritingTail = handwritingTail.dropLast(handwritingActiveLen)
+                                                // 只删最后一个字：叠写时活动区可能有多个字，整段删会把
+                                                // 连着写的字一起清掉；删完即结束本笔画窗口（剩余字固化）
+                                                val del = HandwritingStrokeFx.deleteCharCount(
+                                                    handwritingActiveLen,
+                                                    handwritingLastSegLen,
+                                                )
+                                                callbacks.onDeleteText?.invoke(del)
+                                                handwritingTail = handwritingTail.dropLast(del)
                                                 handwritingActiveLen = 0
                                                 handwritingLastSegLen = 0
                                                 handwritingCandidates = emptyList()

@@ -53,7 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.handwriting.HandwritingEngine
 import com.kingzcheung.xime.handwriting.HandwritingCandidate
+import com.kingzcheung.xime.handwriting.HandwritingDeleteGesture
 import com.kingzcheung.xime.handwriting.HandwritingStrokeFx
+import com.kingzcheung.xime.handwriting.HW_DELETE_LONG_PRESS_MS
 import com.kingzcheung.xime.handwriting.HW_RECOGNIZE_WINDOW_LIMIT
 import com.kingzcheung.xime.handwriting.OverlappedHandwritingRecognizer
 import com.kingzcheung.xime.handwriting.StrokePoint
@@ -284,6 +286,21 @@ fun HandwritingKeyboardLayout(
         lastStrokeEndMs = System.currentTimeMillis()
     }
 
+    /**
+     * 清空笔画窗口：作废在途识别（旧结果不得回写上屏）+ 清笔画/前缀 + 失效识别缓存。
+     * 窗口清空后若还有在途任务，其结果会基于已撤销的笔画重新上屏（退格后"字又冒出来"）。
+     */
+    fun clearStrokeWindow() {
+        recognizeJob?.cancel()
+        recognizeJob = null
+        strokes.clear()
+        fadingPrefix = 0
+        gonePrefix = 0
+        settledCount = 0
+        dragVersion++
+        recognizer.reset()
+    }
+
     Box(modifier = modifier.fillMaxSize().padding(bottom = bottomPaddingDp.dp)) {
         Column(
             modifier = Modifier
@@ -436,17 +453,33 @@ fun HandwritingKeyboardLayout(
                                         val cellH = (h - barHPx) / 5f
                                         val idx = (sy / cellH).toInt().coerceIn(0, 4)
                                         val action = listOf("，", "。", "？", "！", "delete")[idx]
-                                        if (action == "delete" && settledCount < strokes.size) {
-                                            // 撤销最后一笔未固化笔画并重新识别（屏上活动字随识别结果替换）
-                                            onButtonFeedback?.invoke("delete")
-                                            strokes.removeAt(strokes.size - 1)
-                                            dragVersion++
-                                            if (settledCount >= strokes.size) {
-                                                // 未固化笔画撤空：屏上活动区字一并撤销
-                                                recognizer.reset()
-                                                onUndoActive?.invoke()
-                                            } else {
-                                                scheduleRecognition()
+                                        if (action == "delete") {
+                                            // 短按删字、长按撤笔：有未固化笔画时短按也不能被撤笔劫持
+                                            val longPress = ch.uptimeMillis - down.uptimeMillis >=
+                                                HW_DELETE_LONG_PRESS_MS
+                                            when (HandwritingStrokeFx.deleteGesture(
+                                                longPress = longPress,
+                                                hasStrokes = settledCount < strokes.size,
+                                            )) {
+                                                HandwritingDeleteGesture.UNDO_STROKE -> {
+                                                    // 撤销最后一笔未固化笔画并重新识别（屏上活动字随结果替换）
+                                                    onButtonFeedback?.invoke("delete")
+                                                    strokes.removeAt(strokes.size - 1)
+                                                    dragVersion++
+                                                    if (settledCount >= strokes.size) {
+                                                        // 未固化笔画撤空：屏上活动区字一并撤销
+                                                        recognizer.reset()
+                                                        onUndoActive?.invoke()
+                                                    } else {
+                                                        scheduleRecognition()
+                                                    }
+                                                }
+                                                HandwritingDeleteGesture.DELETE_TEXT -> {
+                                                    // 先清窗口再删字：残留笔画会把删掉的字重新识别上屏
+                                                    onButtonFeedback?.invoke("delete")
+                                                    clearStrokeWindow()
+                                                    onKeyPress("delete")
+                                                }
                                             }
                                         } else {
                                             onButtonFeedback?.invoke(action)
