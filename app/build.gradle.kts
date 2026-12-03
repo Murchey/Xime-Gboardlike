@@ -51,8 +51,8 @@ android {
         applicationId = "com.ximegboard"
         minSdk = 28
         targetSdk = 35
-        versionCode = 20261202
-        versionName = "1.2.8"
+        versionCode = 20261203
+        versionName = "1.2.9"
 
         // 插件/方案/布局索引按上游 Xime 3.3.0 的 API 兼容口径判定；
         // 本分支 versionName 已归零为 1.x，不能直接拿它和 minHostVersion 比。
