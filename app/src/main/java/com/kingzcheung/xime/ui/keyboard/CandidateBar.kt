@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 
 import com.kingzcheung.xime.service.PredictionManager
 import android.annotation.SuppressLint
+import android.view.WindowManager
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,12 +83,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import coil.compose.AsyncImage
 import com.kingzcheung.xime.R
 import com.kingzcheung.xime.clipboard.ClipboardItem
@@ -263,19 +272,15 @@ fun CandidateBar(
         candidateListState.scrollToItem(0)
     }
 
-    // 编码气泡：候选栏内计算编码文本后回写此状态，供 Column 的 drawBehind 读取绘制。
-    // drawBehind 在下一帧读取最新值，无需同步；初始值取自当前 state 保证首帧即显示。
+    // 编码气泡改由独立小窗渲染，文本直接取当前候选状态（不在组合期回写状态）。
     val showRawPinyin = SettingsPreferences.showDoublePinyinRawOutput(context)
-    var preeditBubbleText by remember(state) {
-        val cs = state as? CandidateBarState.ChineseCandidates
-        mutableStateOf(
-            if (showRawPinyin) DoublePinyinRawOutput.group(cs?.inputText.orEmpty())
-            else cs?.preeditText?.takeIf { it.isNotEmpty() } ?: cs?.inputText ?: ""
-        )
+    val chineseState = state as? CandidateBarState.ChineseCandidates
+    val preeditBubbleText = if (showRawPinyin) {
+        DoublePinyinRawOutput.group(chineseState?.inputText.orEmpty())
+    } else {
+        chineseState?.preeditText?.takeIf { it.isNotEmpty() } ?: chineseState?.inputText ?: ""
     }
-    var preeditBubbleCaret by remember(state) {
-        mutableStateOf((state as? CandidateBarState.ChineseCandidates)?.preeditCaretPos ?: -1)
-    }
+    val preeditBubbleCaret = chineseState?.preeditCaretPos ?: -1
     val showPreeditBubble = showInputTextRow && preeditBubbleText.isNotEmpty() && !showInputBoxStyle
 
     // loading 条：解码中 + 用户未关闭该提示。
@@ -294,18 +299,20 @@ fun CandidateBar(
                 else visuals.backgroundColor
             ),
     ) {
+    // 编码气泡：独立小窗渲染，能画到候选栏上沿之外（窗口内越界绘制会被裁）
+    if (showPreeditBubble) {
+        PreeditBubblePopup(
+            text = preeditBubbleText,
+            caretOffset = preeditBubbleCaret,
+            bubbleColor = visuals.preeditBubbleBackground,
+            textColor = visuals.preeditBubbleTextColor,
+            isDarkTheme = visuals.isDarkTheme,
+        )
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
-            .drawPreeditBubble(
-                text = preeditBubbleText,
-                caretOffset = preeditBubbleCaret,
-                enabled = showPreeditBubble,
-                bubbleColor = visuals.preeditBubbleBackground,
-                textColor = visuals.preeditBubbleTextColor,
-                isDarkTheme = visuals.isDarkTheme,
-            )
             .padding(horizontal = horizontalPadding),
         verticalArrangement = Arrangement.Center
     ) {
@@ -382,14 +389,8 @@ fun CandidateBar(
             return@Column
         }
 
-        val cs = state as? CandidateBarState.ChineseCandidates
-        val displayText = if (showRawPinyin) DoublePinyinRawOutput.group(cs?.inputText.orEmpty())
-            else cs?.preeditText?.takeIf { it.isNotEmpty() } ?: cs?.inputText ?: ""
-        // 编码显示已改为候选栏顶部的悬浮气泡（drawBehind 绘制，见 drawPreeditBubble），
-        // 栏内不再为编码保留布局空间——打字态与联想态的候选行共用同一垂直位置。
-        preeditBubbleText = displayText
-        preeditBubbleCaret = (state as? CandidateBarState.ChineseCandidates)?.preeditCaretPos ?: -1
-
+        // 编码显示在候选栏上沿的独立气泡里，栏内不保留布局空间——
+        // 打字态与联想态的候选行共用同一垂直位置。
         Row(
             modifier = Modifier
                 .fillMaxWidth(),
@@ -995,102 +996,118 @@ fun CandidateItem(
 }
 
 /**
- * 编码悬浮气泡：在候选栏顶部之上（栏外）绘制一个圆角胶囊气泡显示当前拼音编码。
+ * 编码气泡：独立小窗里的圆角胶囊，浮在候选栏上沿之外。
  *
- * 参考 SwipeBubble 的锚定方式，但为纯绘制实现：
- * - 锚定宿主（候选栏 Column）左上角，气泡体向上悬浮于栏外空间；
- * - drawBehind 绘制不参与布局、不拦截触摸事件——候选栏上方的快捷发送表单/
- *   手写区等 UI 不受任何布局影响；
- * - IME 窗口为 MATCH_PARENT 全屏（onConfigureWindow），栏外绘制不会被窗口裁剪。
+ * 为什么单开一个窗口：输入法窗口会按键盘高度裁剪（玻璃模糊模式下窗口高度=内容高度），
+ * 而气泡要画在候选栏顶边之外，窗口内越界绘制会被裁掉；小窗不受窗口裁剪，两者可以并存。
  *
- * 视觉：浅色模式近白底/深色模式深灰底的圆角胶囊（92% 不透明），无边框无阴影；
- * 编码文字在气泡内垂直居中；气泡与候选栏顶部之间留 2dp 间隙；宽度自适应，
- * 超出宿主右缘时左移钳制。
- *
- * 注意：不能使用传入的主题背景色——CandidateBarVisuals.backgroundColor 为
- * Color.Transparent（真实背景由外层绘制），以其合成会导致气泡无底色、
- * 文字与 app 内容混叠不可读。此处以候选文字亮度推断深浅模式取对比底色。
+ * 视觉与原栏内绘制一致：主题背景色的圆角胶囊（4dp 圆角），文字取按键文字色、
+ * 12sp 垂直居中，与候选栏顶部留 2dp 间隙，宽度自适应，右缘超界时整体左移钳制。
  */
-private fun Modifier.drawPreeditBubble(
+internal fun preeditBubbleOffset(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    popupContentSize: IntSize,
+    leftInsetPx: Int,
+    gapPx: Int,
+    screenMarginPx: Int,
+): IntOffset {
+    val maxX = (windowSize.width - popupContentSize.width - screenMarginPx)
+        .coerceAtLeast(screenMarginPx)
+    val x = (anchorBounds.left + leftInsetPx).coerceIn(screenMarginPx, maxX)
+    return IntOffset(x = x, y = anchorBounds.top - popupContentSize.height - gapPx)
+}
+
+/** -1/越界表示光标在末尾或非编辑态，不显示竖线；有效偏移原样返回。 */
+internal fun preeditCaretDisplayOffset(caretOffset: Int, textLength: Int): Int? =
+    caretOffset.takeIf { it in 0 until textLength }
+
+@Composable
+private fun PreeditBubblePopup(
     text: String,
-    enabled: Boolean,
+    caretOffset: Int,
     bubbleColor: Color,
     textColor: Color,
     isDarkTheme: Boolean,
-    caretOffset: Int = -1
-): Modifier = composed {
+) {
     val density = LocalDensity.current
-    val cornerRadiusPx = with(density) { 4.dp.toPx() }
-    val horizontalPaddingPx = with(density) { 8.dp.toPx() }
-    val verticalPaddingPx = with(density) { 3.dp.toPx() }
-    val bubbleBottomGapPx = with(density) { 2.dp.toPx() }
-    val screenMarginPx = with(density) { 4.dp.toPx() }
-    val textSizePx = with(density) { 12.sp.toPx() }
-    val caretWidthPx = with(density) { 1.5.dp.toPx() }
+    val gapPx = with(density) { 2.dp.roundToPx() }
+    val leftInsetPx = with(density) { 4.dp.roundToPx() }
+    val screenMarginPx = with(density) { 4.dp.roundToPx() }
 
-    // 气泡底色直接取键盘背景色，文字取按键文字色：暗色主题不再出现白底灰字。
-    // 仅当调用方仍传透明色（旧调用）时按主题深浅兜底。
+    // 气泡底色优先用传入的主题背景色；全透明时按主题深浅兜底
+    // （CandidateBarVisuals 可能传透明，真实背景由外层绘制）
     val bubbleBgColor = if (bubbleColor.alpha > 0.01f) {
         bubbleColor
     } else {
         if (isDarkTheme) Color(0xFF1E1F21) else Color(0xFFF1F3F4)
     }
 
-    // 文本画笔：与 SwipeBubble 同款 nativeCanvas 绘制方式
-    val bubbleTextPaint = remember(textColor, textSizePx) {
-        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = textSizePx
-            color = textColor.toArgb()
-        }
-    }
-
-    drawBehind {
-        if (!enabled || text.isEmpty()) return@drawBehind
-
-        val fontMetrics = bubbleTextPaint.fontMetrics
-        val textWidth = bubbleTextPaint.measureText(text)
-        // 文本实际渲染高度以可见字形区间（ascent..descent）计，避免 lineHeight 参与导致偏移
-        val textHeight = fontMetrics.descent - fontMetrics.ascent
-        val bubbleWidth = textWidth + horizontalPaddingPx * 2
-        val bubbleHeight = textHeight + verticalPaddingPx * 2
-
-        // 气泡贴候选栏左缘，右向延伸；超出宿主右缘时整体左移钳制。
-        val clampedLeft = maxOf(
-            screenMarginPx,
-            minOf(0f, size.width - bubbleWidth - screenMarginPx).coerceAtLeast(screenMarginPx / 4f)
-        )
-        // 底部间隙：气泡底缘距候选栏顶缘 1dp
-        val top = -bubbleBottomGapPx - bubbleHeight
-
-        // 气泡主体
-        drawRoundRect(
-            color = bubbleBgColor,
-            topLeft = Offset(clampedLeft, top),
-            size = Size(bubbleWidth, bubbleHeight),
-            cornerRadius = CornerRadius(cornerRadiusPx)
-        )
-
-        // 文本垂直居中：基线 = 气泡顶 + (气泡高 - (ascent + descent)) / 2，
-        // ascent/descent 均为负/正相对基线的偏移，该式把字形区中点对准气泡中点。
-        drawIntoCanvas { composeCanvas ->
-            val baselineY = top + (bubbleHeight - (fontMetrics.ascent + fontMetrics.descent)) / 2f
-            composeCanvas.nativeCanvas.drawText(text, clampedLeft + horizontalPaddingPx, baselineY, bubbleTextPaint)
-        }
-
-        // 编码编辑光标：caret 在中间（offset < 文本长度）时在对应字符边界画竖线；
-        // 末尾/未知（-1）不画——默认打字态光标恒在编码末尾，保持观感不变
-        if (caretOffset in 0 until text.length) {
-            val caretCharIndex = caretOffset.coerceIn(0, text.length)
-            val caretX = clampedLeft + horizontalPaddingPx +
-                bubbleTextPaint.measureText(text, 0, caretCharIndex)
-            drawLine(
-                color = textColor,
-                start = Offset(caretX, top + verticalPaddingPx),
-                end = Offset(caretX, top + bubbleHeight - verticalPaddingPx),
-                strokeWidth = caretWidthPx
+    val positionProvider = remember(leftInsetPx, gapPx, screenMarginPx) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize,
+            ): IntOffset = preeditBubbleOffset(
+                anchorBounds = anchorBounds,
+                windowSize = windowSize,
+                popupContentSize = popupContentSize,
+                leftInsetPx = leftInsetPx,
+                gapPx = gapPx,
+                screenMarginPx = screenMarginPx,
             )
         }
     }
+
+    Popup(
+        popupPositionProvider = positionProvider,
+        properties = PopupProperties(
+            // 气泡只负责显示：不抢焦点、不吃触摸、允许画到输入法窗口边界之外
+            flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+        ),
+        onDismissRequest = {},
+    ) {
+        Row(
+            modifier = Modifier
+                .background(bubbleBgColor, RoundedCornerShape(4.dp))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+                .clearAndSetSemantics {},
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val caret = preeditCaretDisplayOffset(caretOffset, text.length)
+            if (caret != null) {
+                PreeditBubbleText(text.substring(0, caret), textColor)
+                Box(
+                    modifier = Modifier
+                        .width(1.5.dp)
+                        .height(14.dp)
+                        .background(textColor),
+                )
+                PreeditBubbleText(text.substring(caret), textColor)
+            } else {
+                PreeditBubbleText(text, textColor)
+            }
+        }
+    }
+}
+
+/** 气泡内的编码文字：字号/行高与候选栏同档，单行不换行。 */
+@Composable
+private fun PreeditBubbleText(text: String, textColor: Color) {
+    Text(
+        text = text,
+        color = textColor,
+        fontSize = 12.sp,
+        lineHeight = 14.sp,
+        maxLines = 1,
+    )
 }
 
 /**
