@@ -122,6 +122,29 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> $GITHUB_ENV
           echo "ANDROID_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> $GITHUB_ENV
 
+      # ── 跨设备剪贴板（P2P）的 JNI 库 ──────────────────────────────
+      # libxime_p2p_jni.so 由 Rust 交叉编译（third_party/libximep2p + app/src/main/rust/xime-p2p-jni），
+      # 产物写进 app/src/main/jniLibs/ 而这个目录不入库：不在这里现编，release 包里就没有该 .so，
+      # P2pNative.loaded 为 false，设备互联/跨设备剪贴板会静默失效（功能不完整但不报错）。
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo and p2p build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/p2p-target
+          key: p2p-${{ runner.os }}-${{ matrix.abi }}-${{ hashFiles('third_party/libximep2p/Cargo.lock') }}
+          restore-keys: |
+            p2p-${{ runner.os }}-${{ matrix.abi }}-
+
+      - name: Build p2p JNI library (${{ matrix.abi }})
+        env:
+          ABI: ${{ matrix.abi }}
+        run: bash scripts/build/build-p2p-android.sh
+
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -149,6 +172,25 @@ jobs:
 
       - name: Build release APK (${{ matrix.abi }})
         run: ./gradlew assembleRelease --no-daemon -PximeAbi=${{ matrix.abi }}
+
+      # 缺库时 P2P 只是静默降级，不会让构建失败，所以这里显式校验一次。
+      - name: Verify p2p native library is packaged
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+          found=0
+          for apk in app/build/outputs/apk/release/XimeGboard-*.apk; do
+            found=1
+            if ! unzip -l "$apk" | grep -q "lib/${{ matrix.abi }}/libxime_p2p_jni.so"; then
+              echo "::error::$(basename "$apk") 缺少 lib/${{ matrix.abi }}/libxime_p2p_jni.so，P2P 会静默失效"
+              exit 1
+            fi
+            echo "P2P 库已打包：$apk"
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "::error::没有找到 ${{ matrix.abi }} 的 APK"
+            exit 1
+          fi
 
       - name: Verify APK signature
         run: |

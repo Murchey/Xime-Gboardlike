@@ -45,6 +45,8 @@ if [ -z "$SDK" ] && [ -f "$ROOT/local.properties" ]; then
   SDK="$(sed -n 's/^sdk\.dir=//p' "$ROOT/local.properties" | tail -1)"
 fi
 NDK="${ANDROID_NDK_HOME:-${SDK:+$SDK/ndk/$NDK_VERSION}}"
+# 宿主工具链目录固定按 Linux 走：脚本在 CI（ubuntu）与 WSL 里跑；
+# Windows 原生 Git Bash 下 NDK 只带 windows-x86_64（clang 还是 .cmd 包装），未适配。
 BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
 # 与 minSdk 一致：clang wrapper 的 API 级别
 API_LEVEL="${API_LEVEL:-28}"
