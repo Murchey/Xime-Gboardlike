@@ -62,7 +62,7 @@ None of this has a right answer. **If something feels off, the most direct fix i
 - Gboard-style candidate bar: wider cells, vertical separators, down-chevron for more candidates; candidate code hints are off by default.
 - Clipboard retention from 1 hour up to 90 days, manual history-size input, and migration from the old day-based setting; expired entries are actively purged on a timer.
 - Schema settings: a smart deploy/rebuild button and one-tap clearing of compiled schema caches to free up storage.
-- A public signing key and `build_apk.bat` for signed, ABI-split personal builds.
+- A public signing key and `scripts/build-apk.bat` for signed, ABI-split personal builds.
 - A redesigned application icon: an original SVG mark (blue tile, white keyboard, turquoise X key) in the clean, rounded spirit of Gboard — not a copy of it. Source at [docs/branding/app-icon.svg](docs/branding/app-icon.svg); regenerate Android assets with `python scripts/generate-icons.py`.
 
 **Recent updates (V1.1.3, 14 commits since V1.1.2):**
@@ -219,7 +219,7 @@ git submodule update --init --recursive
 ./gradlew assembleRelease
 ```
 
-On Windows, run `build_apk.bat` from the repository root. It builds signed release APKs for each ABI and copies them to `dist/`.
+On Windows, run `scripts\build-apk.bat` from the repository root. It builds signed release APKs for each ABI and copies them to `dist/`.
 
 > Build intermediates (`app/build/`, `app/.cxx/`) can grow to several GB. They are generated, not source, and can be deleted safely when you are done building.
 

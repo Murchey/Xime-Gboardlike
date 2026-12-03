@@ -2,7 +2,7 @@
 # 清除 Xime 主应用的所有插件数据
 # 
 # 使用方式：
-#   bash scripts/clear-plugins.sh
+#   bash scripts/dev/clear-plugins.sh
 #
 # 需要 adb 在 PATH 中，且设备已连接
 

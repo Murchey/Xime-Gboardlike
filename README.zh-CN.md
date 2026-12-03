@@ -62,7 +62,7 @@
 - Gboard 风格候选栏：更宽的候选格、竖向分隔线、更多候选下箭头；编码注释默认关闭。
 - 剪贴板自动清理支持 1 小时到 90 天，保留条数支持手动输入，并兼容旧版按天设置；过期条目按定时器主动删除。
 - 输入方案页提供「部署方案 / 重新编译」智能按钮，可一键清除已编译缓存释放存储空间。
-- 提供公共打包密钥与 `build_apk.bat`，便于生成按 ABI 分开的已签名个人安装包。
+- 提供公共打包密钥与 `scripts/build-apk.bat`，便于生成按 ABI 分开的已签名个人安装包。
 - 重新设计应用图标：原创 SVG 标识（蓝色圆角底、白色键盘、青色 X 键），借鉴 Gboard 清爽圆润的风格但不照搬其图形。源文件见 [docs/branding/app-icon.svg](docs/branding/app-icon.svg)，可用 `python scripts/generate-icons.py` 重新生成 Android 资源。
 
 **近期更新（V1.1.3，距 V1.1.2 共 14 个提交）：**
@@ -201,7 +201,7 @@ git submodule update --init --recursive
 ./gradlew assembleRelease
 ```
 
-Windows 下在仓库根目录运行 `build_apk.bat`，会生成按 ABI 分开的已签名 release APK，并复制到 `dist/`。
+Windows 下在仓库根目录运行 `scripts\build-apk.bat`，会生成按 ABI 分开的已签名 release APK，并复制到 `dist/`。
 
 > 构建中间产物（`app/build/`、`app/.cxx/`）可能达到数 GB；它们是生成文件而非源码，打包完成后可以安全删除。
 

@@ -1,7 +1,8 @@
 @echo off
 chcp 65001 >nul
 setlocal EnableExtensions
-cd /d "%~dp0"
+rem 位于 scripts/ 下：切到上一级（仓库根）再构建
+cd /d "%~dp0.."
 
 echo ============================================
 echo  XimeGboard - Build signed release APKs by ABI

@@ -1,4 +1,9 @@
 #!/bin/bash
+# 测试运行脚本（位于 scripts/test/，内部先切到仓库根）
+set -u
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT"
 
 echo "================================"
 echo "Xime 测试运行脚本"

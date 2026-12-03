@@ -16,7 +16,7 @@
 - 构建全部插件： `xipm build`（仓库根零参数；产物 build/plugin-js/）
 - 打包全部 xipk： `xipm pack`（仓库根零参数；产物 build/plugin-release/*.xipk）
 - 构建/打包单个插件： 在插件目录内运行 `xipm build` / `xipm pack`
-- 打包并同步内置插件到 app assets： `bash scripts/build-plugins.sh --with-assets`
+- 打包并同步内置插件到 app assets： `bash scripts/build/build-plugins.sh --with-assets`
 - 新建插件骨架： `xipm init <name> --type tool`（自带 main.test.ts 测试骨架）
 - 校验清单： `xipm check`（仓库根零参数批量）
 - 运行插件测试（免真机；CLI 内嵌 QuickJS + mock host，与真机同引擎）： `xipm test`（仓库根零参数批量，无 main.test.ts 跳过；`--smoke` 做加载冒烟）

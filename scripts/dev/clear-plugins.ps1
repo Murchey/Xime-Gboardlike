@@ -1,7 +1,7 @@
 # 清除 Xime 主应用的所有插件数据
 #
 # 使用方式：
-#   powershell -File scripts/clear-plugins.ps1
+#   powershell -File scripts/dev/clear-plugins.ps1
 #
 # 需要 adb 在 PATH 中，且设备已连接
 

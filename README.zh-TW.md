@@ -60,7 +60,7 @@
 - Gboard 風格候選欄：更寬的候選格、縱向分隔線、更多候選下箭頭；編碼註解預設關閉。
 - 剪貼簿自動清理支援 1 小時到 90 天，保留筆數支援手動輸入，並相容舊版以天為單位的設定；過期條目依計時器主動刪除。
 - 輸入方案頁提供「部署方案 / 重新編譯」智慧按鈕，可一鍵清除已編譯快取釋放儲存空間。
-- 提供公開打包金鑰與 `build_apk.bat`，便於產生依 ABI 分開的已簽章個人安裝包。
+- 提供公開打包金鑰與 `scripts/build-apk.bat`，便於產生依 ABI 分開的已簽章個人安裝包。
 
 
 **近期更新（V1.1.3，距 V1.1.2 共 14 個提交）：**
@@ -243,7 +243,7 @@ git submodule update --init --recursive
 
 本分支隨儲存庫提供公開社群憑證（`app/xime-gboard.jks` + `app/keystore.properties`），無需額外設定即可產生可安裝、簽章一致的 APK。
 
-Windows 下在儲存庫根目錄執行 `build_apk.bat`，會產生依 ABI 分開的已簽章 release APK，並複製到 `dist/`：
+Windows 下在儲存庫根目錄執行 `scripts\build-apk.bat`，會產生依 ABI 分開的已簽章 release APK，並複製到 `dist/`：
 
 ```bat
 build_apk.bat

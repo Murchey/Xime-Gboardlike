@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 把 libximep2p（独立仓库，协议 crate 名为 xime-p2p）交叉编译成 Android JNI 动态库。
 #
-#   bash scripts/build-p2p-android.sh              # 四个 ABI 全编
-#   ABI=arm64-v8a bash scripts/build-p2p-android.sh
+#   bash scripts/build/build-p2p-android.sh              # 四个 ABI 全编
+#   ABI=arm64-v8a bash scripts/build/build-p2p-android.sh
 #
 # 产物：app/src/main/jniLibs/<abi>/libxime_p2p_jni.so（不入库）
 # 源码：默认 third_party/libximep2p 或同级的 ../libximep2p，可用 XIME_P2P_SRC 覆盖
@@ -12,7 +12,7 @@
 # workspace 编译：不改动任何仓库的 Cargo.toml / Cargo.lock。
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # ── 源码位置 ────────────────────────────────────────────────
 if [ -n "${XIME_P2P_SRC:-}" ]; then

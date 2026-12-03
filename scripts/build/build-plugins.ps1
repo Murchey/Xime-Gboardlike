@@ -1,15 +1,15 @@
 # Build all TS plugin xipk packages (Rust CLI: tools/xime-plugin).
 #
 # Usage:
-#   .\scripts\build-plugins.ps1
-#   .\scripts\build-plugins.ps1 --with-assets
+#   .\scripts\build\build-plugins.ps1
+#   .\scripts\build\build-plugins.ps1 --with-assets
 #
 # Plugin sources are TypeScript (plugins/<name>/main.ts + manifest.json + resources/);
 # the xipm CLI compiles them to an IIFE single-file main.js and packs the xipk.
 
 $ErrorActionPreference = "Stop"
 
-$PROJECT_DIR = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$PROJECT_DIR = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 
 # 内置插件（debug 构建从 assets 自动安装的集合）
 $BUNDLED_PLUGINS = @("ai-reply", "ai-translate", "ai-write", "webdav-clipboard-sync")

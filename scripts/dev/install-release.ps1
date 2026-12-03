@@ -4,6 +4,10 @@ param(
     [string]$Source = "ide"
 )
 
+# 脚本位于 scripts/dev/：先切到仓库根，下面的相对路径都基于根
+$Root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+Set-Location $Root
+
 $PackageName = "com.ximegboard"
 $Plugins = @(
     "com.kingzcheung.xime.plugin.emoji",

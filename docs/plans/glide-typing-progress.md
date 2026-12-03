@@ -1,6 +1,6 @@
 # 滑动输入实现进度
 
-按 `docs/glide-typing-plan.md` 阶段 A→E 推进。本文件补充 `PROGRESS.md`
+按同目录的 `glide-typing-plan.md` 阶段 A→E 推进。本文件补充 `PROGRESS.md`
 （该文件在 .gitignore 中，不随仓库分发），只记录滑动输入这条线。
 
 ## 已完成
