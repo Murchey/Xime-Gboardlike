@@ -108,6 +108,16 @@ object MnnPredictionEngine {
     }
 
     /**
+     * 编码时是否前置 [BOS]。
+     *
+     * v1 系模型（small/base）训练时带 [BOS]；v2 起的模型训练语料是连续 token 流，
+     * 模型侧明确要求不加，加了会让候选整体跑偏。仅在 [initialize] 之前生效。
+     */
+    fun setBosPrefix(enabled: Boolean) {
+        nativeSetBosPrefix(enabled)
+    }
+
+    /**
      * 选择后端：0=CPU（默认）1=OpenCL。仅在 [initialize] 之前生效；
      * GPU 不可用时 native 自动回落，实际值见 [currentBackend]。
      */
@@ -134,6 +144,7 @@ object MnnPredictionEngine {
     private external fun nativePredict(inputIds: LongArray, topK: Int): Array<String>?
     private external fun nativeRelease()
     private external fun nativeSetPrecision(mode: Int)
+    private external fun nativeSetBosPrefix(enabled: Boolean)
     private external fun nativeSetBackend(type: Int)
     private external fun nativeGetBackend(): Int
     private external fun nativeIsInitialized(): Boolean

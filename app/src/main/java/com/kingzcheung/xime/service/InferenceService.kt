@@ -1,4 +1,4 @@
-﻿package com.kingzcheung.xime.service
+package com.kingzcheung.xime.service
 
 import android.app.Service
 import android.content.Intent
@@ -8,6 +8,7 @@ import android.os.IBinder
 import android.util.Log
 import com.kingzcheung.xime.association.AssociationCandidate
 import com.kingzcheung.xime.association.MnnPredictionEngine
+import com.kingzcheung.xime.association.PredictionModelProfile
 import com.kingzcheung.xime.handwriting.HandwritingInference
 import com.kingzcheung.xime.handwriting.HandwritingNativeEngine
 import org.json.JSONObject
@@ -221,6 +222,8 @@ class InferenceService : Service() {
         if (MnnPredictionEngine.isInitialized()) {
             MnnPredictionEngine.release()
         }
+        // 模型目录名就是模型 id：v1 系前置 [BOS]，v2 起不加
+        MnnPredictionEngine.setBosPrefix(PredictionModelProfile.prefixesBos(modelFile.parentFile?.name))
         if (!MnnPredictionEngine.initialize(this, modelPath)) {
             Log.e(TAG, "MnnPredictionEngine.initialize failed")
             return false
