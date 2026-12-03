@@ -31,6 +31,19 @@ if not exist "app\xime-gboard.jks" (
     echo [WARN] app\xime-gboard.jks not found; release APKs may be unsigned.
 )
 
+rem P2P 原生库（libxime_p2p_jni.so）不入库：app/src/main/jniLibs/ 被 .gitignore 忽略，
+rem 本机没编过就会缺库，打出来的包里 P2pNative.loaded=false，设备互联整页为空。
+set "P2P_MISSING="
+if not exist "app\src\main\jniLibs\arm64-v8a\libxime_p2p_jni.so" set "P2P_MISSING=%P2P_MISSING% arm64-v8a"
+if not exist "app\src\main\jniLibs\armeabi-v7a\libxime_p2p_jni.so" set "P2P_MISSING=%P2P_MISSING% armeabi-v7a"
+if not exist "app\src\main\jniLibs\x86\libxime_p2p_jni.so" set "P2P_MISSING=%P2P_MISSING% x86"
+if not exist "app\src\main\jniLibs\x86_64\libxime_p2p_jni.so" set "P2P_MISSING=%P2P_MISSING% x86_64"
+if defined P2P_MISSING (
+    echo [WARN] P2P native lib missing for:%P2P_MISSING%
+    echo        Those ABIs will lack libxime_p2p_jni.so; device link / clipboard sync breaks.
+    echo        Build it first in WSL/Linux: bash scripts/build/build-p2p-android.sh
+)
+
 if exist "dist" rmdir /s /q "dist"
 mkdir "dist"
 
