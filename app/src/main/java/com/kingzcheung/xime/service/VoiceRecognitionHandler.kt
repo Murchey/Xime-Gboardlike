@@ -376,7 +376,7 @@ class VoiceRecognitionHandler(
             resetInputBoxBookkeeping()
             return
         }
-        val punctuatedText = addPunctuation(visibleText)
+        val punctuatedText = finishPunctuation(visibleText)
         commitFinal(ic, punctuatedText, lastWrittenText)
         lastPartialText = ""
         resetInputBoxBookkeeping()
@@ -452,7 +452,7 @@ class VoiceRecognitionHandler(
             reconcileWithInputBox(ic)
             val visibleText = visibleEngineText(cleanText)
             if (visibleText.isNotEmpty()) {
-                commitFinal(ic, addPunctuation(visibleText), lastWrittenText)
+                commitFinal(ic, finishPunctuation(visibleText), lastWrittenText)
             } else {
                 Log.d(TAG, "handleSpeechResult: 内容已被外部消费，跳过提交")
             }
@@ -580,6 +580,9 @@ class VoiceRecognitionHandler(
         result = PERIOD_FOLLOWED_UPPER_REGEX.replace(result, ". ")
         return result
     }
+
+    private fun finishPunctuation(text: String): String =
+        if (SettingsPreferences.isSttAutoPunctuationEnabled(context)) addPunctuation(text) else text
 
     private fun addPunctuation(text: String): String {
         val cleanText = normalizeAsrText(text)

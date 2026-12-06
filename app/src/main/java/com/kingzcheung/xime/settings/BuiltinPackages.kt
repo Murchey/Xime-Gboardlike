@@ -63,8 +63,9 @@ object BuiltinPackages {
                 path.startsWith("radical_pinyin") -> RIME_ICE
 
             path.startsWith("wubi86") ||
-                path.startsWith("wubi98") ||
-                path.startsWith("handwriting") -> WUBI86
+                path.startsWith("wubi98") -> WUBI86
+            // 手写占位文件归 shared：手写不经过 rime 引擎、模型在应用内管理，
+            // 归五笔包时卸载「五笔 86」会连带删掉它，手写入口随之消失。
 
             path.startsWith("pinyin_simp") ||
                 path.startsWith("t9") -> PINYIN_SIMP

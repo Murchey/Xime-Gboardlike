@@ -671,6 +671,9 @@ object SchemaManager {
         return base == "default.yaml" ||
                base == "xime.yaml" ||
                base == "custom_phrase.txt" ||
+               // 手写占位文件由 app 自带：方案包里的同名文件覆盖它，会让手写方案变成
+               // 一个走 rime 引擎的普通方案（键盘页与模型判定都对不上）。
+               base == "handwriting.schema.yaml" ||
                name.startsWith(".registry")
     }
 

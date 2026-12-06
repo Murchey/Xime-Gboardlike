@@ -40,6 +40,7 @@ data class LayoutMarketUiState(
     val selectedTag: String? = null,
     /** 当前已应用的布局 id / 版本 */
     val appliedLayoutId: String = "",
+    val appliedLayoutName: String = "",
     val appliedVersion: String = "",
 ) {
     val availableTags: List<String>
@@ -63,6 +64,7 @@ class LayoutMarketViewModel(application: Application) : AndroidViewModel(applica
         _uiState.update {
             it.copy(
                 appliedLayoutId = SettingsPreferences.getAppliedLayoutId(context),
+                appliedLayoutName = SettingsPreferences.getAppliedLayoutName(context),
                 appliedVersion = SettingsPreferences.getAppliedLayoutVersion(context),
             )
         }
@@ -148,7 +150,7 @@ class LayoutMarketViewModel(application: Application) : AndroidViewModel(applica
                 },
             )
             if (result.success) {
-                SettingsPreferences.setAppliedLayout(context, layout.id, targetVersion, result.files)
+                SettingsPreferences.setAppliedLayout(context, layout.id, targetVersion, result.files, layout.name.ifBlank { layout.id })
                 reloadKeyboardConfig()
                 MarketUpdateChecker.refreshNow(context)
                 _uiState.update { state ->
@@ -156,6 +158,7 @@ class LayoutMarketViewModel(application: Application) : AndroidViewModel(applica
                         installingId = null,
                         installProgress = 0f,
                         appliedLayoutId = layout.id,
+                        appliedLayoutName = layout.name.ifBlank { layout.id },
                         appliedVersion = targetVersion,
                         layouts = state.layouts.map {
                             if (it.layout.id == layout.id) it.copy(installedVersion = targetVersion) else it
@@ -182,7 +185,11 @@ class LayoutMarketViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             val files = SettingsPreferences.getAppliedLayoutFiles(context)
             _uiState.update { it.copy(installingId = "__reset__") }
-            withContext(Dispatchers.IO) { XimeIndexSource.resetLayout(context, files) }
+            val removed = withContext(Dispatchers.IO) { XimeIndexSource.resetLayout(context, files) }
+            if (!removed) {
+                _uiState.update { it.copy(installingId = null, toastMessage = tr(R.string.s_plugin_layout_files_cleanup_failed)) }
+                return@launch
+            }
             SettingsPreferences.clearAppliedLayout(context)
             reloadKeyboardConfig()
             // 恢复默认后原布局不再计入可更新，立即重算角标
@@ -191,6 +198,7 @@ class LayoutMarketViewModel(application: Application) : AndroidViewModel(applica
                 state.copy(
                     installingId = null,
                     appliedLayoutId = "",
+                    appliedLayoutName = "",
                     appliedVersion = "",
                     layouts = state.layouts.map { it.copy(installedVersion = null) },
                     toastMessage = tr(R.string.s_yihuifumoren),

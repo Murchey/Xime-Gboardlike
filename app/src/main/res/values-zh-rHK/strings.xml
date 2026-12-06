@@ -497,7 +497,7 @@
     <string name="s_anjianzuobiaorizhi">按鍵座標日誌</string>
     <string name="s_yikaiqi_meicianjianjiangjiluch_38ff6">已開啟：每次按鍵將記錄觸控座標（僅本地）</string>
     <string name="s_kaiqihoujilumeicianjiandechumo_772f1">開啟後記錄每次按鍵的觸控座標到本地日誌，用於訓練相鄰鍵糾錯模型。</string>
-    <string name="s_bushangchuan_buhanshuruneirong_3e49b">不上傳、不含輸入內容，日誌位於 files/logs/key_tap.jsonl。</string>
+    <string name="s_bushangchuan_buhanshuruneirong_3e49b">日誌僅儲存在本機，記錄按鍵座標與長度等資訊，不記錄按鍵字元、輸入編碼或上屏原文。</string>
     <string name="s_kaifazhegongnengjinyongyushuju_9fa06">開發者功能僅用於數據採集與插件偵錯，普通用戶無需開啟。</string>
     <string name="s_cikuguanli">詞庫管理</string>
     <string name="s_cikuneirong">詞庫內容</string>
@@ -904,6 +904,12 @@
     <string name="s_wanchengshezhi">完成設定</string>
     <string name="s_qiyongzhinenglianxiang">啟用智能聯想</string>
     <string name="s_weijiancedaomoxingwenjian_qing_6a5a6">未檢測到模型檔案，請先下載模型</string>
+    <string name="s_lianxianglaiyuan">聯想來源</string>
+    <string name="s_neizhicilianxiangku">內建詞級聯想</string>
+    <string name="s_suibao_kaixiangjiyong_lixian_wuxu_56f0">隨包提供，開箱即用，離線，不需要下載模型</string>
+    <string name="s_benduan_mnn_moxing">端側 MNN 模型</string>
+    <string name="s_xuyaoxiazai_moxingwenjian_zhichi_l_9c1f2">需要下載模型檔案，支援更長的上下文</string>
+    <string name="s_neizhilianxiangbukeyong">內建聯想庫載入失敗，已回退到模型聯想</string>
     <string name="s_lianxiangxingwei">聯想行為</string>
     <string name="s_konggeshangpinglianxianghouxuan">空格上屏聯想候選</string>
     <string name="s_youlianxianghouxuanshi_ankongg_00102">有聯想候選時，按空格鍵直接上屏第一個聯想詞</string>
@@ -1005,6 +1011,12 @@
     <string name="s_yiyingyong_2">已應用：%1$s</string>
     <string name="s_yingyongshibai">應用失敗</string>
     <string name="s_yihuifumoren">已還原預設</string>
+    <string name="s_plugin_applied_layout_title">已套用的鍵盤佈局</string>
+    <string name="s_plugin_applied_layout_version">版本 %1$s</string>
+    <string name="s_plugin_reset_layout_confirm_title">還原預設鍵盤佈局？</string>
+    <string name="s_plugin_reset_layout_confirm_message">將移除所選佈局寫入的設定、字型和主題檔案，並還原應用程式預設鍵盤。此操作不會刪除 Rime 詞庫和使用者短語。</string>
+    <string name="s_plugin_layout_files_cleanup_failed">未能清理所有佈局檔案，已保留套用狀態。請檢查檔案權限後重試。</string>
+    <string name="s_plugin_layout_reset_action">關閉並還原預設</string>
     <string name="s_duqurizhishibai">讀取日誌失敗: %1$s</string>
     <string name="s_xime_rizhi">XimeGboard 日誌 - %1$s</string>
     <string name="s_fenxiangshibai">分享失敗: %1$s</string>
@@ -1507,4 +1519,6 @@
     <string name="language_switch_table_load_error">無法載入語言切換表</string>
     <string name="language_switch_table_save_error">儲存失敗，請重試</string>
     <string name="language_switch_table_retry">重試</string>
+    <string name="s_stt_auto_punctuation">語音辨識自動補上句末標點</string>
+    <string name="s_stt_auto_punctuation_summary">關閉後只保留辨識引擎提供的標點。</string>
 </resources>

@@ -513,7 +513,7 @@ internal object UiTextFallback {
         R.string.s_anjianzuobiaorizhi to "按键坐标日志",
         R.string.s_yikaiqi_meicianjianjiangjiluch_38ff6 to "已开启：每次按键将记录触摸坐标（仅本地）",
         R.string.s_kaiqihoujilumeicianjiandechumo_772f1 to "开启后记录每次按键的触摸坐标到本地日志，用于训练相邻键纠错模型。",
-        R.string.s_bushangchuan_buhanshuruneirong_3e49b to "不上传、不含输入内容，日志位于 files/logs/key_tap.jsonl。",
+        R.string.s_bushangchuan_buhanshuruneirong_3e49b to "日志仅保存在本机，记录按键坐标和长度等信息，不记录按键字符、输入编码或上屏原文。",
         R.string.s_kaifazhegongnengjinyongyushuju_9fa06 to "开发者功能仅用于数据采集与插件调试，普通用户无需开启。",
         R.string.s_cikuguanli to "词库管理",
         R.string.s_cikuneirong to "词库内容",
@@ -1463,6 +1463,12 @@ internal object UiTextFallback {
         R.string.s_yipeidui_tai to "已配对 %1\$d 台",
         R.string.s_weiqidong to "未启动",
         R.string.s_weilianjiedaoshebei to "未连接到设备",
+        R.string.s_lianxianglaiyuan to "联想来源",
+        R.string.s_neizhicilianxiangku to "内置词级联想",
+        R.string.s_suibao_kaixiangjiyong_lixian_wuxu_56f0 to "随包提供，开箱即用，离线，不需要下载模型",
+        R.string.s_benduan_mnn_moxing to "端侧 MNN 模型",
+        R.string.s_xuyaoxiazai_moxingwenjian_zhichi_l_9c1f2 to "需要下载模型文件，支持更长的上下文",
+        R.string.s_neizhilianxiangbukeyong to "内置联想库加载失败，已回退到模型联想",
         )
     }
 

@@ -52,4 +52,14 @@ class RimeSharedFilesTest {
         assertFalse(RimeSharedFiles.isSharedEntry("README.md", isDirectory = false))
         assertFalse(RimeSharedFiles.isSharedEntry("LICENSE", isDirectory = false))
     }
+
+    @Test
+    fun `手写占位方案算共享文件`() {
+        // 手写入口靠这个文件出现在方案列表里；缺了不会编译失败，但手写会凭空消失，
+        // 所以必须参与缺失修复（ensureBuiltinBaseFiles 只补共享文件）
+        assertTrue(RimeSharedFiles.isSharedEntry("handwriting.schema.yaml", isDirectory = false))
+        // 其它方案文件仍不算共享，避免把用户方案当内置资源回滚
+        assertFalse(RimeSharedFiles.isSharedEntry("numbers.schema.yaml", isDirectory = false))
+        assertFalse(RimeSharedFiles.isSharedEntry("wubi86.schema.yaml", isDirectory = false))
+    }
 }

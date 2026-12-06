@@ -44,8 +44,8 @@ object RimeConfigHelper {
 
     /** 市场索引中随 app 发布的内置默认方案集条目 id（见 rimes/index.yaml 的 `builtin`）。 */
     private const val BUILTIN_MARKET_ID = "builtin"
-    /** 内置方案集的初始占位版本：`0.0.0` 保证不等于任何真实 git tag，从而在市场提示「更新」。 */
-    private const val BUILTIN_PLACEHOLDER_VERSION = "0.0.0"
+    /** 随 app 发布的默认方案集版本：对应 kingzcheung/rime-wubi 官方 2.2.2 标签。 */
+    internal const val BUILTIN_PACKAGE_VERSION = "2.2.2"
 
     /** 部署互斥：Application 预初始化与输入法服务初始化可能并发触发部署，串行化避免重复/并发全量编译。 */
     private val deploymentLock = Any()
@@ -686,6 +686,7 @@ object RimeConfigHelper {
             // 但配置文件留着是隐患。因此清理独立于本次是否删除了文件。
             pruneUnavailableSchemasFromCustom(context, targetDir)
             syncBuiltinDefaultCustom(context, targetDir)
+            seedBuiltinPackageVersion(context)
             return false
         }
         val copied = try {
@@ -796,18 +797,15 @@ object RimeConfigHelper {
     }
 
     /**
-     * 全新安装复制内置默认方案集后，为市场条目 `builtin`（type=built-in 的默认方案包，
-     * 一个压缩包里含多个 schema）写入一个初始占位版本号。
+     * 记录随 app 发布的默认方案集版本，市场条目 `builtin` 据此判断是否还有更新。
      *
-     * 市场方案的版本号与具体 .schema.yaml 无关，是方案集所属 git 仓库的 tag（见
-     * rimes/index.yaml 中 builtin 条目）。随 app 发布的内置方案集在运行时无法自报其
-     * 对应的 git tag，因此写入一个不等于任何真实 tag 的占位值，使市场 `hasUpdate`
-     * （installedVersion != currentVersion）成立，从而向用户提示「更新」，把默认方案
-     * 从市场更新到带真实版本号的版本。仅当该条目尚无版本记录时写入。
+     * 版本号对应 kingzcheung/rime-wubi 的 git tag。升级覆盖内置资源后同步写入，
+     * 旧安装留下的占位版本也会被纠正。
      */
     private fun seedBuiltinPackageVersion(context: Context) {
-        if (MarketVersionStore.getSchemeVersion(context, BUILTIN_MARKET_ID) == null) {
-            MarketVersionStore.setSchemeVersion(context, BUILTIN_MARKET_ID, BUILTIN_PLACEHOLDER_VERSION)
+        val current = MarketVersionStore.getSchemeVersion(context, BUILTIN_MARKET_ID)
+        if (current == null || current != BUILTIN_PACKAGE_VERSION) {
+            MarketVersionStore.setSchemeVersion(context, BUILTIN_MARKET_ID, BUILTIN_PACKAGE_VERSION)
         }
     }
 

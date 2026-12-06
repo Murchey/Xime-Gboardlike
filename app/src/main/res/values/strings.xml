@@ -552,7 +552,7 @@
     <string name="s_anjianzuobiaorizhi">按键坐标日志</string>
     <string name="s_yikaiqi_meicianjianjiangjiluch_38ff6">已开启：每次按键将记录触摸坐标（仅本地）</string>
     <string name="s_kaiqihoujilumeicianjiandechumo_772f1">开启后记录每次按键的触摸坐标到本地日志，用于训练相邻键纠错模型。</string>
-    <string name="s_bushangchuan_buhanshuruneirong_3e49b">不上传、不含输入内容，日志位于 files/logs/key_tap.jsonl。</string>
+    <string name="s_bushangchuan_buhanshuruneirong_3e49b">日志仅保存在本机，记录按键坐标和长度等信息，不记录按键字符、输入编码或上屏原文。</string>
     <string name="s_kaifazhegongnengjinyongyushuju_9fa06">开发者功能仅用于数据采集与插件调试，普通用户无需开启。</string>
     <string name="s_cikuguanli">词库管理</string>
     <string name="s_cikuneirong">词库内容</string>
@@ -991,6 +991,12 @@
     <string name="s_wanchengshezhi">完成设置</string>
     <string name="s_qiyongzhinenglianxiang">启用智能联想</string>
     <string name="s_weijiancedaomoxingwenjian_qing_6a5a6">未检测到模型文件，请先下载模型</string>
+    <string name="s_lianxianglaiyuan">联想来源</string>
+    <string name="s_neizhicilianxiangku">内置词级联想</string>
+    <string name="s_suibao_kaixiangjiyong_lixian_wuxu_56f0">随包提供，开箱即用，离线，不需要下载模型</string>
+    <string name="s_benduan_mnn_moxing">端侧 MNN 模型</string>
+    <string name="s_xuyaoxiazai_moxingwenjian_zhichi_l_9c1f2">需要下载模型文件，支持更长的上下文</string>
+    <string name="s_neizhilianxiangbukeyong">内置联想库加载失败，已回退到模型联想</string>
     <string name="s_lianxiangxingwei">联想行为</string>
     <string name="s_konggeshangpinglianxianghouxuan">空格上屏联想候选</string>
     <string name="s_youlianxianghouxuanshi_ankongg_00102">有联想候选时，按空格键直接上屏第一个联想词</string>
@@ -1088,6 +1094,12 @@
     <string name="s_yiyingyong_2">已应用：%1$s</string>
     <string name="s_yingyongshibai">应用失败</string>
     <string name="s_yihuifumoren">已恢复默认</string>
+    <string name="s_plugin_applied_layout_title">已应用的键盘布局</string>
+    <string name="s_plugin_applied_layout_version">版本 %1$s</string>
+    <string name="s_plugin_reset_layout_confirm_title">恢复默认键盘布局？</string>
+    <string name="s_plugin_reset_layout_confirm_message">将移除所选布局写入的配置、字体和主题文件，并恢复应用默认键盘。此操作不会删除 Rime 词库与用户短语。</string>
+    <string name="s_plugin_layout_files_cleanup_failed">布局文件未能全部清理，已保留已应用状态。请检查文件权限后重试。</string>
+    <string name="s_plugin_layout_reset_action">关闭并恢复默认</string>
     <string name="s_duqurizhishibai">读取日志失败: %1$s</string>
     <string name="s_xime_rizhi">XimeGboard 日志 - %1$s</string>
     <string name="s_fenxiangshibai">分享失败: %1$s</string>
@@ -1780,4 +1792,6 @@
     <string name="language_switch_table_load_error">无法加载语言切换表</string>
     <string name="language_switch_table_save_error">保存失败，请重试</string>
     <string name="language_switch_table_retry">重试</string>
+    <string name="s_stt_auto_punctuation">语音识别自动补句末标点</string>
+    <string name="s_stt_auto_punctuation_summary">关闭后只保留识别引擎给出的标点。</string>
 </resources>

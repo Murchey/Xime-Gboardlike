@@ -159,7 +159,9 @@ jobs:
             app/.cxx
             app/src/main/jni/boost
             app/src/main/jni/boost-*.tar.xz
-          key: cmake-${{ runner.os }}-${{ matrix.abi }}-${{ hashFiles('app/src/main/jni/CMakeLists.txt') }}
+          # 覆盖层（librime-overlay + 两个 cmake 脚本）必须进 key：
+          # 否则改了补丁但 CMakeLists 没变，缓存命中会跳过 configure，补丁不生效。
+          key: cmake-${{ runner.os }}-${{ matrix.abi }}-${{ hashFiles('app/src/main/jni/CMakeLists.txt', 'app/src/main/jni/cmake/Rime.cmake', 'app/src/main/jni/cmake/LibrimeOverlay.cmake', 'app/src/main/jni/librime-overlay/manifest.sha256') }}
           restore-keys: |
             cmake-${{ runner.os }}-${{ matrix.abi }}-
             cmake-${{ runner.os }}-
@@ -172,6 +174,19 @@ jobs:
 
       - name: Build release APK (${{ matrix.abi }})
         run: ./gradlew assembleRelease --no-daemon -PximeAbi=${{ matrix.abi }}
+
+      # librime 覆盖层（T9 大词库性能 / userdb 真损坏修复 / 迭代器堆序）在 CMake configure
+      # 阶段写入子模块源码。若 app/.cxx 缓存命中了旧配置、configure 被跳过，补丁会静默丢失，
+      # 所以这里显式校验子模块确实被改写（应恰好 8 个文件）。
+      - name: Verify librime overlay applied
+        run: |
+          set -euo pipefail
+          changed=$(git -C app/src/main/jni/librime status --porcelain -- src/rime | wc -l)
+          echo "librime overlay 改动文件数: $changed"
+          if [ "$changed" -lt 8 ]; then
+            echo "::error::librime 覆盖层未应用（期望 8 个文件被改写，实际 $changed）。请清理 app/.cxx 后重试。"
+            exit 1
+          fi
 
       # 缺库时 P2P 只是静默降级，不会让构建失败，所以这里显式校验一次。
       - name: Verify p2p native library is packaged

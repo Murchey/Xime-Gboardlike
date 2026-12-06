@@ -10,6 +10,7 @@ import com.kingzcheung.xime.correction.CorrectionPriors
 import com.kingzcheung.xime.correction.KeyTapLogger
 import com.kingzcheung.xime.keyboard.OverlayRoute
 import com.kingzcheung.xime.rime.RimeCandidate
+import com.kingzcheung.xime.rime.T9CommitText
 import com.kingzcheung.xime.rime.resolveRimeCandidateIndex
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.KeyboardLayoutState
@@ -107,11 +108,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         afterUpdate: (suspend () -> Unit)? = null,
     ) {
         val transformed = service.candidateTransform.transformFor(result)
-        // 会话日志：记录本键处理后的组合快照（输入串/候选/上屏增量），供离线重建纠错标签
+        // 调试用组合快照不记录候选、预编辑和上屏原文。
         if (KeyTapLogger.enabled) {
             KeyTapLogger.recordComposition(
-                result.inputText, result.preeditText, result.committedText, result.isAsciiMode,
-                result.candidates.map { it.text to it.comment }
+                result.committedText.length, result.isAsciiMode,
+                result.candidates.map { it.comment == CORRECTION_COMMENT }
             )
         }
 
@@ -1060,10 +1061,14 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
      */
     private suspend fun commitComposingInput(candState: CandidateState, schemaId: String) {
         val isT9 = isT9Schema(schemaId)
-        val input = if (isT9 && candState.preeditText.isNotEmpty()) {
-            // preedit 是展示形态：rime 用空格渲染音节边界（"kong kong"）、分词键为 '。
-            // 回车上屏的是原始编码，须去掉分隔符（→"kongkong"），空格分隔符不属于用户输入。
-            candState.preeditText.replace(" ", "").replace("'", "")
+        val input = if (isT9) {
+            // preedit 是展示形态：可能带声调、方案 prompt，或已被 t9_filter 改写成拼音。
+            // 回车上屏的是「半提交片段 + 当前编码」的纯编码：片段直接拼（不去重），
+            // 当前编码由 T9CommitText 统一去调、去空格与分词符。
+            // 引擎回退成原始数字串时（合成切不出词）不提交编码，避免把数字打上屏；
+            // 此时半提交片段仍然照常提交。
+            val currentCode = candState.preeditText.takeUnless { it.any { c -> c.isDigit() } }.orEmpty()
+            T9CommitText.commitText(service.t9PartialSegments.map { it.text }, currentCode)
         } else {
             service.rimeEngine.getInput()
         }
@@ -1210,7 +1215,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         }
         val candState = service.candidateState.value
         // 会话日志：退格前输入串（用于识别"回删重打"纠错对）
-        KeyTapLogger.recordDelete(candState.inputText, candState.pendingEnglishText)
+        KeyTapLogger.recordDelete(candState.inputText.length, candState.pendingEnglishText.length)
         // 退格改变输入上下文：使在途的联想预测结果失效，防止过期结果迟到回填
         // associationCandidates，导致长按退格删除时候选栏在"联想词↔空"之间闪动。
         service.predictionManager.invalidatePendingPredictions()

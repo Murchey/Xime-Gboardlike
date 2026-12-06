@@ -59,6 +59,17 @@ class MarketUpdateCheckerTest {
     }
 
     @Test
+    fun `scheme hasUpdate - installed newer than market false`() {
+        assertFalse(schemeItem("2.1.2", installedVersion = "2.2.2").hasUpdate)
+    }
+
+    @Test
+    fun `scheme hasUpdate - non numeric versions keep different version behavior`() {
+        assertTrue(schemeItem("master", installedVersion = "2024-01").hasUpdate)
+        assertFalse(schemeItem("master", installedVersion = "master").hasUpdate)
+    }
+
+    @Test
     fun `scheme hasUpdate - blank current version false`() {
         assertFalse(schemeItem("", installedVersion = "1.0").hasUpdate)
     }

@@ -72,6 +72,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -92,6 +93,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kingzcheung.xime.BuildConfig
@@ -140,12 +144,46 @@ fun PluginsSettingsContent(
 
     var showWirelessSheet by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var showResetLayoutConfirm by remember { mutableStateOf(false) }
+    val appliedLayoutTitle = uiState.appliedLayoutName.ifBlank { uiState.appliedLayoutId }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshAppliedLayout()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(importMessage) {
         if (importMessage != null) {
             Toast.makeText(context, importMessage, Toast.LENGTH_SHORT).show()
             viewModel.consumeImportMessage()
         }
+    }
+
+
+    if (showResetLayoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetLayoutConfirm = false },
+            title = { Text(tr(R.string.s_plugin_reset_layout_confirm_title)) },
+            text = { Text(tr(R.string.s_plugin_reset_layout_confirm_message, appliedLayoutTitle)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !uiState.isResettingLayout,
+                    onClick = {
+                        showResetLayoutConfirm = false
+                        viewModel.resetAppliedLayout()
+                    },
+                ) { Text(tr(R.string.s_huifumoren)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetLayoutConfirm = false }) {
+                    Text(tr(R.string.s_quxiao))
+                }
+            },
+        )
     }
 
     if (showWirelessSheet) {
@@ -230,6 +268,17 @@ fun PluginsSettingsContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
         ) {
+            if (uiState.appliedLayoutId.isNotBlank()) {
+                item {
+                    AppliedLayoutCard(
+                        title = appliedLayoutTitle,
+                        version = uiState.appliedLayoutVersion,
+                        resetting = uiState.isResettingLayout,
+                        onReset = { showResetLayoutConfirm = true },
+                    )
+                }
+            }
+
             if (uiState.isLoading) {
                 item {
                     Box(
@@ -331,6 +380,55 @@ fun PluginsSettingsContent(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppliedLayoutCard(
+    title: String,
+    version: String,
+    resetting: Boolean,
+    onReset: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = settingsPageContainerColor()),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = tr(R.string.s_plugin_applied_layout_title),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (version.isNotBlank()) {
+                Text(
+                    text = tr(R.string.s_plugin_applied_layout_version, version),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            OutlinedButton(
+                onClick = onReset,
+                enabled = !resetting,
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Text(tr(R.string.s_plugin_layout_reset_action))
             }
         }
     }

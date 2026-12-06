@@ -16,7 +16,10 @@ import com.kingzcheung.xime.plugin.core.model.PluginInfo
 import com.kingzcheung.xime.plugin.core.runtime.PluginManager
 import com.kingzcheung.xime.settings.MarketUpdateChecker
 import com.kingzcheung.xime.settings.ImportManager
+import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.SettingsPreferences
+import com.kingzcheung.xime.settings.XimeIndexSource
+import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,7 +32,11 @@ data class PluginsUiState(
     val extensions: List<PluginInfo> = emptyList(),
     val icons: Map<String, PluginIcon> = emptyMap(),
     val isLoading: Boolean = true,
-    val errorMsg: String? = null
+    val errorMsg: String? = null,
+    val appliedLayoutId: String = "",
+    val appliedLayoutName: String = "",
+    val appliedLayoutVersion: String = "",
+    val isResettingLayout: Boolean = false,
 )
 
 class PluginsSettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -46,6 +53,48 @@ class PluginsSettingsViewModel(application: Application) : AndroidViewModel(appl
 
     init {
         refreshPlugins()
+        refreshAppliedLayout()
+    }
+
+    /** 读取当前已应用的布局；不访问布局商店。 */
+    fun refreshAppliedLayout() {
+        val id = SettingsPreferences.getAppliedLayoutId(context)
+        _uiState.update {
+            it.copy(
+                appliedLayoutId = id,
+                appliedLayoutName = SettingsPreferences.getAppliedLayoutName(context).ifBlank { id },
+                appliedLayoutVersion = SettingsPreferences.getAppliedLayoutVersion(context),
+            )
+        }
+    }
+
+    /** 关闭当前布局并恢复默认键盘；文件未全部删除时保留已应用状态。 */
+    fun resetAppliedLayout() {
+        val state = _uiState.value
+        if (state.appliedLayoutId.isBlank() || state.isResettingLayout) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isResettingLayout = true) }
+            val files = SettingsPreferences.getAppliedLayoutFiles(context)
+            val removed = withContext(Dispatchers.IO) { XimeIndexSource.resetLayout(context, files) }
+            if (!removed) {
+                _uiState.update { it.copy(isResettingLayout = false) }
+                _importMessage.value = tr(R.string.s_plugin_layout_files_cleanup_failed)
+                return@launch
+            }
+            SettingsPreferences.clearAppliedLayout(context)
+            withContext(Dispatchers.IO) { KeysConfigHelper.loadConfig(context) }
+            KeyboardThemes.reload(context)
+            MarketUpdateChecker.refreshNow(context)
+            _uiState.update {
+                it.copy(
+                    appliedLayoutId = "",
+                    appliedLayoutName = "",
+                    appliedLayoutVersion = "",
+                    isResettingLayout = false,
+                )
+            }
+            _importMessage.value = tr(R.string.s_yihuifumoren)
+        }
     }
 
     fun installPluginFromUri(uri: Uri) {

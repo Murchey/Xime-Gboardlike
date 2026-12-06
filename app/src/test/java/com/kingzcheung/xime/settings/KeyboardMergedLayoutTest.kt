@@ -219,6 +219,53 @@ class KeyboardMergedLayoutTest {
         assertEquals("handwriting", bindings["handwriting"])
     }
 
+    /**
+     * 大写数字方案（numbers）专用键盘：四行——数字行 / 单位行 / 字与星期行 / 控制行。
+     *
+     * 数字与单位都由方案自身的 punctuator 上屏：数字键不配 keys（点按键名直接进引擎），
+     * 单位键必须带 value（指向方案 punctuator 的按键），否则 tap 兜底的 SEND_RIME
+     * 会拿空 value 发出空键、什么也不上屏。控制行缺键则键盘没有空格 / 回车 / 中英切换。
+     */
+    @Test
+    fun `内置 xime yaml 为大写数字方案配置专用键盘`() {
+        val yaml = ximeYamlText()
+        val bindings = KeysConfigHelper.parseSchemaBindingsYamlText(yaml)
+        assertEquals("numbers_pad", bindings["numbers"])
+        assertEquals("numbers_pad", KeysConfigHelper.resolveMergedSection("numbers", bindings))
+
+        val rows = KeysConfigHelper.parseKeyboardLayoutYamlText(yaml, "numbers_pad")
+            ?: error("xime.yaml 缺少 numbers_pad rows")
+        assertEquals(4, rows.size)
+        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), rows[0])
+        assertEquals(listOf("拾", "佰", "仟", "万", "元", "月", "亿", "角", "分"), rows[1])
+        assertTrue("第三行缺退格键，键盘就没有回退能力", "delete" in rows[2])
+        assertTrue(
+            "控制行必须齐备",
+            listOf("mode_change", "space", "earth", "enter").all { it in rows[3] },
+        )
+        // 各行键数不同（10/9/9/4），默认 uniform 会让短行居中变窄，这里要求铺满整行
+        assertEquals(
+            RowAlign.STRETCH,
+            KeysConfigHelper.parseKeyboardRowAlignYamlText(yaml, "numbers_pad"),
+        )
+
+        val keys = KeysConfigHelper.parseKeyboardYamlSection(yaml, "numbers_pad")!!
+        for (id in rows.flatten().filterNot { it in KeysConfigHelper.FUNCTION_KEY_IDS }) {
+            val value = keys[id]?.tap?.value
+            assertTrue(
+                "$id 未配置 tap.value（单位键需要 value 才能走引擎上屏）",
+                !value.isNullOrEmpty() || id.length == 1,
+            )
+        }
+        // 单位键走引擎：输出形式跟随方案菜单的【壹贰叁 / 一二三】开关
+        assertEquals("s", keys["拾"]?.tap?.value)
+        assertEquals("x", keys["星期"]?.tap?.value)
+        // 元/月/亿、整/之 是同一 punctuator 键的多候选：必须直接上屏键面字
+        for (id in listOf("元", "月", "亿", "整", "之")) {
+            assertNull("$id 不应配置 keys（否则会变成候选切换而不是固定字）", keys[id])
+        }
+    }
+
     // ── 前端分组 ↔ Rime xlit 映射一致性 ──
 
     /** 定位仓库内文件（单测 workingDir 可能是模块目录或仓库根目录，逐级向上查找）。 */

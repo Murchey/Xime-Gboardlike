@@ -4,8 +4,10 @@ import android.content.Context
 import android.util.Log
 import com.kingzcheung.xime.association.AssociationManager
 import com.kingzcheung.xime.association.AssociationService
+import com.kingzcheung.xime.association.BuiltinWordPredictEngine
 import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.plugin.ExtensionManager
+import com.kingzcheung.xime.settings.PredictionSourcePreferences
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.CoroutineScope
@@ -96,15 +98,21 @@ class PredictionManager(
                 }
                 
                 if (SettingsPreferences.isSmartPredictionEnabled(context)) {
-                    try {
-                        val initialized = AssociationManager.initialize(context)
-                        if (initialized) {
-                            FileLogger.i(TAG, "Smart prediction initialized")
-                        } else {
-                            FileLogger.w(TAG, "Smart prediction initialization failed")
+                    if (usesBuiltinSource()) {
+                        // 内置词级库：只 mmap 一个数据文件，不加载 MNN，也不碰 MNN 的模型槽位。
+                        val ready = BuiltinWordPredictEngine.isAvailable(context)
+                        FileLogger.i(TAG, "Built-in word prediction ready: $ready")
+                    } else {
+                        try {
+                            val initialized = AssociationManager.initialize(context)
+                            if (initialized) {
+                                FileLogger.i(TAG, "Smart prediction initialized")
+                            } else {
+                                FileLogger.w(TAG, "Smart prediction initialization failed")
+                            }
+                        } catch (e: Exception) {
+                            FileLogger.e(TAG, "Failed to initialize smart prediction: ${e.message}")
                         }
-                    } catch (e: Exception) {
-                        FileLogger.e(TAG, "Failed to initialize smart prediction: ${e.message}")
                     }
                 }
             } catch (e: Exception) {
@@ -134,6 +142,11 @@ class PredictionManager(
             return
         }
         
+        if (usesBuiltinSource()) {
+            predictWithBuiltin(contextText)
+            return
+        }
+
         val epoch = requestEpoch
         serviceScope.launch {
             try {
@@ -171,6 +184,57 @@ class PredictionManager(
         }
     }
     
+    /**
+     * 内置词级库的查询：纯本地 mmap + 精确匹配，耗时可忽略，但仍在后台线程执行，
+     * 保持与 MNN 分支相同的「异步 + 代际校验 + 主线程回填」时序，避免候选栏闪烁。
+     * 内置库不可用（资产缺失/占位文件损坏）时静默回退到模型联想。
+     */
+    private fun predictWithBuiltin(contextText: String) {
+        val epoch = requestEpoch
+        serviceScope.launch {
+            val ready = withContext(Dispatchers.IO) { BuiltinWordPredictEngine.isAvailable(context) }
+            if (!ready) {
+                // 回退：保持用户选择不变，只是本次用模型结果（模型未装则为空）。
+                fallbackToModel(contextText, epoch)
+                return@launch
+            }
+            val candidates = withContext(Dispatchers.IO) {
+                BuiltinWordPredictEngine.predict(contextText, MAX_ASSOCIATION_COUNT)
+            }
+            withContext(Dispatchers.Main) {
+                if (epoch == requestEpoch) {
+                    onPredictionResult(candidates.map { it.text })
+                }
+            }
+        }
+    }
+
+    private suspend fun fallbackToModel(contextText: String, epoch: Long) {
+        try {
+            if (!AssociationManager.isInitialized()) {
+                val ok = withContext(Dispatchers.IO) { AssociationManager.initialize(context) }
+                if (!ok) {
+                    withContext(Dispatchers.Main) {
+                        if (epoch == requestEpoch) onPredictionResult(emptyList())
+                    }
+                    return
+                }
+            }
+            val candidates = AssociationManager.predict(contextText, MAX_ASSOCIATION_COUNT)
+            withContext(Dispatchers.Main) {
+                if (epoch == requestEpoch) onPredictionResult(candidates.map { it.text })
+            }
+        } catch (e: Exception) {
+            FileLogger.e(TAG, "Fallback prediction failed: ${e.message}")
+            withContext(Dispatchers.Main) {
+                if (epoch == requestEpoch) onPredictionResult(emptyList())
+            }
+        }
+    }
+
+    private fun usesBuiltinSource(): Boolean =
+        PredictionSourcePreferences.isBuiltin(context)
+
     fun recordInput(text: String) {
         if (SettingsPreferences.isPrivacyInputEnabled(context)) return
         if (SettingsPreferences.isSmartPredictionEnabled(context) && AssociationManager.isInitialized()) {
@@ -197,6 +261,16 @@ class PredictionManager(
     suspend fun getChineseAssociations(text: String, limit: Int = MAX_ASSOCIATION_COUNT): List<String> {
         // 与自动推理同口径：空白/标点结尾不预测（供插件等外部调用方复用）
         if (!isValidPredictionContext(text)) return emptyList()
+        if (usesBuiltinSource()) {
+            val builtin = withContext(Dispatchers.IO) {
+                if (BuiltinWordPredictEngine.isAvailable(context)) {
+                    BuiltinWordPredictEngine.predict(text, limit).map { it.text }
+                } else {
+                    null
+                }
+            }
+            if (builtin != null) return builtin
+        }
         return try {
             if (!AssociationManager.isInitialized()) {
                 AssociationManager.initialize(context)

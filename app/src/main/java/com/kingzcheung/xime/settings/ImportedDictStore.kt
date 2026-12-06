@@ -3,6 +3,7 @@ package com.kingzcheung.xime.settings
 import android.content.Context
 import com.kingzcheung.xime.rime.RimeConfigHelper
 import com.kingzcheung.xime.rime.RimeEngine
+import com.kingzcheung.xime.ui.keyboard.isT9Schema
 import com.kingzcheung.xime.util.FileLogger
 import java.io.File
 
@@ -31,9 +32,6 @@ object ImportedDictStore {
 
     /** 合并表名（`user_dict` 声明的名字，对应 rime 目录下的 `imported_dicts.txt`）。 */
     const val MERGED_NAME = "imported_dicts"
-
-    /** 翻译器命名空间，与 [MERGED_NAME] 保持一致。 */
-    private const val TRANSLATOR_KEY = "imported_dicts"
 
     /** 单库词条上限，防御性上限（官方最大包约 3 万条）。 */
     internal const val MAX_ENTRIES = 500_000
@@ -199,12 +197,9 @@ object ImportedDictStore {
             return
         }
         val unique = all.distinctBy { it.word + "\u0000" + it.code }
-        target.writeText(buildString {
-            append("# Rime table\n# coding: utf-8\n")
-            append("#@/db_name\t").append(MERGED_NAME).append('\n')
-            append("#@/db_type\ttabledb\n#\n")
-            for (e in unique) append(e.word).append('\t').append(e.code).append('\n')
-        }, Charsets.UTF_8)
+        // 合并表同时写连写全拼与九键数字码：九键把数字串直接当查表键，
+        // 只写全拼码的导入词在九键里永远命不中（issue #1369 的同类症状）。
+        target.writeText(ImportedDictPatch.buildMergedTable(unique), Charsets.UTF_8)
     }
 
     // ── 导入 / 导出文本码表 ──
@@ -253,11 +248,14 @@ object ImportedDictStore {
     /**
      * 在已启用方案的 custom.yaml 里挂上 `table_translator@imported_dicts`。
      *
-     * 与 [PersonalDictManager.applyCustomPhraseTranslator] 同款补丁，只是键名与
-     * 质量分不同：导入词库是"补充词表"，排序应低于用户自己的快捷短语。
+     * 与 [PersonalDictManager.applyCustomPhraseTranslator] 共用 `engine/translators/+`
+     * 列表（见 [ImportedDictPatch]），只是配置段与质量分不同：导入词库是"补充词表"，
+     * 排序应低于用户自己的快捷短语。
      */
     internal fun registerTranslators(context: Context) {
         val rimeDir = rimeDir(context)
+        // 九键判定依赖 keyboard.<section>.schemas 绑定，先确保配置已载入（带缓存戳，重复调用便宜）。
+        runCatching { KeysConfigHelper.loadConfig(context) }
         for (schemaId in SchemaManager.getEnabledSchemas(context)) {
             if (com.kingzcheung.xime.ui.keyboard.isHandwritingSchema(schemaId)) continue
             runCatching { patchSchema(rimeDir, schemaId, enable = true) }
@@ -274,51 +272,32 @@ object ImportedDictStore {
         }
     }
 
+    /**
+     * 把导入词库翻译器补丁写进 / 摘出方案的 custom.yaml。
+     *
+     * 复用 [ImportedDictPatch] 的拼装：快捷短语已经占用了 `engine/translators/+` 键，
+     * 这里只往那个列表里**并入**本功能的一项，不再另建同名键（重复键会静默丢一边）。
+     * 写入走原子替换，避免半截文件让整份补丁被 librime 丢弃。
+     */
     private fun patchSchema(rimeDir: File, schemaId: String, enable: Boolean) {
         val custom = File(rimeDir, "$schemaId.custom.yaml")
-        if (!custom.exists()) {
-            if (!enable) return
-            custom.writeText("patch:\n", Charsets.UTF_8)
+        // 读失败按空文件处理会覆盖掉用户内容，这里直接放弃本次写入。
+        val existing = if (custom.isFile) {
+            runCatching { custom.readText(Charsets.UTF_8) }.getOrElse { e ->
+                FileLogger.w(TAG, "read $schemaId.custom.yaml failed: ${e.message}")
+                return
+            }
+        } else {
+            ""
         }
-        var text = custom.readText(Charsets.UTF_8)
-        val blockRegex = Regex(
-            """\n?  "engine/translators/\+":\n    - table_translator@$TRANSLATOR_KEY\n  "$TRANSLATOR_KEY":\n(?:    .*\n)+"""
+        if (existing.isBlank() && !enable) return
+        val next = ImportedDictPatch.patchCustomYaml(
+            existing,
+            enable = enable,
+            t9 = isT9Schema(schemaId),
         )
-        val present = text.contains("table_translator@$TRANSLATOR_KEY")
-        when {
-            enable && !present -> {
-                val block = buildString {
-                    append("  \"engine/translators/+\":\n")
-                    append("    - table_translator@").append(TRANSLATOR_KEY).append('\n')
-                    append("  \"").append(TRANSLATOR_KEY).append("\":\n")
-                    append("    dictionary: \"\"\n")
-                    append("    user_dict: ").append(MERGED_NAME).append('\n')
-                    append("    db_class: stabledb\n")
-                    // 允许按前缀边打边补全：连写全拼编码只有开了它才能在打一半时命中
-                    append("    enable_completion: true\n")
-                    append("    enable_sentence: false\n")
-                    append("    initial_quality: 90\n")
-                }
-                val patchLine = Regex("^patch:", RegexOption.MULTILINE).find(text)
-                if (patchLine != null) {
-                    val at = patchLine.range.last + 1
-                    text = text.substring(0, at) + "\n" + block + text.substring(at)
-                } else {
-                    text = text.trimEnd('\n', '\r', ' ') + "\n\npatch:\n" + block
-                }
-                custom.writeText(text, Charsets.UTF_8)
-            }
-            !enable && present -> {
-                text = blockRegex.replace(text, "\n")
-                if (text.contains("table_translator@$TRANSLATOR_KEY")) {
-                    // 块格式与预期不符（用户手改过）：只删单行，避免误删别的配置
-                    text = text.lines()
-                        .filterNot { it.contains("table_translator@$TRANSLATOR_KEY") }
-                        .joinToString("\n")
-                }
-                custom.writeText(text.trimEnd('\n', '\r') + "\n", Charsets.UTF_8)
-            }
-        }
+        if (next == existing) return
+        ImportedDictPatch.write(custom, next)
     }
 
     /**

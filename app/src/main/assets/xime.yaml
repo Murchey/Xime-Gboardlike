@@ -817,6 +817,42 @@ keyboard:
     keys:
       enter: { tap: { action: send_rime, value: enter, label: "确定" } }
 
+  # ── 大写数字专用键盘（对应方案 numbers）──
+  # numbers 方案没有词库，数字与单位都由方案自身的 punctuator 上屏：数字键不配 keys，
+  # 点按键名直接进引擎；单位键的 value 是方案 punctuator 的按键，输出形式跟随方案菜单里的
+  # 【壹贰叁 / 一二三】开关（切到一二三即十、百、千）。
+  # 元/月/亿、整/之 是同一键的多候选，拆成独立键且不配 keys：点按直接上屏键面字。
+  numbers_pad:
+    schemas: [numbers]
+    button_layout: standard
+    layout:
+      row_align: stretch
+      rows:
+        - [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]
+        - [拾, 佰, 仟, 万, 元, 月, 亿, 角, 分]
+        - [年, 日, 号, 第, 点, 整, 之, 星期, delete]
+        # 控制行与全键盘同形，缺了就没有空格 / 回车 / 中英切换
+        - [mode_change, space, earth, enter]
+    keys:
+      拾: { tap: { action: send_rime, value: "s" } }
+      佰: { tap: { action: send_rime, value: "b" } }
+      仟: { tap: { action: send_rime, value: "q" } }
+      万: { tap: { action: send_rime, value: "w" } }
+      角: { tap: { action: send_rime, value: "j" } }
+      分: { tap: { action: send_rime, value: "f" } }
+      年: { tap: { action: send_rime, value: "n" } }
+      日: { tap: { action: send_rime, value: "r" } }
+      号: { tap: { action: send_rime, value: "h" } }
+      第: { tap: { action: send_rime, value: "d" } }
+      点: { tap: { action: send_rime, value: "." } }
+      星期: { width: 1.4, tap: { action: send_rime, value: "x" } }
+      # 功能键（合并键段不继承 qwerty 段的手势，必须在此定义）
+      delete: { width: 1.4, tap: { action: delete }, long_press: { values: [ { action: delete, label: "删除" } ] }, swipe_up: { action: clear_all, label: "上滑清空" }, swipe_down: { action: undo_clear, label: "下滑撤回" }, swipe_left: { action: command, value: clear_composition }, swipe_right: { action: command, value: clear_composition } }
+      mode_change: { width: 1.0, tap: { action: command, value: mode_change, bubble: false }, long_press: { display: bubble, values: [ { label: number, action: command, value: mode_change_number }, { label: common_symbol, action: command, value: mode_change_common_symbol } ] } }
+      space: { width: 2.9, tap: { action: space }, long_press: { label: "语音", action: voice, bubble: false } }
+      earth: { width: 0.7, tap: { label: "@language", action: "toggle_ascii" }, long_press: { action: command, value: show_ime_picker, bubble: false } }
+      enter: { width: 1.0, tap: { action: enter, bubble: false } }
+
   # ── 常用符号键盘（rows 行布局；中英共用一套，不再分中/英两段、没有 En 键）──
   # 符号默认用**中文形态**（＃＄… 、“”！？）；`@`、`_`、`*`、`/`、`,` 与 `.` 保留半角 ASCII
   #（@ 需半角才能触发微信等聊天工具的 @ 提醒；下划线写成全角 ＿ 在代码/邮箱里不可用）

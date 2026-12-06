@@ -562,8 +562,86 @@ object SchemaManifestManager {
         }
     }
     private const val KEY_MIGRATION_VERSION = "manifest_migration_version"
-    private const val MIGRATION_VERSION_CURRENT = 5
+    private const val MIGRATION_VERSION_CURRENT = 6
     internal const val BUILTIN_PACKAGE_ID = "builtin"
+
+    /** 手写占位文件：归 shared，卸载「五笔 86」时不能跟着删。 */
+    private const val HANDWRITING_SCHEMA_FILE = "handwriting.schema.yaml"
+
+    /**
+     * 把注册表里某个文件的属主从 [from] 换成 [to]（纯函数，便于单测）。
+     *
+     * 幂等且**总是剔除 [from]**：[to] 已在属主列表里时也要把 [from] 去掉，否则
+     * refreshBuiltinManifest 重新认领过一遍后（两个属主并存），卸载 [from] 仍会
+     * 按清单判定把文件删掉。其它属主的声明一律保留，sha256/size 不动
+     * ——文件内容没有变化，变的只是"谁负责保留它"。
+     *
+     * @return true 表示确有改动（[from] 原本在属主列表里）。
+     */
+    internal fun moveFileClaim(files: JSONObject, fileName: String, from: String, to: String): Boolean {
+        val entry = files.optJSONObject(fileName) ?: return false
+        val claimants = jsonArrayToList(entry.optJSONArray("claimedBy"))
+        if (from !in claimants) return false
+        val moved = claimants.filterNot { it == from }
+            .let { if (to in it) it else it + to }
+        entry.put("claimedBy", JSONArray(moved))
+        return true
+    }
+
+    /**
+     * 把清单里的文件条目从 [from] 移到 [to]（[to] 清单不存在时按内置包补骨架）。
+     *
+     * 与 [moveFileClaim] 配套：注册表与各包清单必须同步，否则卸载 [from] 时
+     * 仍会按清单判定归属。
+     */
+    private suspend fun moveFileBetweenManifests(context: Context, fileName: String, from: String, to: String) {
+        val fromManifest = loadManifest(context, from)
+        val fromFiles = fromManifest?.optJSONObject("files")
+        if (fromManifest != null && fromFiles != null && fromFiles.has(fileName)) {
+            fromFiles.remove(fileName)
+            saveManifest(context, from, fromManifest)
+        }
+        val toManifest = loadManifest(context, to) ?: JSONObject().apply {
+            put("schemeId", to)
+            put("displayName", BuiltinPackages.displayName(to))
+            put("version", "")
+            put("installedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).format(Date()))
+            put("fromMarket", false)
+            put("legacy", true)
+        }
+        val toFiles = toManifest.optJSONObject("files") ?: JSONObject()
+        if (toFiles.has(fileName)) return
+        val rimeFile = File(SchemaManager.getRimeDir(context), fileName)
+        if (!rimeFile.isFile) return
+        val sha = SchemaManager.fileSha256(rimeFile) ?: return
+        toFiles.put(fileName, JSONObject().apply {
+            put("sha256", sha)
+            put("size", rimeFile.length())
+        })
+        toManifest.put("files", toFiles)
+        saveManifest(context, to, toManifest)
+    }
+
+    /**
+     * v6 迁移：把手写占位文件的归属从 `builtin_wubi86` 移到 `builtin_shared`。
+     *
+     * 背景：手写不经过 rime 引擎、模型在应用内管理，占位 schema 只为让方案列表发现它。
+     * 旧版本把它算进五笔包，卸载「五笔 86」会连带删掉它，手写入口随之消失。
+     *
+     * 只改归属，不启用方案、不动用户自定义顺序。
+     */
+    private suspend fun migrateHandwritingSchemaOwnership(context: Context) {
+        val registry = loadRegistry(context)
+        val files = registry.optJSONObject("files") ?: throw IllegalStateException("registry files missing")
+        val moved = moveFileClaim(files, HANDWRITING_SCHEMA_FILE, BuiltinPackages.WUBI86, BuiltinPackages.SHARED)
+        if (moved) {
+            registry.put("files", files)
+            saveRegistry(context, registry)
+        }
+        // Keep both manifests consistent when the registry has already been updated.
+        moveFileBetweenManifests(context, HANDWRITING_SCHEMA_FILE, BuiltinPackages.WUBI86, BuiltinPackages.SHARED)
+        if (moved) Log.i(TAG, "v6 migration: handwriting schema ownership moved to builtin_shared")
+    }
 
     /**
      * 为旧版已安装方案创建/合并遗留清单。
@@ -668,6 +746,8 @@ object SchemaManifestManager {
                 if (prevVersion < 4) {
                     migrateBuiltinPackages(context)
                     refreshBuiltinManifest(context)
+                    // 旧聚合清单重认领后归属可能仍是五笔包，v6 同样要过一遍
+                    migrateHandwritingSchemaOwnership(context)
                     prefs.edit().putInt(KEY_MIGRATION_VERSION, MIGRATION_VERSION_CURRENT).apply()
                     return@withContext
                 }
@@ -678,6 +758,11 @@ object SchemaManifestManager {
                 // 但**不强行启用方案**——九键只是重新出现在可选列表，由用户自行决定。
                 if (prevVersion < 5) {
                     rolloverPinyinSimpPackage(context)
+                }
+
+                // v6：手写占位文件的归属从五笔包移到 shared（卸载五笔不再连带删掉手写）。
+                if (prevVersion < 6) {
+                    migrateHandwritingSchemaOwnership(context)
                 }
 
                 // 确保 market/builtin/ 存在（迁移前没有此目录的旧版本会在此补齐）

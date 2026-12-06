@@ -83,6 +83,18 @@ class SchemaManagerImportTest {
         assertTrue(SchemaManager.isProtectedImportName("sub/dir/custom_phrase.txt"))
     }
 
+    /**
+     * 手写占位文件由 app 自带：方案包里的同名文件覆盖它，会让手写方案变成一个
+     * 走 rime 引擎的普通方案（键盘页与模型判定都对不上），因此禁止导入覆盖。
+     */
+    @Test
+    fun `protects handwriting placeholder schema from import`() {
+        assertTrue(SchemaManager.isProtectedImportName("handwriting.schema.yaml"))
+        assertTrue(SchemaManager.isProtectedImportName("sub/dir/handwriting.schema.yaml"))
+        // 大写数字方案允许被用户/市场包覆盖，不在保护名单里
+        assertFalse(SchemaManager.isProtectedImportName("numbers.schema.yaml"))
+    }
+
     // ── findSchemaBaseDir：剥 GitHub 归档壳目录(修 essay.txt 落进 rime-essay-master/ 子目录) ──
 
     @Test

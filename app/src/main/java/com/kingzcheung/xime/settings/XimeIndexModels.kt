@@ -70,6 +70,24 @@ data class MarketScheme(
         versions.firstOrNull { it.version == currentVersion } ?: versions.firstOrNull()
 }
 
+/**
+ * 商店版本是否严格落后于本地版本。
+ *
+ * 点分数字版本按数值比较；master / beta 等无法排序的版本返回 null，
+ * 由调用方沿用"版本不同即提示"的原有行为。
+ */
+internal fun isMarketVersionOlder(installedVersion: String, marketVersion: String): Boolean? {
+    val installed = installedVersion.split('.').map { it.toIntOrNull() ?: return null }
+    val market = marketVersion.split('.').map { it.toIntOrNull() ?: return null }
+    val size = maxOf(installed.size, market.size)
+    for (i in 0 until size) {
+        val localPart = installed.getOrElse(i) { 0 }
+        val marketPart = market.getOrElse(i) { 0 }
+        if (localPart != marketPart) return localPart < marketPart
+    }
+    return false
+}
+
 /** 下载条目（多文件时 downloadUrl 数组中的单条）。 */
 @Serializable
 data class DownloadItem(
@@ -99,10 +117,13 @@ data class MarketSchemeItem(
     /** 本地已下载的方案版本（无则未下载） */
     val installedVersion: String? = null,
 ) {
-    /** 是否已有更新：已下载且本地版本 != 索引当前版本。 */
+    /** 是否已有更新：已下载且本地版本落后于索引当前版本。 */
     val hasUpdate: Boolean
-        get() = installedVersion != null && scheme.currentVersion.isNotBlank() &&
-            installedVersion != scheme.currentVersion
+        get() {
+            val installed = installedVersion ?: return false
+            return isMarketVersionOlder(installed, scheme.currentVersion)
+                ?: (scheme.currentVersion.isNotBlank() && installed != scheme.currentVersion)
+        }
 }
 
 /* ─────────────────────────── 插件市场 ─────────────────────────── */

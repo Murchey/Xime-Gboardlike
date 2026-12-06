@@ -1,4 +1,4 @@
-﻿package com.kingzcheung.xime.viewmodel
+package com.kingzcheung.xime.viewmodel
 
 import com.kingzcheung.xime.R
 
@@ -14,6 +14,8 @@ import com.kingzcheung.xime.model.ModelExporter
 import com.kingzcheung.xime.model.ModelManager
 import com.kingzcheung.xime.model.ModelRuntime
 import com.kingzcheung.xime.model.ModelStorage
+import com.kingzcheung.xime.association.BuiltinWordPredictEngine
+import com.kingzcheung.xime.settings.PredictionSourcePreferences
 import com.kingzcheung.xime.settings.SettingsPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +41,10 @@ data class SmartPredictionUiState(
     val downloadStatus: String = "",
     val modelRepo: String = "",
     val hasModel: Boolean = false,
+    /** 联想来源：见 [PredictionSourcePreferences]（builtin / mnn）。 */
+    val source: String = PredictionSourcePreferences.SOURCE_BUILTIN,
+    /** MNN 模型文件是否就绪（切换到模型联想时给 UI 提示用）。 */
+    val mnnReady: Boolean = false,
     val showRepoDialog: Boolean = false,
     val tempRepo: String = "",
     val toastMessage: String? = null
@@ -50,6 +56,7 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
     private val _uiState = MutableStateFlow(SmartPredictionUiState(
         isEnabled = SettingsPreferences.isSmartPredictionEnabled(context),
         isInitialized = AssociationManager.isInitialized(),
+        source = PredictionSourcePreferences.getSource(context),
         modelRepo = SettingsPreferences.getPredictionModelRepo(context)
     ))
     val uiState: StateFlow<SmartPredictionUiState> = _uiState.asStateFlow()
@@ -73,7 +80,7 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
         val vocabFile = modelDir.resolve("vocab.json")
         val modelFile = modelDir.resolve(ModelStorage.PREDICTION_MODEL_FILE)
         val hasModel = vocabFile.exists() && modelFile.exists()
-        _uiState.update { it.copy(hasModel = hasModel) }
+        _uiState.update { it.copy(hasModel = hasModel, mnnReady = hasModel) }
     }
     
     private fun loadCacheSize() {
@@ -86,6 +93,8 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
     }
     
     private fun validateModelState() {
+        // 内置词级库随包分发，不依赖模型文件；只有选「模型联想」时才需要模型存在。
+        if (_uiState.value.source != PredictionSourcePreferences.SOURCE_MNN) return
         if (_uiState.value.isEnabled && !_uiState.value.hasModel) {
             _uiState.update { it.copy(isEnabled = false) }
             SettingsPreferences.setSmartPredictionEnabled(context, false)
@@ -94,7 +103,7 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
     }
     
     fun setEnabled(enabled: Boolean) {
-        if (enabled && !_uiState.value.hasModel) {
+        if (enabled && needsModelFiles() && !_uiState.value.hasModel) {
             _uiState.update { it.copy(toastMessage = tr(R.string.s_qingxianxiazaimoxingwenjian)) }
             return
         }
@@ -102,14 +111,74 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
         SettingsPreferences.setSmartPredictionEnabled(context, enabled)
         _uiState.update { it.copy(isEnabled = enabled) }
         
-        if (enabled && !_uiState.value.isInitialized && _uiState.value.hasModel) {
-            loadModel()
-            if (_uiState.value.isInitialized) {
-                ModelRuntime.keepWarm("predictive_text")
+        if (enabled) {
+            if (needsModelFiles()) {
+                if (!_uiState.value.isInitialized && _uiState.value.hasModel) {
+                    loadModel()
+                    if (_uiState.value.isInitialized) {
+                        ModelRuntime.keepWarm("predictive_text")
+                    }
+                }
+            } else {
+                viewModelScope.launch {
+                    val ready = withContext(Dispatchers.IO) { BuiltinWordPredictEngine.isAvailable(context) }
+                    _uiState.update { it.copy(isInitialized = ready) }
+                    if (!ready) {
+                        _uiState.update { it.copy(toastMessage = tr(R.string.s_neizhilianxiangbukeyong)) }
+                    }
+                }
             }
-        } else if (!enabled && _uiState.value.isInitialized) {
-            ModelRuntime.releaseWarm("predictive_text")
+        } else {
+            if (_uiState.value.source == PredictionSourcePreferences.SOURCE_MNN) {
+                ModelRuntime.releaseWarm("predictive_text")
+            }
             releaseModel()
+        }
+    }
+
+    private fun needsModelFiles(): Boolean =
+        PredictionSourcePreferences.getSource(context) == PredictionSourcePreferences.SOURCE_MNN
+
+    /**
+     * 切换联想来源（内置词级库 / MNN 模型）。
+     *
+     * 切换后重新初始化对应引擎：内置源不加载模型文件，因此不会再出现
+     * 「未检测到模型文件」把开关自动关掉的情况；模型源在未装模型时保持提示。
+     */
+    fun selectSource(source: String) {
+        val normalized = PredictionSourcePreferences.normalize(source)
+        if (normalized == PredictionSourcePreferences.getSource(context)) return
+        PredictionSourcePreferences.setSource(context, normalized)
+        _uiState.update { it.copy(source = normalized) }
+
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                BuiltinWordPredictEngine.release()
+                AssociationManager.release()
+            }
+            ModelRuntime.releaseWarm("predictive_text")
+            _uiState.update { it.copy(isInitialized = false) }
+
+            if (!_uiState.value.isEnabled) return@launch
+            if (normalized == PredictionSourcePreferences.SOURCE_MNN) {
+                if (_uiState.value.hasModel) {
+                    loadModel()
+                } else {
+                    SettingsPreferences.setSmartPredictionEnabled(context, false)
+                    _uiState.update {
+                        it.copy(
+                            isEnabled = false,
+                            toastMessage = tr(R.string.s_qingxianxiazaimoxingwenjian),
+                        )
+                    }
+                }
+            } else {
+                val ready = withContext(Dispatchers.IO) { BuiltinWordPredictEngine.isAvailable(context) }
+                _uiState.update { it.copy(isInitialized = ready) }
+                if (!ready) {
+                    _uiState.update { it.copy(toastMessage = tr(R.string.s_neizhilianxiangbukeyong)) }
+                }
+            }
         }
     }
     

@@ -55,6 +55,12 @@ object LayoutDisplaySettingsSpecs {
     /** 键盘布局段的纯开关项（按原页面顺序）。 */
     fun keyboardLayout(currentSchema: String): List<SettingSpec> = listOf(
         SettingSpec.Switch(
+            key = SettingsPreferences.KEY_STT_AUTO_PUNCTUATION,
+            titleRes = R.string.s_stt_auto_punctuation,
+            descriptionRes = R.string.s_stt_auto_punctuation_summary,
+            default = true,
+        ),
+        SettingSpec.Switch(
             key = SettingsPreferences.KEY_BOTTOM_BAR_ENABLED,
             titleRes = R.string.s_dibugongjulan,
             descriptionRes = R.string.s_dibugongjulan_fu,

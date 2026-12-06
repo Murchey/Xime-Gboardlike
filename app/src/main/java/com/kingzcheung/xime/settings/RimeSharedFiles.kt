@@ -58,6 +58,9 @@ object RimeSharedFiles {
     private val INCLUDE_PRESET_FILES = setOf(
         "rime_ice.schema.yaml",
         "rime_ice.dict.yaml",
+        // 手写方案的占位 schema：只为让方案列表能发现它（手写不经过 rime 引擎），
+        // 属 app 内置且必须始终存在，丢了手写入口就消失，因此参与缺失修复。
+        "handwriting.schema.yaml",
     )
 
     /** 只看预设/词表类文件，排除目录、隐藏项与方案/词典/补丁/文档。 */

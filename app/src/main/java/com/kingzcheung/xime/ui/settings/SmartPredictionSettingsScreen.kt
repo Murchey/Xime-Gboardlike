@@ -70,6 +70,7 @@ import com.kingzcheung.xime.settings.CustomPredictionModelStore
 import com.kingzcheung.xime.model.ModelCategory
 import com.kingzcheung.xime.model.ModelImportCatalog
 import com.kingzcheung.xime.model.ModelManager
+import com.kingzcheung.xime.settings.PredictionSourcePreferences
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.viewmodel.SmartPredictionSettingsViewModel
 
@@ -209,7 +210,8 @@ fun SmartPredictionSettingsContent(
                         }
                     }
 
-                    if (!uiState.hasModel) {
+                    // 内置词级库随包分发：只有切到「模型联想」且没有模型文件时才提示下载。
+                    if (uiState.source == PredictionSourcePreferences.SOURCE_MNN && !uiState.hasModel) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -234,6 +236,22 @@ fun SmartPredictionSettingsContent(
             }
 
             if (uiState.isEnabled) {
+                item {
+                    SettingsSection(title = tr(R.string.s_lianxianglaiyuan), content = {
+                        PredictionSourceRow(
+                            title = tr(R.string.s_neizhicilianxiangku),
+                            subtitle = tr(R.string.s_suibao_kaixiangjiyong_lixian_wuxu_56f0),
+                            isSelected = uiState.source == PredictionSourcePreferences.SOURCE_BUILTIN,
+                            onClick = { viewModel.selectSource(PredictionSourcePreferences.SOURCE_BUILTIN) }
+                        )
+                        PredictionSourceRow(
+                            title = tr(R.string.s_benduan_mnn_moxing),
+                            subtitle = tr(R.string.s_xuyaoxiazai_moxingwenjian_zhichi_l_9c1f2),
+                            isSelected = uiState.source == PredictionSourcePreferences.SOURCE_MNN,
+                            onClick = { viewModel.selectSource(PredictionSourcePreferences.SOURCE_MNN) }
+                        )
+                    })
+                }
                 item {
                     var spaceCommitEnabled by remember {
                         mutableStateOf(SettingsPreferences.isSpaceCommitAssociationEnabled(context))
@@ -420,6 +438,38 @@ fun SmartPredictionSettingsContent(
                 })
             }
         }
+    }
+}
+
+@Composable
+private fun PredictionSourceRow(
+    title: String,
+    subtitle: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = if (isSelected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        RadioButton(selected = isSelected, onClick = onClick)
     }
 }
 

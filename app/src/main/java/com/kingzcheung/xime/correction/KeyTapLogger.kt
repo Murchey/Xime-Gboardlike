@@ -12,34 +12,29 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 按键/会话日志（相邻键纠错的数据采集，默认关闭）。
- *
- * 事件流（同一文件 `filesDir/logs/key_tap.jsonl`，每行一个 JSON，`e` 为事件类型，`v` 为格式版本）：
- *  - `e=tap`    一次按键：`key` + 几何（`lx/ly` 局部坐标、`bl..bh` 按键矩形、`kl..kh` 键盘矩形、`d` 密度）
- *  - `e=cmp`    一次 Rime 组合快照（每个键处理后的解释）：`in` 输入串、`pre` preedit、
- *               `cmt` 本次上屏增量、`a` ascii、`c` 候选数组 `{t,c}`
- *  - `e=del`    一次退格：`in` 退格前输入、`pe` 英文 pending
- *  - `e=commit` 一次上屏：`t`(文本，见字段 `tx`)、`p` 是否粘贴
- *  公共字段：`v,seq,t,s`（schema 方案 id）
- *
- * 采集原则：**记录全部原始事件，不预过滤**——错误分型（空间型/拆字型/选错）在离线完成，
- * 规则可迭代重跑。旧版（无 `e`）行的 `e` 视为 `tap`。
- *
- * 用 `.jsonl` 而非 `.log`：FileLogger 轮转会清理非 `kime_` 前缀的 `*.log`。
+ * 按键几何调试日志（默认关闭）。不写入按键字符、输入编码、方案名、候选、预编辑和上屏原文。
+ * 坐标仍可能反映输入习惯，日志仅写本机。
  */
 object KeyTapLogger {
     private const val TAG = "KeyTapLogger"
-    private const val FILE_NAME = "logs/key_tap.jsonl"
+    internal const val LEGACY_LOG_NAME = "key_tap.jsonl"
+    private const val FILE_NAME = "logs/key_tap_v3.jsonl"
+    private const val VERSION = 3
     private const val MAX_BYTES = 32L * 1024 * 1024
     private const val KEEP_LINES_ON_TRIM = 200_000
     private const val MAX_CANDIDATES = 8
-    private const val MAX_TEXT = 64
 
     /** 开关（由设置同步，见 XimeApplication / DeveloperScreen）。 */
     @Volatile
     var enabled: Boolean = false
 
-    /** schema（拼音/五笔方案 id）提供者，由输入法服务注入。 */
+    @Volatile
+    var sensitiveInput: Boolean = false
+
+    @Volatile
+    private var legacyLogRemoved: Boolean = false
+
+    /** 当前方案 id 仅用于邻键纠错，不写入日志。 */
     @Volatile
     var schemaProvider: (() -> String)? = null
 
@@ -66,11 +61,22 @@ object KeyTapLogger {
     @Volatile
     private var densityDpi: Float = 0f
 
+    @Synchronized
     fun init(context: Context) {
+        legacyLogRemoved = removeLegacyLog(context.filesDir)
+        if (!legacyLogRemoved) {
+            Log.w(TAG, "Could not remove legacy key tap log; disabling logging")
+        }
         if (logFile != null) return
         logFile = File(context.filesDir, FILE_NAME)
         densityDpi = context.resources.displayMetrics.densityDpi.toFloat()
     }
+
+    // 新旧日志使用不同文件，删除失败时也绝不继续向旧日志追加。
+    internal fun removeLegacyLog(filesDir: File): Boolean = runCatching {
+        val legacy = File(filesDir, "logs/$LEGACY_LOG_NAME")
+        !legacy.exists() || legacy.delete() || !legacy.exists()
+    }.getOrDefault(false)
 
     /** 键盘布局完成后上报单键几何；只收 a..z 字母键。 */
     fun recordKeyGeometry(key: String, bounds: Rect) {
@@ -135,9 +141,8 @@ object KeyTapLogger {
     ) {
         val kb = keyboardBounds
         recordKeyGeometry(key, buttonBounds)
-        if (enabled) {
+        if (enabled && legacyLogRemoved && !sensitiveInput) {
             write("tap") {
-                put("key", key)
                 put("lx", localX)
                 put("ly", localY)
                 put("bl", buttonBounds.left)
@@ -169,64 +174,56 @@ object KeyTapLogger {
         }
     }
 
-    /** 记录一次 Rime 组合快照（每个键处理后的输入串/候选/上屏增量）。 */
-    fun recordComposition(
-        input: String,
-        preedit: String,
-        committed: String,
-        ascii: Boolean,
-        candidates: List<Pair<String, String>>,
+    fun recordComposition(committedLength: Int, ascii: Boolean, corrections: List<Boolean>) {
+        if (!enabled || !legacyLogRemoved || sensitiveInput) return
+        write("cmp") { compositionFields(committedLength, ascii, corrections) }
+    }
+
+    internal fun JsonObjectBuilder.compositionFields(
+        committedLength: Int, ascii: Boolean, corrections: List<Boolean>,
     ) {
-        if (!enabled) return
-        write("cmp") {
-            put("in", input.take(MAX_TEXT))
-            put("pre", preedit.take(MAX_TEXT))
-            put("cmt", committed.take(MAX_TEXT))
-            put("a", ascii)
-            put("c", buildJsonArray {
-                candidates.take(MAX_CANDIDATES).forEach { (t, c) ->
-                    add(buildJsonObject {
-                        put("t", t.take(MAX_TEXT))
-                        put("c", c.take(MAX_TEXT))
-                    })
-                }
-            })
-        }
+        put("cl", committedLength)
+        put("a", ascii)
+        put("c", buildJsonArray {
+            corrections.take(MAX_CANDIDATES).forEachIndexed { index, isCorrection ->
+                add(buildJsonObject {
+                    put("i", index)
+                    put("corr", isCorrection)
+                })
+            }
+        })
     }
 
-    /** 记录一次退格（`input` 为退格前输入串，`pendingEnglish` 为英文待上屏文本）。 */
-    fun recordDelete(input: String, pendingEnglish: String) {
-        CorrectionPriors.clear()  // 邻键纠错：退格后按键序列与编码不再对应，先验作废
-        if (!enabled) return
+    fun recordDelete(inputLength: Int, pendingEnglishLength: Int) {
+        CorrectionPriors.clear()
+        if (!enabled || !legacyLogRemoved || sensitiveInput) return
         write("del") {
-            put("in", input.take(MAX_TEXT))
-            put("pe", pendingEnglish.take(MAX_TEXT))
+            put("n", inputLength)
+            put("pl", pendingEnglishLength)
         }
     }
 
-    /** 记录一次上屏。 */
     fun recordCommit(text: String, isPaste: Boolean) {
-        CorrectionPriors.clear()  // 邻键纠错：上屏后按键序列重新开始
-        if (!enabled || text.isEmpty()) return
+        CorrectionPriors.clear()
+        val length = text.length
+        if (!enabled || !legacyLogRemoved || sensitiveInput || length == 0) return
         write("commit") {
-            put("tx", text.take(256))
+            put("n", length)
             put("p", isPaste)
         }
     }
 
     private fun write(event: String, block: JsonObjectBuilder.() -> Unit) {
         val f = logFile ?: return
-        val schema = runCatching { schemaProvider?.invoke() ?: "" }.getOrDefault("")
         val now = System.currentTimeMillis()
         val s = seq.incrementAndGet()
         executor.execute {
             try {
                 val json = buildJsonObject {
-                    put("v", 2)
+                    put("v", VERSION)
                     put("e", event)
                     put("seq", s)
                     put("t", now)
-                    put("s", schema)
                     block()
                 }.toString()
                 appendBounded(f, json)

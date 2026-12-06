@@ -1035,15 +1035,21 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         prefs.registerOnSharedPreferenceChangeListener(sharedPrefsListener)
     }
 
-    /** 设置驱动：智能联想开启时加载联想模型，关闭时卸载。 */
+    /** 设置驱动：智能联想开启时加载联想引擎，关闭时卸载。 */
     private fun onPredictionSettingChanged() {
         val enabled = SettingsPreferences.isSmartPredictionEnabled(this)
         if (enabled) {
             serviceScope.launch(Dispatchers.IO) {
-                com.kingzcheung.xime.association.AssociationManager.initialize(this@XimeInputMethodService)
+                if (com.kingzcheung.xime.settings.PredictionSourcePreferences.isBuiltin(this@XimeInputMethodService)) {
+                    // 内置词级库：只 mmap，不占用 MNN 的模型槽位（MNN 仍可用于手写/语音）。
+                    com.kingzcheung.xime.association.BuiltinWordPredictEngine.isAvailable(this@XimeInputMethodService)
+                } else {
+                    com.kingzcheung.xime.association.AssociationManager.initialize(this@XimeInputMethodService)
+                }
             }
         } else {
             com.kingzcheung.xime.association.AssociationManager.release()
+            com.kingzcheung.xime.association.BuiltinWordPredictEngine.release()
         }
     }
     
@@ -3244,6 +3250,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         editorRestricted = EditorInfoClassifier.isRestrictedEditor(attribute)
         // 秘密输入框判定（密码/终端，不含 NO_SUGGESTIONS）：英文联想/回删替换的禁用线
         editorSecret = EditorInfoClassifier.isSecretEditor(attribute)
+        KeyTapLogger.sensitiveInput = editorSecret
 
         // 输入 target 变化：旧编辑框的 composing 区域不再可达，复位标记。
         // 防御 stale 标记导致 endComposingInputBox 对新编辑框执行 setComposingText("")
@@ -4086,6 +4093,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onFinishInput() {
         super.onFinishInput()
+        KeyTapLogger.sensitiveInput = false
         editorUndoSession++
         resetEditorUndo()
         inlineSuggestionManager?.clear()

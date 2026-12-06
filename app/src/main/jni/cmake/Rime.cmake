@@ -81,6 +81,11 @@ if(NOT EXISTS "${CMAKE_SOURCE_DIR}/librime/plugins/lua/thirdparty")
        DESTINATION "${CMAKE_SOURCE_DIR}/librime/plugins/lua/thirdparty")
 endif()
 
+# 应用 librime 覆盖层（T9 大词库性能 / userdb 真损坏修复 / 迭代器堆序）：
+# 放在这里是为了在 add_subdirectory(librime) 之前改写被编译的源码；
+# 具体文件与校验值见 librime-overlay/manifest.sha256。
+include(LibrimeOverlay)
+
 option(BUILD_TEST "" OFF)
 option(BUILD_STATIC "" ON)
 add_subdirectory(librime)

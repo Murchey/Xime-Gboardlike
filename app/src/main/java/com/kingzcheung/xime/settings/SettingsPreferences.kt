@@ -79,6 +79,7 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
     const val KEY_STT_USE_LOCAL = "stt_use_local"
     const val KEY_STT_KEEP_ENGINE_ALIVE = "stt_keep_engine_alive"
     const val KEY_STT_DEBUG_RECORD = "stt_debug_record"
+    const val KEY_STT_AUTO_PUNCTUATION = "stt_auto_punctuation"
     
     /** 默认浅色主题 ID，可从 xime.yaml 的 style.color_scheme 初始化。 */
     @JvmStatic
@@ -1215,6 +1216,9 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
         getPrefs(context).edit().putBoolean(KEY_ASSOCIATION_SINGLE_MODE, single).apply()
     }
     
+    fun isSttAutoPunctuationEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_STT_AUTO_PUNCTUATION, true)
+
     fun isSttEnabled(context: Context): Boolean {
         return getPrefs(context).getBoolean(KEY_STT_ENABLED, false)
     }
@@ -1878,6 +1882,7 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
 
     private const val KEY_APPLIED_LAYOUT_ID = "applied_layout_id"
     private const val KEY_APPLIED_LAYOUT_VERSION = "applied_layout_version"
+    private const val KEY_APPLIED_LAYOUT_NAME = "applied_layout_name"
     private const val KEY_APPLIED_LAYOUT_FILES = "applied_layout_files"
 
     /** 已应用布局的 id（空表示未应用任何市场布局）。 */
@@ -1888,16 +1893,21 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
     fun getAppliedLayoutVersion(context: Context): String =
         getPrefs(context).getString(KEY_APPLIED_LAYOUT_VERSION, "") ?: ""
 
+    /** 已应用布局的显示名称；旧偏好缺失时由调用方回退到 id。 */
+    fun getAppliedLayoutName(context: Context): String =
+        getPrefs(context).getString(KEY_APPLIED_LAYOUT_NAME, "") ?: ""
+
     /** 已应用布局释放到 rime 的相对文件清单（恢复默认时回收）。 */
     fun getAppliedLayoutFiles(context: Context): List<String> {
         val raw = getPrefs(context).getString(KEY_APPLIED_LAYOUT_FILES, "") ?: ""
         return raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
     }
 
-    fun setAppliedLayout(context: Context, id: String, version: String, files: List<String>) {
+    fun setAppliedLayout(context: Context, id: String, version: String, files: List<String>, name: String = id) {
         getPrefs(context).edit()
             .putString(KEY_APPLIED_LAYOUT_ID, id)
             .putString(KEY_APPLIED_LAYOUT_VERSION, version)
+            .putString(KEY_APPLIED_LAYOUT_NAME, name)
             .putString(KEY_APPLIED_LAYOUT_FILES, files.joinToString("\n"))
             .apply()
     }
@@ -1906,6 +1916,7 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
         getPrefs(context).edit()
             .remove(KEY_APPLIED_LAYOUT_ID)
             .remove(KEY_APPLIED_LAYOUT_VERSION)
+            .remove(KEY_APPLIED_LAYOUT_NAME)
             .remove(KEY_APPLIED_LAYOUT_FILES)
             .apply()
     }

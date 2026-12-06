@@ -13,6 +13,29 @@ plugins {
 apply(from = "build-logic/tasks-native.gradle.kts")
 apply(from = "build-logic/tasks-plugin-dev.gradle.kts")
 
+// 官方默认方案 2.2.2 与 assets/rime 子模块存在同名文件，资源合并器不接受两个源集。
+// 先在构建目录生成唯一 assets：复制现有资源，再覆盖官方运行文件。
+abstract class PrepareUpstreamAssets : DefaultTask() {
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+}
+
+val prepareUpstreamAssets = tasks.register<PrepareUpstreamAssets>("prepareUpstreamAssets") {
+    dependsOn("buildTrie")
+    val baseDir = layout.projectDirectory.dir("src/main/assets")
+    val overlayDir = layout.projectDirectory.dir("src/main/assets-upstream")
+    outputDir.convention(layout.buildDirectory.dir("generated/upstreamAssets"))
+    inputs.dir(baseDir)
+    inputs.dir(overlayDir)
+    outputs.dir(outputDir)
+    doLast {
+        val target = outputDir.get().asFile
+        target.deleteRecursively()
+        baseDir.asFile.copyRecursively(target, overwrite = true)
+        overlayDir.asFile.copyRecursively(target, overwrite = true)
+    }
+}
+
 // 获取 Git 提交哈希
 fun getGitHash(): String {
     return try {
@@ -51,8 +74,8 @@ android {
         applicationId = "com.ximegboard"
         minSdk = 28
         targetSdk = 35
-        versionCode = 20261203
-        versionName = "1.2.9"
+        versionCode = 20261206
+        versionName = "1.3.0"
 
         // 插件/方案/布局索引按上游 Xime 3.3.0 的 API 兼容口径判定；
         // 本分支 versionName 已归零为 1.x，不能直接拿它和 minHostVersion 比。
@@ -174,6 +197,10 @@ android {
 
     // 测试 classpath 包含 main assets，使 T9Decoder() 无参构造可加载 pinyin_lm.bin
     sourceSets {
+        // 主资源只读取合并目录：现有 assets 加官方 2.2.2 覆盖，避免同名文件重复。
+        getByName("main") {
+            assets.setSrcDirs(listOf("build/generated/upstreamAssets"))
+        }
         getByName("test") {
             resources.srcDirs("src/main/assets")
         }
@@ -201,6 +228,10 @@ android {
             isUniversalApk = false
         }
     }
+}
+
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+    dependsOn(prepareUpstreamAssets)
 }
 
 android.applicationVariants.all {

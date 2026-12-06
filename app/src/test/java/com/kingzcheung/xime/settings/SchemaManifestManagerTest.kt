@@ -1,6 +1,9 @@
 package com.kingzcheung.xime.settings
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -61,5 +64,89 @@ class SchemaManifestManagerTest {
         SchemaManifestManager.copyToBuiltinBackup(src, builtinDir, "lua/uuid.lua")
 
         assertEquals("new content", nested.readText())
+    }
+
+    // ── v6 迁移：手写占位文件的属主从五笔包移到 shared ──
+
+    private fun registryOf(name: String, owners: List<String>): JSONObject =
+        JSONObject().apply {
+            put(name, JSONObject().apply {
+                put("sha256", "abc")
+                put("size", 12)
+                put("claimedBy", JSONArray(owners))
+            })
+        }
+
+    @Test
+    fun `moveFileClaim 把属主从五笔包换成 shared 且不动内容`() {
+        val files = registryOf("handwriting.schema.yaml", listOf(BuiltinPackages.WUBI86))
+
+        assertTrue(SchemaManifestManager.moveFileClaim(files, "handwriting.schema.yaml", BuiltinPackages.WUBI86, BuiltinPackages.SHARED))
+
+        val entry = files.getJSONObject("handwriting.schema.yaml")
+        assertEquals(listOf(BuiltinPackages.SHARED), SchemaManifestManager.jsonArrayToList(entry.getJSONArray("claimedBy")))
+        assertEquals("abc", entry.getString("sha256"))
+        assertEquals(12, entry.getInt("size"))
+    }
+
+    @Test
+    fun `moveFileClaim 已是目标属主时幂等不改`() {
+        val files = registryOf("handwriting.schema.yaml", listOf(BuiltinPackages.SHARED))
+
+        assertFalse(SchemaManifestManager.moveFileClaim(files, "handwriting.schema.yaml", BuiltinPackages.WUBI86, BuiltinPackages.SHARED))
+        assertEquals(
+            setOf(BuiltinPackages.SHARED),
+            SchemaManifestManager.jsonArrayToList(files.getJSONObject("handwriting.schema.yaml").getJSONArray("claimedBy")).toSet(),
+        )
+    }
+
+    @Test
+    fun `moveFileClaim 目标属主已存在时仍剔除来源属主`() {
+        // refreshBuiltinManifest 重新认领后会出现 shared 与五笔包并存：
+        // 只判"目标已在列表就跳过"会留下五笔包的声明，卸载五笔仍会按清单删掉手写
+        val files = registryOf(
+            "handwriting.schema.yaml",
+            listOf(BuiltinPackages.WUBI86, BuiltinPackages.SHARED),
+        )
+
+        assertTrue(SchemaManifestManager.moveFileClaim(files, "handwriting.schema.yaml", BuiltinPackages.WUBI86, BuiltinPackages.SHARED))
+        assertEquals(
+            setOf(BuiltinPackages.SHARED),
+            SchemaManifestManager.jsonArrayToList(files.getJSONObject("handwriting.schema.yaml").getJSONArray("claimedBy")).toSet(),
+        )
+    }
+
+    @Test
+    fun `moveFileClaim 重复执行结果稳定`() {
+        val files = registryOf(
+            "handwriting.schema.yaml",
+            listOf(BuiltinPackages.WUBI86, BuiltinPackages.SHARED, "import_x"),
+        )
+
+        assertTrue(SchemaManifestManager.moveFileClaim(files, "handwriting.schema.yaml", BuiltinPackages.WUBI86, BuiltinPackages.SHARED))
+        assertFalse(SchemaManifestManager.moveFileClaim(files, "handwriting.schema.yaml", BuiltinPackages.WUBI86, BuiltinPackages.SHARED))
+        assertEquals(
+            setOf(BuiltinPackages.SHARED, "import_x"),
+            SchemaManifestManager.jsonArrayToList(files.getJSONObject("handwriting.schema.yaml").getJSONArray("claimedBy")).toSet(),
+        )
+    }
+
+    @Test
+    fun `moveFileClaim 保留其它属主的声明`() {
+        val files = registryOf("handwriting.schema.yaml", listOf(BuiltinPackages.WUBI86, "import_x"))
+
+        assertTrue(SchemaManifestManager.moveFileClaim(files, "handwriting.schema.yaml", BuiltinPackages.WUBI86, BuiltinPackages.SHARED))
+        assertEquals(
+            setOf(BuiltinPackages.SHARED, "import_x"),
+            SchemaManifestManager.jsonArrayToList(files.getJSONObject("handwriting.schema.yaml").getJSONArray("claimedBy")).toSet(),
+        )
+    }
+
+    @Test
+    fun `moveFileClaim 注册表里没有该文件时不动`() {
+        val files = JSONObject()
+
+        assertFalse(SchemaManifestManager.moveFileClaim(files, "handwriting.schema.yaml", BuiltinPackages.WUBI86, BuiltinPackages.SHARED))
+        assertEquals(0, files.length())
     }
 }
