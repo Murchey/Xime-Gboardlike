@@ -30,6 +30,8 @@ class VoiceRecognitionHandler(
     private val onSpectrumChanged: (FloatArray) -> Unit = {},
     /** 语音向输入框写入 composing 文本时回调（标记 composing 区域存在，供 endComposingInputBox 判断）。 */
     private val onComposingWritten: () -> Unit = {},
+    /** 语音文本真正提交进输入框时回调，只含本次新增部分。 */
+    private val onVoiceCommitted: (String) -> Unit = {},
     /** manager 工厂，供测试注入 mock。 */
     private val managerFactory: (Context) -> SpeechRecognitionManager = { SpeechRecognitionManager(it) },
     /** 超时调度器，供测试注入并手动推进。 */
@@ -473,6 +475,8 @@ class VoiceRecognitionHandler(
     // 增量语音模式：先结束 composing，再只提交增量，避免重复与整段重写。
     private fun commitFinal(ic: InputConnection, finalText: String, partial: String) {
         ic.finishComposingText()
+        // composing 文本在 finishComposingText 时一并上屏，因此统计本次最终上屏的完整可见文本；
+        // 后续提交会重置记账，不会把同一段文本统计两次。
         if (partial.isNotEmpty() && finalText.startsWith(partial)) {
             val remainder = finalText.substring(partial.length)
             if (remainder.isNotEmpty()) {
@@ -487,6 +491,7 @@ class VoiceRecognitionHandler(
             }
             ic.commitText(finalText, 1)
         }
+        if (finalText.isNotEmpty()) onVoiceCommitted(finalText)
         Log.d(TAG, "commitFinal: final='$finalText', partial='$partial'")
     }
 

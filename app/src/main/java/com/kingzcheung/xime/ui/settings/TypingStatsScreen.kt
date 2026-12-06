@@ -1,8 +1,10 @@
 package com.kingzcheung.xime.ui.settings
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,16 +27,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.twotone.QueryStats
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -57,6 +59,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -86,7 +90,7 @@ fun TypingStatsScreen(onBack: () -> Unit) {
     var reloadKey by remember { mutableStateOf(0) }
     LaunchedEffect(reloadKey) { data = withContext(Dispatchers.IO) { TypingStats.snapshot(context) } }
     val today = remember { TypingStats.today() }
-    var showMenu by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(0) }
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
@@ -131,50 +135,61 @@ fun TypingStatsScreen(onBack: () -> Unit) {
         topBar = {
             TopAppBar(title = { Text("打字统计") }, navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
-            }, actions = {
-                IconButton(onClick = { showMenu = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
-                }
-                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("导出统计") },
-                        onClick = {
-                            showMenu = false
-                            exportLauncher.launch("typing-stats.txt")
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("导入统计") },
-                        onClick = {
-                            showMenu = false
-                            importLauncher.launch(arrayOf("text/plain", "*/*"))
-                        },
-                    )
-                }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface))
         }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            PrimaryTabRow(selectedTabIndex = selectedTab) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("统计") })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("数据") })
+            }
             val stats = data ?: TypingStatsData()
-            TodayCard(stats, today)
-            DailyCard(stats, today)
-            HoursCard(stats)
-            EfficiencyCard(stats)
-            ComboSpeedCard(stats)
-            CorrectionCard(stats)
-            FunCard(stats)
-            SettingsSection(title = "设置", content = {
-                SettingsToggleItem(Icons.TwoTone.QueryStats, "记录打字统计", "关闭后停止计数，已有数据保留",
-                    checked = enabled, onCheckedChange = { enabled = it; TypingStats.setEnabled(context, it) })
-            })
-            Text(
-                "只在本机计数，不记录输入内容，不联网。隐私输入/密码框不计数。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
+            if (selectedTab == 0) {
+                TodayCard(stats, today)
+                DailyCard(stats, today)
+                DailyVoiceCard(stats, today)
+                HoursCard(stats)
+                EfficiencyCard(stats)
+                ComboSpeedCard(stats)
+                CorrectionCard(stats)
+                FunCard(stats)
+            } else {
+                DataTransferCard(
+                    onExport = { exportLauncher.launch("typing-stats.txt") },
+                    onImport = { importLauncher.launch(arrayOf("text/plain", "*/*")) },
+                )
+                SettingsSection(title = "设置", content = {
+                    SettingsToggleItem(Icons.TwoTone.QueryStats, "记录打字统计", "关闭后停止计数，已有数据保留",
+                        checked = enabled, onCheckedChange = { enabled = it; TypingStats.setEnabled(context, it) })
+                })
+                Text(
+                    "只在本机计数，不记录输入内容，不联网。隐私输入/密码框不计数。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
         }
     }
+}
+
+/** 统计数据选项卡：导出当前统计，或加载一份之前导出的统计覆盖当前数据。 */
+@Composable
+private fun DataTransferCard(onExport: () -> Unit, onImport: () -> Unit) {
+    SettingsSection(title = "统计数据", content = {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("导出为纯文本，可直接阅读，也可再加载回来。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("加载会覆盖当前统计；文件无效或没有统计数据时保持不变。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                FilledTonalButton(onClick = onExport) { Text("导出统计") }
+                TextButton(onClick = onImport) { Text("加载统计") }
+            }
+        }
+    })
 }
 
 // ---------- 卡片 ----------
@@ -207,6 +222,9 @@ private fun TodayCard(stats: TypingStatsData, today: Int) {
                 MiniStat("${stats.streak(today)}", "连续天数", Modifier.weight(1f))
                 MiniStat(TypingStatsText.count(total), "累计字数", Modifier.weight(1f))
             }
+            Spacer(Modifier.height(8.dp))
+            StatRow("今日语音", "${TypingStatsText.count(stats.voiceChars(today))} 字")
+            StatRow("累计语音", "${TypingStatsText.count(stats.total[Day.VOICE_CHARS])} 字")
         }
     })
 }
@@ -223,55 +241,140 @@ private fun MiniStat(value: String, label: String, modifier: Modifier = Modifier
 @Composable
 private fun DailyCard(stats: TypingStatsData, today: Int) {
     var year by remember { mutableStateOf(false) }
-    val accent = MaterialTheme.colorScheme.primary
-    val empty = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
     SettingsSection(title = "每日字数", content = {
         Column(Modifier.padding(16.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Pill("近 30 天", !year) { year = false }
-                Pill("全年", year) { year = true }
-            }
+            RangePills(year) { year = it }
             Spacer(Modifier.height(12.dp))
-            if (!year) {
-                val values = (29 downTo 0).map { stats.chars(today - it) }
-                val max = values.max().coerceAtLeast(1)
-                Canvas(Modifier.fillMaxWidth().height(80.dp)) {
-                    val gap = 3.dp.toPx()
-                    val w = (size.width - gap * 29) / 30
-                    values.forEachIndexed { i, v ->
-                        val h = if (v == 0L) 2.dp.toPx() else (size.height * v / max).coerceAtLeast(3.dp.toPx())
-                        drawRoundRect(if (v == 0L) empty else accent, Offset(i * (w + gap), size.height - h), Size(w, h),
-                            CornerRadius(2.dp.toPx()))
-                    }
-                }
-                AxisLabels(listOf("30 天前", "今天"))
-                Text("单日最高 ${TypingStatsText.count(stats.bestDayChars)} 字", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-            } else {
-                // 像日历一样一列一周：53 列 × 7 行，最右一列是这周，颜色越深打得越多。
-                val weekday = Math.floorMod(today + 3, 7) // 1970-01-01 是星期四；0 = 星期一
-                val start = today - weekday - 52 * 7
-                val max = (start..today).maxOf { stats.chars(it) }.coerceAtLeast(1)
-                Canvas(Modifier.fillMaxWidth().aspectRatio(53f / 7f)) {
-                    val gap = 1.5.dp.toPx()
-                    val cell = (size.width - gap * 52) / 53
-                    for (d in start..today) {
-                        val col = (d - start) / 7
-                        val row = (d - start) % 7
-                        val v = stats.chars(d)
-                        val color = if (v == 0L) empty else accent.copy(alpha = 0.25f + 0.75f * v / max)
-                        drawRoundRect(color, Offset(col * (cell + gap), row * (cell + gap)), Size(cell, cell),
-                            CornerRadius(1.5.dp.toPx()))
-                    }
-                }
-                AxisLabels(listOf("一年前", "本周"))
-                val activeDays = (start..today).count { stats.chars(it) > 0 }
-                Text("近一年活跃 $activeDays 天", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-            }
+            ContributionHeatmap(
+                values = { stats.chars(it) },
+                today = today,
+                year = year,
+                summary = if (year) "近一年活跃 ${(0 until 365).count { stats.chars(today - it) > 0 }} 天"
+                else "单日最高 ${TypingStatsText.count(stats.bestDayChars)} 字",
+                valueLabel = "当日字数",
+            )
         }
     })
 }
+
+@Composable
+private fun DailyVoiceCard(stats: TypingStatsData, today: Int) {
+    var year by remember { mutableStateOf(false) }
+    SettingsSection(title = "每日语音", content = {
+        Column(Modifier.padding(16.dp)) {
+            RangePills(year) { year = it }
+            Spacer(Modifier.height(12.dp))
+            ContributionHeatmap(
+                values = { stats.voiceChars(it) },
+                today = today,
+                year = year,
+                summary = if (year) "近一年语音 ${TypingStatsText.count(stats.total[Day.VOICE_CHARS])} 字"
+                else "近 30 天语音 ${TypingStatsText.count((0 until 30).sumOf { stats.voiceChars(today - it) })} 字",
+                valueLabel = "当日语音",
+            )
+        }
+    })
+}
+
+@Composable
+private fun RangePills(year: Boolean, onChange: (Boolean) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Pill("近 30 天", !year) { onChange(false) }
+        Pill("全年", year) { onChange(true) }
+    }
+}
+
+/**
+ * GitHub 提交热力图：一列一周、每行一个星期几，最右一列是本周；颜色越深当天字数越多。
+ *
+ * 色块固定为小尺寸，不随屏幕宽度放大；点击色块显示当天数据，再点一次取消选中。
+ * [year] 为 false 时只看最近 30 天（约 5 周）。
+ */
+@Composable
+private fun ContributionHeatmap(
+    values: (Int) -> Long,
+    today: Int,
+    year: Boolean,
+    summary: String,
+    valueLabel: String,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val empty = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+    var selectedDay by remember(year) { mutableStateOf<Int?>(null) }
+    // 1970-01-01 是星期四；换算成 0 = 星期一。
+    val weekday = Math.floorMod(today + 3, 7)
+    val weeks = if (year) 53 else 5
+    val start = today - weekday - (weeks - 1) * 7
+    val max = (start..today).maxOf { values(it) }.coerceAtLeast(1)
+    val gap = if (year) 2.dp else 3.dp
+    // 色块固定为小尺寸：近 30 天 14dp，全年 11dp；全年 53 周放不下时横向滑动，不压缩到点不中。
+    val cell = if (year) 11.dp else 14.dp
+    Row(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(end = 4.dp).height(IntrinsicSize.Min),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            listOf("一", "", "三", "", "五", "", "日").forEach {
+                Text(it, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Column(
+            Modifier
+                .weight(1f)
+                .then(if (year) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+        ) {
+            for (row in 0 until 7) {
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    for (col in 0 until weeks) {
+                        val day = start + col * 7 + row
+                        if (day > today) {
+                            Spacer(Modifier.size(cell))
+                            continue
+                        }
+                        val value = values(day)
+                        // GitHub 提交热力图的四级色阶：按当天字数占区间最大值的比例分档。
+                        val color = when {
+                            value <= 0L -> empty
+                            value * 4 <= max -> accent.copy(alpha = 0.25f)
+                            value * 4 <= max * 2 -> accent.copy(alpha = 0.5f)
+                            value * 4 <= max * 3 -> accent.copy(alpha = 0.75f)
+                            else -> accent
+                        }
+                        Box(
+                            Modifier
+                                .size(cell)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(color)
+                                .then(
+                                    if (selectedDay == day) Modifier.border(
+                                        1.5.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(2.dp),
+                                    ) else Modifier
+                                )
+                                .semantics {
+                                    contentDescription = "${formatStatDay(day)} ${valueLabel} ${TypingStatsText.count(value)} 字"
+                                }
+                                .clickable { selectedDay = if (selectedDay == day) null else day }
+                        )
+                    }
+                }
+            }
+        }
+    }
+    AxisLabels(if (year) listOf("一年前", "本周") else listOf("约 30 天前", "今天"))
+    val selected = selectedDay
+    if (selected != null) {
+        Text("${formatStatDay(selected)} · ${valueLabel} ${TypingStatsText.count(values(selected))} 字",
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
+    }
+    Text(summary, style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+}
+
+/** 日序号 → 本地「yyyy-MM-dd」；1970-01-01 是第 0 天。 */
+private fun formatStatDay(dayIndex: Int): String =
+    java.time.LocalDate.ofEpochDay(dayIndex.toLong()).toString()
 
 @Composable
 private fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {

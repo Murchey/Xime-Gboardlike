@@ -786,7 +786,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         onSpectrumChanged = { spectrum ->
             voiceSpectrumState.value = spectrum
         },
-        onComposingWritten = { markInputBoxComposing() }
+        onComposingWritten = { markInputBoxComposing() },
+        onVoiceCommitted = { text ->
+            com.kingzcheung.xime.stats.TypingStats.onCommit(
+                text, isPaste = false, com.kingzcheung.xime.stats.TypingStatsData.Source.VOICE,
+            )
+        },
     )
 
     /**

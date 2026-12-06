@@ -49,6 +49,7 @@ class VoiceRecognitionHandlerFinishTest {
     private lateinit var mockMainHandler: Handler
 
     private lateinit var handler: VoiceRecognitionHandler
+    private val voiceCommitted = mutableListOf<String>()
 
     private val stateChanges = mutableListOf<InputUIState>()
     private var voiceCompleteCount = 0
@@ -85,6 +86,7 @@ class VoiceRecognitionHandlerFinishTest {
             getState = { InputUIState() },
             getInputConnection = { mockInputConnection },
             onVoiceComplete = { voiceCompleteCount++ },
+            onVoiceCommitted = { voiceCommitted.add(it) },
             managerFactory = { mockManager },
             mainHandler = mockMainHandler
         )
@@ -131,6 +133,35 @@ class VoiceRecognitionHandlerFinishTest {
         runTimeouts()
         verify(mockInputConnection, never()).commitText(eq("你好，"), eq(1))
         assertEquals(1, voiceCompleteCount)
+    }
+
+    @Test
+    fun `最终结果只统计一次完整上屏文本`() {
+        onPartial.invoke("你好")
+        handler.finishRecognition()
+        onResult.invoke("你好世界再见")
+
+        assertEquals(listOf("你好世界再见。"), voiceCommitted)
+    }
+
+    @Test
+    fun `超时兜底统计已识别的部分文本`() {
+        onPartial.invoke("你好")
+        handler.finishRecognition()
+        runTimeouts()
+
+        assertEquals(listOf("你好，"), voiceCommitted)
+    }
+
+    @Test
+    fun `内容已被外部消费时不产生语音统计`() {
+        wireFakeInputBox()
+        onPartial.invoke("你好")
+        fakeBoxText = ""
+
+        onResult.invoke("你好。")
+
+        assertTrue(voiceCommitted.isEmpty())
     }
 
     @Test

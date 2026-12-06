@@ -81,6 +81,8 @@ object TypingStats {
             dirty = true
             if (isPaste) { data.add(today, Day.PASTED, chars); clearPendingLocked(); return }
             data.add(today, Day.CHARS, chars)
+            // 语音字数已计入 CHARS，另记一份用于每日语音统计。
+            if (source == TypingStatsData.Source.VOICE) data.add(today, Day.VOICE_CHARS, chars)
             data.hours[hourOf(now)] += chars
             data.sources[source.ordinal] += chars
             val keyed = softKeyboard && source != TypingStatsData.Source.VOICE && source != TypingStatsData.Source.HANDWRITING

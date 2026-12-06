@@ -32,7 +32,9 @@ class TypingStatsData {
         const val ACTIVE_CHARS = 9
         /** 用屏幕键盘打出的字（不含语音、手写、实体键盘），算码长用。 */
         const val KEY_CHARS = 10
-        const val SIZE = 11
+        /** 语音上屏的字；已计入 [CHARS]，这里只用于单独统计每日语音字数。 */
+        const val VOICE_CHARS = 11
+        const val SIZE = 12
     }
 
     /** 输入方式，顺序就是存储顺序，只能往后加。 */
@@ -224,6 +226,9 @@ class TypingStatsData {
     // ---------- 给页面用的结果 ----------
 
     fun chars(dayIndex: Int): Long = days[dayIndex]?.get(Day.CHARS) ?: 0L
+
+    /** 某天语音上屏的字数；与当天 [chars] 是包含关系。 */
+    fun voiceChars(dayIndex: Int): Long = days[dayIndex]?.get(Day.VOICE_CHARS) ?: 0L
 
     /** 连续打字天数：今天或昨天还在打才算连着；今天还没打不算断。 */
     fun streak(today: Int): Int {

@@ -43,6 +43,26 @@ class TypingStatsCodecTest {
     }
 
     @Test
+    fun `语音字数随总字数保存并可按日读取`() {
+        val d = TypingStatsData()
+        d.add(3, TypingStatsData.Day.CHARS, 8)
+        d.add(3, TypingStatsData.Day.VOICE_CHARS, 5)
+
+        val back = TypingStatsData.decode(d.encode())
+        assertEquals(8L, back.chars(3))
+        assertEquals(5L, back.voiceChars(3))
+        assertEquals(5L, back.total[TypingStatsData.Day.VOICE_CHARS])
+        assertEquals(0L, back.voiceChars(4))
+    }
+
+    @Test
+    fun `旧格式缺少语音列时按零读取`() {
+        val old = TypingStatsData.decode("v=1\ntotal=8\nd3=8")
+        assertEquals(8L, old.chars(3))
+        assertEquals(0L, old.voiceChars(3))
+    }
+
+    @Test
     fun `编码以版本号开头`() {
         assertTrue(sample().encode().startsWith("v=1"))
     }
