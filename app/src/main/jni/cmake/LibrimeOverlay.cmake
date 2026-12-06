@@ -23,6 +23,18 @@ file(STRINGS "${LIBRIME_OVERLAY_DIR}/manifest.sha256" LIBRIME_OVERLAY_LINES
 set(LIBRIME_OVERLAY_TOTAL 0)
 set(LIBRIME_OVERLAY_ALREADY 0)
 
+# 换行归一化后算 SHA256。
+#
+# Windows 检出 CRLF、Linux（CI）检出 LF，同一份源码按字节算哈希会得到两个值，
+# 清单里的基线/改后哈希就对不上，configure 会直接 FATAL_ERROR（cmake 退出 1）。
+# 统一按 LF 计算，manifest 也只记录 LF 哈希，跨平台一致。
+function(librime_overlay_normalized_sha256 path out_var)
+  file(READ "${path}" content)
+  string(REPLACE "\r\n" "\n" content "${content}")
+  string(SHA256 sha "${content}")
+  set(${out_var} "${sha}" PARENT_SCOPE)
+endfunction()
+
 foreach(line IN LISTS LIBRIME_OVERLAY_LINES)
   string(STRIP "${line}" line)
   if(line STREQUAL "" OR line MATCHES "^#")
@@ -47,7 +59,7 @@ foreach(line IN LISTS LIBRIME_OVERLAY_LINES)
   if(NOT EXISTS "${target_file}")
     message(FATAL_ERROR "librime 覆盖层目标不存在：${target_file}（子模块未初始化？）")
   endif()
-  file(SHA256 "${target_file}" cur_sha)
+  librime_overlay_normalized_sha256("${target_file}" cur_sha)
   if(cur_sha STREQUAL patched_sha)
     math(EXPR LIBRIME_OVERLAY_ALREADY "${LIBRIME_OVERLAY_ALREADY} + 1")
     continue()
@@ -72,13 +84,13 @@ foreach(line IN LISTS LIBRIME_OVERLAY_LINES)
     OUTPUT_QUIET ERROR_QUIET)
   set(applied_by "patch")
   if(patch_result EQUAL 0)
-    file(SHA256 "${target_file}" new_sha)
+    librime_overlay_normalized_sha256("${target_file}" new_sha)
   endif()
   # 补丁失败、或补丁“成功”但结果不符（例如 -p 层级/换行差异）时，一律退回整文件副本。
   if(NOT patch_result EQUAL 0 OR NOT new_sha STREQUAL patched_sha)
     configure_file("${overlay_file}" "${target_file}" COPYONLY)
     set(applied_by "copy")
-    file(SHA256 "${target_file}" new_sha)
+    librime_overlay_normalized_sha256("${target_file}" new_sha)
   endif()
   if(NOT new_sha STREQUAL patched_sha)
     message(FATAL_ERROR "librime 覆盖层写入后哈希不符：${rel_path}（${applied_by}）")
