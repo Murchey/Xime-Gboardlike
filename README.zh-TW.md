@@ -291,3 +291,11 @@ GPLv3 License
 Copyright © 2026 Kingz Cheung
 
 "Xime" 名稱、Logo 及其他品牌資產**不屬於** GPLv3 開源授權範圍，詳見 [TRADEMARKS.md](TRADEMARKS.md)。
+
+## Star 趨勢
+
+<a href="https://star-history.com/#Murchey/Xime-Gboardlike&Date">
+  <img src="https://api.star-history.com/svg?repos=Murchey/Xime-Gboardlike&type=Date" alt="Star 趨勢圖" width="640">
+</a>
+
+<sub>圖表由 <a href="https://star-history.com">star-history.com</a> 產生，會自動更新。</sub>

@@ -292,3 +292,11 @@ GPLv3 License
 原 Xime 项目 © Kingz Cheung 与贡献者；本分支的新增修改同样以 GPLv3 发布，详见 [LICENSE](LICENSE)。
 
 "Xime" 名称、Logo 及其他品牌资产**不在** GPLv3 开源授权范围内，详见 [TRADEMARKS.md](TRADEMARKS.md)。
+
+## Star 趋势
+
+<a href="https://star-history.com/#Murchey/Xime-Gboardlike&Date">
+  <img src="https://api.star-history.com/svg?repos=Murchey/Xime-Gboardlike&type=Date" alt="Star 趋势图" width="640">
+</a>
+
+<sub>图表由 <a href="https://star-history.com">star-history.com</a> 生成，会自动更新。</sub>
