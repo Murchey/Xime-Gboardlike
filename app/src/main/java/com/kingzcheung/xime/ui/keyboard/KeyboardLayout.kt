@@ -1664,12 +1664,17 @@ private fun DeleteCell(env: QwertyRowEnv, modifier: Modifier) {
     val delDown = delBinding?.swipeDown ?: KeyAction(GestureAction.UNDO_CLEAR, label = tr(R.string.s_xiahuachehui))
     val delLeft = delBinding?.swipeLeft ?: KeyAction(GestureAction.COMMAND, "clear_composition")
     val delRight = delBinding?.swipeRight ?: KeyAction(GestureAction.COMMAND, "clear_composition")
+    // 记录退格键的真实矩形：候选展开页要把删除键摆到同一位置（各布局行数不同，
+    // 26 键在第 3 行、14/17/18 键在最底行，只能实测，不能按权重推算）
+    val cellModifier = modifier.onGloballyPositioned {
+        KeyboardGeometry.deleteKeyBoundsPx = it.boundsInRoot()
+    }
     SwipeableIconKeyButton(
         icon = rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace),
         onClick = { invokeKeyAction(delTap, env.onKeyPress, env.onCommitText, env.onGestureAction) },
         backgroundColor = env.specialKeyBackgroundColor,
         iconColor = env.specialKeyTextColor,
-        modifier = modifier,
+        modifier = cellModifier,
         a11yDescription = tr(R.string.s_tuige),
         swipeText = delRight.label.ifEmpty { tr(R.string.s_qingkong) },
         onSwipe = { invokeKeyAction(delRight, env.onKeyPress, env.onCommitText, env.onGestureAction) },

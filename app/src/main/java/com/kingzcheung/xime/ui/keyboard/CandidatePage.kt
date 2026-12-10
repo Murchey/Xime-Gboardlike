@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -53,8 +54,12 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -136,6 +141,9 @@ data class CandidatePageState(
      *  false 保持竖屏固定 46dp 方块——固定尺寸在悬浮矮卡片下放不下会整体溢出，
      *  最底部的回车键被卡片圆角裁掉一半 */
     val rightRailEqualSplit: Boolean = false,
+    /** 主键盘退格键的实测矩形（窗口坐标 px，由键盘侧回传）。非空时右栏删除键
+     *  按该矩形摆放，其余三键在剩余空间分布——各布局行数不同，只有实测才对齐。 */
+    val backspaceRectPx: Rect? = null,
 )
 
 /**
@@ -190,7 +198,8 @@ fun CandidatePage(
 ) {
     // 布局按父容器真实宽度自适应（悬浮卡片/键盘收窄/分屏的容器宽 ≠ 屏幕宽），
     // 不读屏幕方向：宽容器（横屏全屏）左右栏更紧凑，其余按竖屏形态
-    BoxWithConstraints(modifier = modifier) {
+    var pageOrigin by remember { mutableStateOf(Offset.Zero) }
+    BoxWithConstraints(modifier = modifier.onGloballyPositioned { pageOrigin = it.positionInRoot() }) {
         val isWide = maxWidth >= WIDE_CONTAINER_WIDTH
 
     val leftRailWidth = if (isWide) 48.dp else 40.dp
@@ -205,6 +214,8 @@ fun CandidatePage(
     // 左栏面板阴影：九键左栏面板带 crispShadow 底衬（主题开阴影时），展开页同参复刻，
     // 否则两处面板的背景色深不一致（键盘态有暗边、展开态纯平）
     val density = LocalDensity.current
+    // 页高（px）：右栏槽位按它判断删除键下方还剩多少空间
+    val pageHeightPx = with(density) { maxHeight.toPx() }
     val railShadowModifier = remember(
         state.railShadowEnabled, state.railShadowElevationDp, state.railShadowRadiusDp,
         density, keyBg
@@ -475,7 +486,11 @@ fun CandidatePage(
                     )
                     .weight(1f)
             else Modifier.size(46.dp)
-            Column(
+            if (state.backspaceRectPx != null) {
+                // 删除键改由页级覆盖层按主键盘退格键的实测矩形摆放（见页面底部 overlay），
+                // 这里只占位，保持中栏宽度与键盘态一致。
+                Spacer(Modifier.width(rightRailWidth))
+            } else Column(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(if (t9RightRail) state.rightRailWidthDp.dp else rightRailWidth)
@@ -543,6 +558,75 @@ fun CandidatePage(
                         tint = state.textColor,
                         modifier = Modifier.size(20.dp)
                     )
+                }
+            }
+        }
+
+        val bsRect = state.backspaceRectPx
+        if (bsRect != null) {
+            // 删除键与主键盘退格键同位置：按实测矩形摆放，其余三键占剩余空间
+            val slots = CandidatePageRules.rightRailSlots(
+                deleteLeft = bsRect.left - pageOrigin.x,
+                deleteTop = bsRect.top - pageOrigin.y,
+                deleteWidth = bsRect.width,
+                deleteHeight = bsRect.height,
+                pageHeight = pageHeightPx,
+                gap = with(density) { 4.dp.toPx() },
+                minKeyHeight = with(density) { 28.dp.toPx() },
+            )
+            Box(Modifier.fillMaxSize()) {
+                slots.forEach { slot ->
+                    RailKey(
+                        onClick = {
+                            when (slot.kind) {
+                                CandidatePageRules.RailSlot.Kind.DELETE -> callbacks.onDelete?.invoke()
+                                CandidatePageRules.RailSlot.Kind.PAGE_UP -> {
+                                    onHapticFeedback?.invoke()
+                                    scrollPage(-1)
+                                }
+                                CandidatePageRules.RailSlot.Kind.PAGE_DOWN -> {
+                                    onHapticFeedback?.invoke()
+                                    scrollPage(1)
+                                }
+                                CandidatePageRules.RailSlot.Kind.ENTER -> callbacks.onEnter?.invoke()
+                            }
+                        },
+                        keyBg = keyBg,
+                        modifier = Modifier
+                            .offset(
+                                x = with(density) { slot.x.toDp() },
+                                y = with(density) { slot.y.toDp() },
+                            )
+                            .size(
+                                with(density) { slot.width.toDp() },
+                                with(density) { slot.height.toDp() },
+                            ),
+                        enabled = when (slot.kind) {
+                            CandidatePageRules.RailSlot.Kind.DELETE -> callbacks.onDelete != null
+                            CandidatePageRules.RailSlot.Kind.PAGE_UP -> listState.canScrollBackward
+                            CandidatePageRules.RailSlot.Kind.PAGE_DOWN -> listState.canScrollForward
+                            CandidatePageRules.RailSlot.Kind.ENTER -> callbacks.onEnter != null
+                        },
+                    ) {
+                        Icon(
+                            imageVector = when (slot.kind) {
+                                CandidatePageRules.RailSlot.Kind.DELETE -> Icons.AutoMirrored.Filled.Backspace
+                                CandidatePageRules.RailSlot.Kind.PAGE_UP -> Icons.Filled.KeyboardArrowUp
+                                CandidatePageRules.RailSlot.Kind.PAGE_DOWN -> Icons.Filled.KeyboardArrowDown
+                                CandidatePageRules.RailSlot.Kind.ENTER -> Icons.AutoMirrored.Filled.KeyboardReturn
+                            },
+                            contentDescription = tr(
+                                when (slot.kind) {
+                                    CandidatePageRules.RailSlot.Kind.DELETE -> R.string.s_tuige
+                                    CandidatePageRules.RailSlot.Kind.PAGE_UP -> R.string.s_shangyiye
+                                    CandidatePageRules.RailSlot.Kind.PAGE_DOWN -> R.string.s_xiayiye
+                                    CandidatePageRules.RailSlot.Kind.ENTER -> R.string.s_huiche
+                                }
+                            ),
+                            tint = state.textColor,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }

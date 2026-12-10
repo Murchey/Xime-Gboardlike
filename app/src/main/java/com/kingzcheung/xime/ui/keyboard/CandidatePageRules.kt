@@ -79,4 +79,54 @@ object CandidatePageRules {
             .filter { !singleCharOnly || it.value.text.length == 1 }
             .map { it.index to it.value }
     }
+
+    /** 右栏一个按键槽位：页内像素坐标（左上角 + 尺寸）。 */
+    data class RailSlot(val kind: Kind, val x: Float, val y: Float, val width: Float, val height: Float) {
+        enum class Kind { DELETE, PAGE_UP, PAGE_DOWN, ENTER }
+    }
+
+    /**
+     * 右栏槽位：删除键落在主键盘退格键的实测矩形上，其余三键在剩余空间内分布。
+     *
+     * 各布局行数不同（26 键退格在第 3 行共 4 行，14/17/18 键在最底行），
+     * 所以只能按实测矩形摆，不能按权重推算。删除键下方放得下就把回车放下面
+     * （对齐键盘底行的回车位置），放不下时三键都排在删除键上方。
+     */
+    fun rightRailSlots(
+        deleteLeft: Float,
+        deleteTop: Float,
+        deleteWidth: Float,
+        deleteHeight: Float,
+        pageHeight: Float,
+        gap: Float,
+        minKeyHeight: Float,
+    ): List<RailSlot> {
+        if (deleteWidth <= 0f || deleteHeight <= 0f || pageHeight <= 0f) return emptyList()
+        val below = (pageHeight - (deleteTop + deleteHeight)).coerceAtLeast(0f)
+        val above = deleteTop.coerceAtLeast(0f)
+        val enterBelow = below >= deleteHeight * 0.75f
+        val stacked = if (enterBelow) 2 else 3
+        val keyHeight = ((above - gap * (stacked - 1)) / stacked)
+            .coerceIn(minKeyHeight.coerceAtMost(deleteHeight), deleteHeight)
+        val blockHeight = keyHeight * stacked + gap * (stacked - 1)
+        val start = ((above - blockHeight) / 2f).coerceAtLeast(0f)
+
+        val out = ArrayList<RailSlot>(4)
+        out += RailSlot(RailSlot.Kind.DELETE, deleteLeft, deleteTop, deleteWidth, deleteHeight)
+        val order = if (enterBelow) {
+            listOf(RailSlot.Kind.PAGE_UP, RailSlot.Kind.PAGE_DOWN)
+        } else {
+            listOf(RailSlot.Kind.PAGE_UP, RailSlot.Kind.PAGE_DOWN, RailSlot.Kind.ENTER)
+        }
+        order.forEachIndexed { i, kind ->
+            out += RailSlot(kind, deleteLeft, start + i * (keyHeight + gap), deleteWidth, keyHeight)
+        }
+        if (enterBelow) {
+            val h = keyHeight.coerceAtMost(below - gap)
+            if (h > 0f) {
+                out += RailSlot(RailSlot.Kind.ENTER, deleteLeft, deleteTop + deleteHeight + gap, deleteWidth, h)
+            }
+        }
+        return out
+    }
 }

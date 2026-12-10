@@ -937,6 +937,8 @@ fun KeyboardView(
                         railSelectedPinyinIndex = railSelectedPinyinIndex,
                         railAccentColor = accentColor,
                         rightRailEqualSplit = CandidatePageRules.rightRailEqualSplit(state.isFloatingMode),
+                        // 删除键与主键盘退格键同位置：用键盘渲染时实测的矩形
+                        backspaceRectPx = KeyboardGeometry.deleteKeyBoundsPx,
                     ),
                     callbacks = CandidatePageCallbacks(
                         onCandidateSelect = { entry ->
