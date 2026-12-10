@@ -20,13 +20,20 @@ import kotlinx.coroutines.withContext
  */
 object RimeDeploymentState {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Any()
 
     private val _deploying = MutableStateFlow(false)
     /** true 表示正在编译词库；键盘据此显示 loading 提示。 */
     val deploying: StateFlow<Boolean> = _deploying.asStateFlow()
 
+    /** 编译期间用户又选了一次方案：等当前这次结束再跑，不能直接丢弃。 */
+    private var pending: Pair<List<String>, (Boolean) -> Unit>? = null
+
     /**
-     * 启用 [schemaIds] 并部署。已经在部署时不重复启动。
+     * 启用 [schemaIds] 并部署。
+     *
+     * 正在部署时不丢弃新请求，而是记下来等这次跑完再执行——否则用户改选方案
+     * （例如从 26 键改成小鹤双拼）会被静默忽略，键盘仍停在旧方案上。
      * [onFinished] 在主线程回调，页面已销毁时不要依赖它做界面操作。
      */
     fun deployAsync(
@@ -34,17 +41,36 @@ object RimeDeploymentState {
         schemaIds: List<String>,
         onFinished: (Boolean) -> Unit = {},
     ) {
-        if (_deploying.value) return
-        _deploying.value = true
         val appContext = context.applicationContext
-        scope.launch {
-            val ok = runCatching {
-                SchemaManager.setEnabledSchemas(appContext, schemaIds)
-                SettingsPreferences.setCurrentSchema(appContext, schemaIds.last())
-                RimeConfigHelper.deployInstalledSchema(appContext)
-            }.getOrDefault(false)
-            _deploying.value = false
-            withContext(Dispatchers.Main) { onFinished(ok) }
+        synchronized(lock) {
+            if (_deploying.value) {
+                pending = schemaIds to onFinished
+                return
+            }
+            _deploying.value = true
+        }
+        scope.launch { run(appContext, schemaIds, onFinished) }
+    }
+
+    private suspend fun run(
+        appContext: Context,
+        schemaIds: List<String>,
+        onFinished: (Boolean) -> Unit,
+    ) {
+        val ok = runCatching {
+            SchemaManager.setEnabledSchemas(appContext, schemaIds)
+            SettingsPreferences.setCurrentSchema(appContext, schemaIds.last())
+            RimeConfigHelper.deployInstalledSchema(appContext)
+        }.getOrDefault(false)
+        val next = synchronized(lock) {
+            val queued = pending
+            pending = null
+            if (queued == null) _deploying.value = false
+            queued
+        }
+        withContext(Dispatchers.Main) { onFinished(ok) }
+        if (next != null) {
+            scope.launch { run(appContext, next.first, next.second) }
         }
     }
 }

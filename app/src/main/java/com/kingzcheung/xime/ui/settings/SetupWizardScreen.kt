@@ -144,16 +144,21 @@ fun SetupWizardScreen(
                 )
                 SetupStep.SwitchToIme -> SwitchToImeStep(
                     onCompleted = {
-                        // 将当前方案设为第一个已启用的方案
-                        // 否则 currentSchema 保持默认值 "wubi86"，
-                        // 用户可能根本没启用 wubi86，导致键盘无法输入中文
+                        // 只在「当前方案无效」时才兜底选第一个：用户刚在第二步选过
+                        // 小鹤双拼这类方案，这里再无条件改成 enabled.first() 会把它
+                        // 覆盖回简体全拼（键盘上仍显示「简体全拼」的根因）。
                         val enabled = SchemaManager.getEnabledSchemas(context)
-                        if (enabled.isNotEmpty()) {
+                        val current = SettingsPreferences.getCurrentSchema(context)
+                        if (enabled.isNotEmpty() && current !in enabled) {
                             SettingsPreferences.setCurrentSchema(context, enabled.first())
                         }
                         SettingsPreferences.setSetupCompleted(context, true)
-                        SettingsPreferences.setDeploymentDone(context, true)
-                        RimeConfigHelper.storeDeploymentHash(context)
+                        // 后台还在编译时不要抢着写「部署完成」和部署 hash：
+                        // 那会把半成品当成已完成，编译结束后也不会再补。
+                        if (!RimeDeploymentState.deploying.value) {
+                            SettingsPreferences.setDeploymentDone(context, true)
+                            RimeConfigHelper.storeDeploymentHash(context)
+                        }
                         onCompleted()
                     }
                 )
