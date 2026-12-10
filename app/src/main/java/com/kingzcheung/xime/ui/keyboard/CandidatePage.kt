@@ -264,10 +264,13 @@ fun CandidatePage(
             .fillMaxSize()
             .background(state.backgroundColor)
     ) {
+        // 主区与删除键覆盖层同处一个 Box：覆盖层要按页坐标绝对定位，
+        // 不能再作为 Column 的直接子项参与高度分配（fillMaxSize 会把带 weight 的
+        // 主区挤成 0 高，导致候选一个字都不显示）。
+        Box(Modifier.fillMaxWidth().weight(1f)) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
                 // 垂直边距下放各栏：左栏用 leftRailInsetDp（九键对其键盘左栏面板的
                 // keySpacingY 缩进，切换展开/收起时左栏不跳位），中/右栏保持 6dp 原视觉。
                 // start/end 4dp 对齐九键键盘根容器的 start/end 4dp 边距（左右栏背景的
@@ -629,6 +632,7 @@ fun CandidatePage(
                     }
                 }
             }
+        }
         }
 
         // 底部留白
