@@ -495,17 +495,22 @@ object KeyboardThemes {
         ),
         buildTheme(
             id = "endfield", name = "终末地",
+            // 终末地：纸/墨中性色 + 信号黄强调，按用户导出的 color-scheme 对齐
             light = ThemePalette(
-                background = Color(0xFFFFFFFF), key = Color(0xFFE7E8EA),
-                keyText = Color(0xFF1F1B12), candidateText = Color(0xFF1E1F21),
-                accent = Color(0xFF202124), selectedText = Color(0xFF947600), container = Color(0xFFEED001),
-                specialKey = Color(0xFFEED001),
+                background = Color(0xFFE6E7EB), key = Color(0xFFFFFFFF),
+                keyText = Color(0xFF1E1F21), candidateText = Color(0xFF1E1F21),
+                accent = Color(0xFF202124), selectedText = Color(0xFF202124),
+                container = Color(0xFFD5D6D8), specialKey = Color(0xFFD5D6D8),
+                functionKey = Color(0xFFD5D6D8),
+                accentKeyBg = Color(0xFF202124), accentKeyText = Color(0xFFFFFFFF),
             ),
             dark = ThemePalette(
-                background = Color(0xFF000000), key = Color(0xFF38393B),
-                keyText = Color(0xFFFFFCEC), candidateText = Color(0xFFF1F3F4),
-                accent = Color(0xFFFFCC00), selectedText = Color(0xFFE8C000), container = Color(0xFFBF9C00),
-                specialKey = Color(0xFFBF9C00),
+                background = Color(0xFF141515), key = Color(0xFF38393B),
+                keyText = Color(0xFFFFFFFF), candidateText = Color(0xFFF1F3F4),
+                accent = Color(0xFFFFCC00), selectedText = Color(0xFFFFCC00),
+                container = Color(0xFF494A4C), specialKey = Color(0xFF494A4C),
+                functionKey = Color(0xFF494A4C),
+                accentKeyBg = Color(0xFFFFCC00), accentKeyText = Color(0xFF202124),
             ),
         ),
         buildTheme(
