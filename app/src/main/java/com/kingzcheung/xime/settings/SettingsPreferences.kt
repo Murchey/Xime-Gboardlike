@@ -15,6 +15,7 @@ object SettingsPreferences {
     private const val KEY_BUILTIN_SCHEMAS_MERGED = "builtin_schemas_merged"
     private const val KEY_PENDING_DICT_MERGE = "pending_dict_merge"
     private const val KEY_DEPLOYMENT_HASH = "deployment_hash"
+private const val KEY_DEPLOYED_VERSION_CODE = "deployed_version_code"
     private const val KEY_RIME_ASSETS_VERSION = "rime_assets_version"
     private const val KEY_SETUP_COMPLETED = "setup_completed"
     private const val KEY_DARK_MODE = "dark_mode"
@@ -355,6 +356,21 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
 
     fun setPendingDictMerge(context: Context, pending: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_PENDING_DICT_MERGE, pending).apply()
+    }
+
+    /**
+     * 上次成功完成部署的 versionCode（0 = 从未记录）。
+     *
+     * 升级 APK 后 assets 可能覆盖方案文件，而部署 hash 只看文件内容、看不出
+     * 「换了版本」；用它标记一次「升级后必须重新校验产物」，避免用户装完新版
+     * 还要自己去设置页手动部署。
+     */
+    fun getDeployedVersionCode(context: Context): Int {
+        return getPrefs(context).getInt(KEY_DEPLOYED_VERSION_CODE, 0)
+    }
+
+    fun setDeployedVersionCode(context: Context, versionCode: Int) {
+        getPrefs(context).edit().putInt(KEY_DEPLOYED_VERSION_CODE, versionCode).apply()
     }
 
     fun getDeploymentHash(context: Context): String {

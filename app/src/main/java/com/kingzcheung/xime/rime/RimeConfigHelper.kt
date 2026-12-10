@@ -179,6 +179,16 @@ object RimeConfigHelper {
             if (broken.isNotEmpty()) {
                 FileLogger.w(TAG, "Unparsable schema file(s): " + broken.joinToString())
             }
+            // 升级后强制重新校验一次：assets 可能覆盖了方案文件，而部署 hash 只看文件
+            // 内容，若覆盖后内容恰好一致（或增量没触发）就会沿用旧产物，用户表现为
+            // 「更新完方案要重新部署」。不清 build，仍走增量维护，避免每次升级全量重编。
+            val appVersion = appVersionCode(context)
+            val versionUpgraded = appVersion > 0 &&
+                SettingsPreferences.getDeployedVersionCode(context) != appVersion
+            if (versionUpgraded) {
+                FileLogger.i(TAG, "App updated to $appVersion, forcing deployment check")
+                SettingsPreferences.setDeploymentHash(context, "")
+            }
             // 刚补回基础文件：旧 hash 与产物已不可信，强制重编
             if (ensureBuiltinBaseFiles(context) > 0) SettingsPreferences.setDeploymentHash(context, "")
             // assets 补建可能把用户 schema 覆盖回内置版本，这里再自愈一次才算真正生效
@@ -201,6 +211,7 @@ object RimeConfigHelper {
                 SettingsPreferences.setDeploymentDone(context, true)
                 // 老版本升级上来的用户 build 里可能残留未启用方案的产物，这里补一次清理
                 pruneUnusedSchemaArtifacts(context)
+                if (appVersion > 0) SettingsPreferences.setDeployedVersionCode(context, appVersion)
                 return true
             }
             if (missingBefore.isNotEmpty()) {
@@ -245,6 +256,10 @@ object RimeConfigHelper {
             pruneUnusedSchemaArtifacts(context)
             storeDeploymentHash(context)
             SettingsPreferences.setDeploymentDone(context, stillMissing.isEmpty())
+            // 部署成功才记录版本：失败时下次启动会再试一次，不需要用户手动部署
+            if (appVersion > 0 && stillMissing.isEmpty()) {
+                SettingsPreferences.setDeployedVersionCode(context, appVersion)
+            }
             if (stillMissing.isNotEmpty()) {
                 FileLogger.e(
                     TAG,
@@ -543,6 +558,11 @@ object RimeConfigHelper {
             }
         }
     }
+
+    /** 当前 APK 的 versionCode；取不到时返回 0（不参与升级判定）。 */
+    private fun appVersionCode(context: Context): Int = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
+    }.getOrDefault(0)
 
     private fun computeDeploymentHash(context: Context): String {
         val rimeDir = SchemaManager.getRimeDir(context)

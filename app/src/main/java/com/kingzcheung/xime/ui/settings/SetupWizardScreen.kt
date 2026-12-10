@@ -14,6 +14,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.rime.RimeConfigHelper
+import com.kingzcheung.xime.rime.RimeDeploymentState
 import com.kingzcheung.xime.rime.RimeEngine
 import com.kingzcheung.xime.settings.SchemaManager
 import com.kingzcheung.xime.settings.SettingsPreferences
@@ -88,6 +97,7 @@ private fun Modifier.wizardButton(): Modifier =
 fun SetupWizardScreen(
     visible: Boolean = true,
     onNavigateToSchemaSettings: () -> Unit,
+    onNavigateToLayoutSettings: () -> Unit = onNavigateToSchemaSettings,
     onCompleted: () -> Unit
 ) {
     var currentStep by remember { mutableStateOf(SetupStep.EnableIme) }
@@ -104,6 +114,13 @@ fun SetupWizardScreen(
     LaunchedEffect(visible) {
         if (visible) {
             enabledSchemas.value = SchemaManager.getEnabledSchemas(context)
+            // 走「我自己选」去了方案管理页，回来时已选好方案：直接进下一步，
+            // 不让用户再点一次卡片（那会把他在设置页的选择覆盖掉）。
+            if (hasBeenToSettings && enabledSchemas.value.isNotEmpty() &&
+                currentStep == SetupStep.SelectSchemas
+            ) {
+                currentStep = SetupStep.SwitchToIme
+            }
         }
     }
 
@@ -114,37 +131,15 @@ fun SetupWizardScreen(
                 SetupStep.EnableIme -> EnableImeStep(
                     onNext = { currentStep = SetupStep.SelectSchemas }
                 )
-                SetupStep.SelectSchemas -> SelectSchemasStep(
-                    enabledSchemas = enabledSchemas.value,
-                    deployReminder = deployReminder,
+                SetupStep.SelectSchemas -> ChooseUsageStep(
                     onNavigateToSchemaSettings = {
                         hasBeenToSettings = true
-                        deployReminder = null
                         onNavigateToSchemaSettings()
                     },
-                    onNext = {
+                    onNavigateToLayoutSettings = onNavigateToLayoutSettings,
+                    onDeployed = {
                         enabledSchemas.value = SchemaManager.getEnabledSchemas(context)
-                        if (enabledSchemas.value.isNotEmpty()) {
-                            // 先给一句"正在检查/尚未部署"的提示：isDeploymentComplete 要读大词库，
-                            // 全新安装首次部署可能要几分钟，期间按钮点了没有任何反馈，用户会以为卡死。
-                            deployReminder = tr(R.string.s_fanganyixuanze_danshangweibush_80e59)
-                            // isDeploymentComplete 内部计算部署 hash（读取大词库文件），
-                            // 移到 IO 线程避免主线程卡顿
-                            scope.launch {
-                                val complete = withContext(Dispatchers.IO) {
-                                    RimeConfigHelper.isDeploymentComplete(context)
-                                }
-                                if (!complete) {
-                                    deployReminder = tr(R.string.s_fanganyixuanze_danshangweibush_80e59)
-                                } else {
-                                    deployReminder = null
-                                    currentStep = SetupStep.SwitchToIme
-                                }
-                            }
-                        } else {
-                            deployReminder = null
-                            currentStep = SetupStep.SwitchToIme
-                        }
+                        currentStep = SetupStep.SwitchToIme
                     }
                 )
                 SetupStep.SwitchToIme -> SwitchToImeStep(
@@ -530,63 +525,260 @@ private fun checkImeEnabled(context: Context): Boolean {
     return imm.enabledInputMethodList.any { it.packageName == context.packageName }
 }
 
+/** 一级「使用方式」：拼音 / 五笔 / 自己选。 */
+private enum class UsageFamily { PINYIN, WUBI }
+
+/** 抽屉里的一个可选项：启用哪几个方案、显示什么名字。 */
+private data class SchemeChoice(
+    val schemaIds: List<String>,
+    val label: String,
+    val desc: String,
+)
+
+/** 双拼方案：内置 7 个，全列出来让用户选。 */
+private val SHUANGPIN_CHOICES = listOf(
+    SchemeChoice(listOf("double_pinyin"), "自然码双拼", "最常用的双拼方案"),
+    SchemeChoice(listOf("double_pinyin_flypy"), "小鹤双拼", "键位分布均衡，社区活跃"),
+    SchemeChoice(listOf("double_pinyin_mspy"), "微软双拼", "Windows 微软拼音同款"),
+    SchemeChoice(listOf("double_pinyin_abc"), "智能 ABC 双拼", "老牌方案，习惯者多"),
+    SchemeChoice(listOf("double_pinyin_jiajia"), "加加双拼", "加加输入法同款"),
+    SchemeChoice(listOf("double_pinyin_sogou"), "搜狗双拼", "搜狗输入法同款"),
+    SchemeChoice(listOf("double_pinyin_ziguang"), "紫光双拼", "清华紫光同款"),
+)
+
+/**
+ * 第二步：问清用户主要用哪种方式输入，展开抽屉给进阶选项，确定后自动部署。
+ *
+ * 拼音抽屉：键位布局三选一（26 键 / 九键 / 其他键位）+ 双拼方案（二级弹窗，7 个全列）。
+ * 五笔抽屉：五笔 86 / 五笔 98 直接列出，混输与繁体收在「展开更多」里。
+ */
 @Composable
-private fun SelectSchemasStep(
-    enabledSchemas: List<String>,
-    deployReminder: String? = null,
+private fun ChooseUsageStep(
     onNavigateToSchemaSettings: () -> Unit,
-    onNext: () -> Unit
+    onNavigateToLayoutSettings: () -> Unit,
+    onDeployed: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var family by remember { mutableStateOf<UsageFamily?>(null) }
+    var choice by remember { mutableStateOf<SchemeChoice?>(null) }
+    var moreExpanded by remember { mutableStateOf(false) }
+    var shuangpinOpen by remember { mutableStateOf(false) }
+    var deploying by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+
+    val pinyin26 = SchemeChoice(listOf("rime_ice"), "26 键全拼", "标准 QWERTY 全键盘")
+    val pinyinT9 = SchemeChoice(listOf("rime_ice", "t9"), "中文九键", "九宫格数字键，需编译全拼词库")
+    val wubi86 = SchemeChoice(
+        listOf("wubi86"),
+        tr(R.string.s_setup_scheme_wubi86),
+        tr(R.string.s_setup_scheme_wubi_desc),
+    )
+    val wubi98 = SchemeChoice(listOf("wubi98"), "五笔 98", "98 版字根与编码")
+
+    fun deploy(c: SchemeChoice) {
+        choice = c
+        failed = false
+        // 部署挂在应用级作用域上跑：用户点完就能离开这一页，不用盯着等编译。
+        // 编译期间拉起键盘会显示 loading（见 RimeDeploymentState.deploying）。
+        RimeDeploymentState.deployAsync(context, c.schemaIds)
+        onDeployed()
+    }
+
+    if (deploying) {
+        CircularProgressIndicator()
+        Spacer(Modifier.height(20.dp))
+        Text(
+            text = tr(R.string.s_setup_deploying),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        return
+    }
+
     Text(
-        text = SetupStep.SelectSchemas.stepTitle,
+        text = tr(R.string.s_setup_choose_title),
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.SemiBold
     )
     Spacer(Modifier.height(12.dp))
     Text(
-        text = tr(R.string.s_dianjixiafanganniuqianwangshez_77d28),
+        text = tr(R.string.s_setup_choose_summary),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center
     )
-    Spacer(Modifier.height(4.dp))
-    Text(
-        text = tr(R.string.s_qingzhishaoxuanzeyigefanganhou_e4dfa),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center
-    )
-    Spacer(Modifier.height(32.dp))
+    Spacer(Modifier.height(24.dp))
 
-    Button(
-        onClick = { onNavigateToSchemaSettings() },
-        modifier = Modifier.wizardButton()
-    ) {
-        Text(tr(R.string.s_qushezhixuanzefangan))
-    }
-
-    if (enabledSchemas.isNotEmpty()) {
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = tr(R.string.s_yixuanze_gefangan, enabledSchemas.size),
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold
-        )
-        if (deployReminder != null) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = deployReminder,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center
-            )
+    FamilyCard(
+        title = tr(R.string.s_setup_scheme_pinyin),
+        desc = tr(R.string.s_setup_scheme_pinyin_desc),
+        selected = family == UsageFamily.PINYIN,
+        onClick = {
+            family = if (family == UsageFamily.PINYIN) null else UsageFamily.PINYIN
+            choice = pinyin26
+            moreExpanded = false
         }
-        Spacer(Modifier.height(16.dp))
+    )
+    if (family == UsageFamily.PINYIN) {
+        AdvancedDrawer {
+            Text(tr(R.string.s_setup_layout_label), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            SchemeRow(pinyin26.label, pinyin26.desc, choice == pinyin26) { choice = pinyin26 }
+            SchemeRow(pinyinT9.label, pinyinT9.desc, choice == pinyinT9) { choice = pinyinT9 }
+            SchemeRow(
+                tr(R.string.s_setup_layout_other),
+                tr(R.string.s_setup_layout_other_desc),
+                selected = false,
+            ) { onNavigateToLayoutSettings() }
+            Spacer(Modifier.height(8.dp))
+            SchemeRow(
+                tr(R.string.s_setup_shuangpin),
+                tr(R.string.s_setup_shuangpin_desc),
+                selected = choice?.schemaIds?.firstOrNull()?.startsWith("double_pinyin") == true,
+            ) { shuangpinOpen = true }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    FamilyCard(
+        title = tr(R.string.s_setup_scheme_wubi),
+        desc = tr(R.string.s_setup_scheme_wubi_desc),
+        selected = family == UsageFamily.WUBI,
+        onClick = {
+            family = if (family == UsageFamily.WUBI) null else UsageFamily.WUBI
+            choice = wubi86
+            moreExpanded = false
+        }
+    )
+    if (family == UsageFamily.WUBI) {
+        AdvancedDrawer {
+            SchemeRow(wubi86.label, wubi86.desc, choice == wubi86) { choice = wubi86 }
+            SchemeRow(wubi98.label, wubi98.desc, choice == wubi98) { choice = wubi98 }
+            if (moreExpanded) {
+                SchemeRow(tr(R.string.s_setup_scheme_wubi_mix), tr(R.string.s_setup_scheme_wubi_mix_desc), false) {
+                    choice = SchemeChoice(listOf("wubi86_pinyin"), tr(R.string.s_setup_scheme_wubi_mix),
+                        tr(R.string.s_setup_scheme_wubi_mix_desc))
+                }
+                SchemeRow(tr(R.string.s_setup_scheme_wubi_trad), tr(R.string.s_setup_scheme_wubi_trad_desc), false) {
+                    choice = SchemeChoice(listOf("wubi86_trad"), tr(R.string.s_setup_scheme_wubi_trad),
+                        tr(R.string.s_setup_scheme_wubi_trad_desc))
+                }
+                SchemeRow(
+                    tr(R.string.s_setup_scheme_wubi_trad_pinyin),
+                    tr(R.string.s_setup_scheme_wubi_trad_pinyin_desc), false,
+                ) {
+                    choice = SchemeChoice(listOf("wubi86_trad_pinyin"),
+                        tr(R.string.s_setup_scheme_wubi_trad_pinyin),
+                        tr(R.string.s_setup_scheme_wubi_trad_pinyin_desc))
+                }
+            }
+            TextButton(onClick = { moreExpanded = !moreExpanded }) {
+                Text(tr(if (moreExpanded) R.string.s_setup_less else R.string.s_setup_more))
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    FamilyCard(
+        title = tr(R.string.s_setup_scheme_custom),
+        desc = tr(R.string.s_setup_scheme_custom_desc),
+        selected = false,
+        onClick = onNavigateToSchemaSettings
+    )
+
+    if (family != null) {
+        Spacer(Modifier.height(24.dp))
         Button(
-            onClick = onNext,
+            onClick = { choice?.let { deploy(it) } },
             modifier = Modifier.wizardButton()
         ) {
-            Text(tr(R.string.s_xiayibu))
+            Text(tr(R.string.s_setup_confirm))
+        }
+    }
+
+    if (failed) {
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = tr(R.string.s_setup_deploy_failed),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            textAlign = TextAlign.Center
+        )
+    }
+
+    if (shuangpinOpen) {
+        AlertDialog(
+            onDismissRequest = { shuangpinOpen = false },
+            title = { Text(tr(R.string.s_setup_shuangpin)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    SHUANGPIN_CHOICES.forEach { sp ->
+                        SchemeRow(sp.label, sp.desc, choice == sp) {
+                            choice = sp
+                            family = UsageFamily.PINYIN
+                            shuangpinOpen = false
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { shuangpinOpen = false }) { Text(tr(R.string.s_quxiao)) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun FamilyCard(title: String, desc: String, selected: Boolean, onClick: () -> Unit) {
+    OutlinedCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(desc, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** 抽屉：选中一级方式后展开的进阶内容。 */
+@Composable
+private fun AdvancedDrawer(content: @Composable ColumnScope.() -> Unit) {
+    Spacer(Modifier.height(8.dp))
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .padding(12.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun SchemeRow(label: String, desc: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(desc, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

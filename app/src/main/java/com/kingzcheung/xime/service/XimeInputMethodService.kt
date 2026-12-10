@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -2792,6 +2793,24 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                               )
                           }
                            }
+                            // 方案部署（编译词库）期间：键盘上盖一层 loading，
+                            // 让用户知道是「在编译」而不是「卡死」
+                            val deployingNow = com.kingzcheung.xime.rime.RimeDeploymentState
+                                .deploying.collectAsState().value
+                            if (deployingNow) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .background(Color.Black.copy(alpha = 0.45f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        CircularProgressIndicator(color = Color.White)
+                                        Spacer(Modifier.height(12.dp))
+                                        Text(text = "正在部署词库，请稍候…", color = Color.White)
+                                    }
+                                }
+                            }
                             if (!state.isFloatingMode && navBarDp > 0.dp) {
                                 Spacer(modifier = Modifier.fillMaxWidth().height(navBarDp))
                             }

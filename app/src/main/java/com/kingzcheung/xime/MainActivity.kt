@@ -136,6 +136,8 @@ class MainActivity : ComponentActivity() {
             val setupCompleted = SettingsPreferences.isSetupCompleted(context)
             var showWizard by remember { mutableStateOf(!setupCompleted) }
             var wizardToSettings by remember { mutableStateOf(false) }
+            // 引导页「其他键位」跳转：直接落到键盘布局设置页（qwert / 14 / 17 / 18 键）
+            var wizardToLayout by remember { mutableStateOf(false) }
             var darkMode by remember { mutableIntStateOf(SettingsPreferences.getDarkMode(context)) }
             val isDarkTheme = when (darkMode) {
                 2 -> isSystemInDarkTheme()
@@ -167,10 +169,20 @@ class MainActivity : ComponentActivity() {
                     if (showWizard) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             SetupWizardScreen(
-                                visible = !wizardToSettings,
+                                visible = !wizardToSettings && !wizardToLayout,
                                 onNavigateToSchemaSettings = { wizardToSettings = true },
+                                onNavigateToLayoutSettings = { wizardToLayout = true },
                                 onCompleted = { showWizard = false }
                             )
+                            if (wizardToLayout) {
+                                SettingsScreen(
+                                    initialRoute = com.kingzcheung.xime.ui.settings.SettingsRoutes.KeyboardLayoutSettings,
+                                    onThemeChanged = {
+                                        darkMode = SettingsPreferences.getDarkMode(context)
+                                    },
+                                    onWizardBack = { wizardToLayout = false }
+                                )
+                            }
                             if (wizardToSettings) {
                                 SettingsScreen(
                                     initialRoute = "schema",
