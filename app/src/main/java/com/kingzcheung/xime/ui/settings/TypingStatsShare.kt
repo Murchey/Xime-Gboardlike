@@ -18,7 +18,8 @@ import java.io.File
  * 用户在系统分享面板里看得到、自己决定发不发；App 不联网、不上传。
  */
 internal object TypingStatsShare {
-    private const val DIR = "stats_share"
+    /** 分享卡的缓存子目录；必须与 res/xml/filepaths.xml 的 cache-path 对应，否则取不到 content Uri。 */
+    const val DIR = "stats_share"
     private const val FILE = "typing-speed.png"
 
     data class CardColors(val background: Int, val onBackground: Int, val muted: Int, val accent: Int)
@@ -54,7 +55,11 @@ internal object TypingStatsShare {
             clipData = ClipData.newRawUri(null, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(send, "分享打字速度").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // 部分接收方只认 chooser 上的读权限标记，这里和内层 intent 一起给。
+        context.startActivity(
+            Intent.createChooser(send, "分享打字速度")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        )
     }
 
     /** 1080 宽的卡片：标题、每种输入方式一行（名字、速度、小字、字数比例条）、页脚。 */
@@ -82,7 +87,7 @@ internal object TypingStatsShare {
         val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors.muted; alpha = 40 }
 
         var y = pad + 64f
-        canvas.drawText("我的 CyIME 打字速度", pad, y, title)
+        canvas.drawText("我的 ${TypingStatsText.APP_NAME} 打字速度", pad, y, title)
         y += 64f
         canvas.drawText("$device · 各输入方式累计", pad, y, sub)
         y = pad + headerHeight
@@ -104,7 +109,7 @@ internal object TypingStatsShare {
             canvas.drawRoundRect(RectF(pad, barTop, pad + w, barTop + 12f), 6f, 6f, bar)
             y += rowHeight
         }
-        canvas.drawText("仅含统计数字，不含输入内容 · CyIME $version", pad, height - pad - 10f, sub)
+        canvas.drawText("仅含统计数字，不含输入内容 · ${TypingStatsText.APP_NAME} $version", pad, height - pad - 10f, sub)
         return bitmap
     }
 

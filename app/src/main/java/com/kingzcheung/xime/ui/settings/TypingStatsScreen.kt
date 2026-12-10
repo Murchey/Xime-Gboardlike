@@ -494,6 +494,10 @@ private fun ComboSpeedCard(stats: TypingStatsData) {
                         scope.launch {
                             val uri = runCatching {
                                 withContext(Dispatchers.IO) { TypingStatsShare.writeCard(context, stats, version, cardColors) }
+                            }.onFailure {
+                                // 画图或 FileProvider 失败时仍然让用户能分享，但必须留痕：
+                                // 之前这里静默吞掉异常，出问题只能看到「分享图片没反应」。
+                                com.kingzcheung.xime.util.FileLogger.e("TypingStats", "writeCard failed", it)
                             }.getOrNull()
                             if (uri != null) TypingStatsShare.shareCard(context, uri, stats, version)
                             else TypingStatsShare.shareText(context, stats, version)
