@@ -54,17 +54,18 @@ class ThemeCatalogTest {
     }
 
     @Test
-    fun `终末地使用白底与信号黄设计语言`() {
+    fun `终末地使用纸墨中性色与信号黄强调`() {
         val theme = KeyboardThemes.getThemeById("endfield")
-        // 浅色：纯白键盘底 + 中性浅灰键面，信号黄只用于功能键
-        assertEquals(Color(0xFFFFFFFF), theme.keyboardBgLight)
-        assertEquals(Color(0xFFE7E8EA), theme.keyBgLight)
-        assertEquals(Color(0xFFEED001), theme.specialKeyLight)
-        // 深色：纯黑底 + 信号黄强调/功能键
-        assertEquals(Color(0xFF000000), theme.keyboardBgDark)
+        // 浅色：浅纸底 + 纯白键面，功能键中性灰，强调/回车为墨黑
+        assertEquals(Color(0xFFE6E7EB), theme.keyboardBgLight)
+        assertEquals(Color(0xFFFFFFFF), theme.keyBgLight)
+        assertEquals(Color(0xFFD5D6D8), theme.specialKeyLight)
+        assertEquals(Color(0xFF202124), theme.accentLight)
+        // 深色：近黑底 + 深灰键面，功能键更亮一档，强调/回车为信号黄
+        assertEquals(Color(0xFF141515), theme.keyboardBgDark)
         assertEquals(Color(0xFF38393B), theme.keyBgDark)
+        assertEquals(Color(0xFF494A4C), theme.specialKeyDark)
         assertEquals(Color(0xFFFFCC00), theme.accentDark)
-        assertEquals(Color(0xFFBF9C00), theme.specialKeyDark)
         // 浅色强调保持深色可读，深色强调提亮
         assertTrue(theme.accentLight.luminance() < theme.accentDark.luminance())
     }

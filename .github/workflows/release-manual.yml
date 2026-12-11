@@ -100,11 +100,13 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Set up JDK 17
+      # 项目在 gradle/gradle-daemon-jvm.properties 里把 daemon 钉在 JDK 21
+      # （toolchainVersion=21），CI 用 17 会触发 Gradle 自动下载 JDK，慢且易失败
+      - name: Set up JDK 21
         uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
           cache: 'gradle'
           cache-dependency-path: |
             gradle/libs.versions.toml
@@ -169,6 +171,11 @@ jobs:
       # 签名用仓库自带的 app/xime-gboard.jks（公开自签名证书，见 keystore.properties 注释），
       # 不需要 Actions secrets。不要在这里覆盖 keystore.properties，否则 storeFile 会丢失、
       # 构建转到 keyBase64 分支而失败。若要换成自己的证书，直接替换仓库里的 jks 与密码。
+      # 仓库里的 wrapper 指向腾讯云镜像（方便国内本地开发）；GitHub runner 在境外，
+      # 改用官方发行版地址，避免拉不到包或速度过慢。
+      - name: Point wrapper at official Gradle distribution
+        run: sed -i 's#mirrors\.cloud\.tencent\.com/gradle/#services.gradle.org/distributions/#' gradle/wrapper/gradle-wrapper.properties
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
