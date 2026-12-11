@@ -115,10 +115,15 @@ Merged-key layouts (14 / 17 / 18 keys), same build:
 
 ## Recent updates
 
-- **Merged-key layouts** — 14 / 17 / 18 keys (letters grouped, each key sends its group code) × QWERTY / ABCDE, shipped as Rime schemas `pinyin_14jian` / `pinyin_17jian` / `pinyin_18jian` (+ `_abcde`). Pick one in **Layout & display → Keyboard layout**; switching back to 26 keys restores your previous schema.
-- **Association model is no longer bundled** — the ONNX weights are gone from the APK (about 8 MB smaller); download or import one in **Settings → Smart → Smart association**. No local slot is reserved for the fork's self-trained model either: the list only offers upstream small/base plus whatever you import or install from the model store.
-- **Association polish** — contexts ending in a digit no longer trigger prediction; continuation words are computed inside the inference process (one IPC instead of three); punctuation is dropped and multi-character phrases stay next to their seed.
-- **Grammar model (gram)** — one 13.8 MB `.gram` re-ranks candidates against the full context, with the same versioned install/override policy as other bundled resources.
+Current state, **v1.3.1**:
+
+- **Setup wizard rewritten** — the second step now asks how you actually type (Pinyin / Wubi / pick it myself) and expands an advanced drawer: 26-key, Chinese 9-key or other key counts, seven Shuangpin schemes, Wubi 86/98 with mixed-input and Traditional variants tucked under "more". Confirming enables the chosen schemas and deploys automatically — no more detour to the schema manager.
+- **Deployment runs in the background** — compiling dictionaries no longer blocks the wizard: switch apps while it runs, and the keyboard shows a loading overlay until it finishes.
+- **Updates redeploy by themselves** — a new APK version forces one deployment check on first launch, so an upgrade never leaves you with an un-deployed schema.
+- **Typing statistics** — voice input now counts toward your totals and gets its own daily figure; daily characters and daily voice are GitHub-style heatmaps you can tap for per-day numbers, and the export/import entries moved into a "Data" tab.
+- **Share fixes** — the share card and text are branded XimeGboard instead of the inherited name, and "share image" actually produces an image again (the FileProvider path was missing).
+- **Delete key stays put** — the candidate page's delete key now sits exactly where the main keyboard's backspace is, for 26/14/17/18-key layouts alike.
+- **Toolchain refresh** — Gradle 9.9.3, AGP 9.4.1, Kotlin 2.5.0, Compose BOM 2026.12.00; SDK levels unchanged (compileSdk 37.2 / targetSdk 35 / minSdk 28).
 
 ## Features
 
@@ -271,11 +276,14 @@ and plain-language explanations (written in Chinese):
 
 ## Tech Stack
 
-- Kotlin
-- Jetpack Compose
+- Kotlin 2.5.0
+- Jetpack Compose (BOM 2026.12.00)
 - Material Design 3
+- Gradle 9.9.3 · AGP 9.4.1
 - Rime (librime)
 - JNI (Native C++)
+
+SDK levels: compileSdk 37.2 · targetSdk 35 · minSdk 28.
 
 ## Contributing
 
