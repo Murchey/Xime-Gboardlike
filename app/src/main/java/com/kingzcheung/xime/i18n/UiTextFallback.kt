@@ -1122,6 +1122,8 @@ internal object UiTextFallback {
         R.string.s_yinqing_yijiu to "已就绪",
         R.string.s_yinqing_weixiazaimoxing to "未下载模型，点击去管理",
         R.string.s_yinqing_weitianmiyao to "未填 API Key，点击去填写",
+        R.string.s_yuyin_config_missing to "在线语音 API 待配置",
+        R.string.s_yuyin_config_missing_hint to "请到「语音转文本」检查请求地址和 API Key",
         R.string.s_yinqing_weianzhuangchajian to "未安装插件，点击去插件页",
         R.string.s_neizhianzaixian_shi to "内置 · %1\$s",
         R.string.s_yuyin_fuwushang to "服务商",

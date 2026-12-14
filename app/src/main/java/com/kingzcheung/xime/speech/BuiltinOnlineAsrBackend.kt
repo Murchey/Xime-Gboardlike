@@ -22,6 +22,7 @@ class BuiltinOnlineAsrBackend private constructor(
     private val apiKey: String,
     private val model: String,
     private val baseUrl: String,
+    private val endpointPath: String,
     private val language: String,
 ) : AsrBackend {
 
@@ -41,7 +42,9 @@ class BuiltinOnlineAsrBackend private constructor(
         fun isConfigured(context: Context): Boolean {
             val preset = activePreset(context)
             val key = AsrKeyStore.of(context).get(preset.id)
-            return key.isNotBlank() || !preset.requiresKey
+            val base = SettingsPreferences.getAsrBaseUrl(context, preset.id)
+            val path = SettingsPreferences.getAsrEndpointPath(context, preset.id) ?: preset.endpointPath
+            return preset.endpoint(base, path).isNotBlank() && (key.isNotBlank() || !preset.requiresKey)
         }
 
         /** 后端构造：返回 null 表示未配置（调用方据此给出"未填 Key"提示）。 */
@@ -49,9 +52,10 @@ class BuiltinOnlineAsrBackend private constructor(
             val preset = activePreset(context)
             val key = AsrKeyStore.of(context).get(preset.id)
             if (key.isBlank() && preset.requiresKey) return null
-            val model = SettingsPreferences.getAsrModel(context, preset.id)
-                .ifBlank { preset.defaultModel }
             val base = SettingsPreferences.getAsrBaseUrl(context, preset.id)
+            val endpointPath = SettingsPreferences.getAsrEndpointPath(context, preset.id) ?: preset.endpointPath
+            if (preset.endpoint(base, endpointPath).isBlank()) return null
+            val model = preset.resolveModel(SettingsPreferences.getAsrModel(context, preset.id))
             val language = SettingsPreferences.getAsrLanguage(context, preset.id)
             return BuiltinOnlineAsrBackend(
                 context = context.applicationContext,
@@ -59,6 +63,7 @@ class BuiltinOnlineAsrBackend private constructor(
                 apiKey = key,
                 model = model,
                 baseUrl = base,
+                endpointPath = endpointPath,
                 language = language,
             )
         }
@@ -100,7 +105,7 @@ class BuiltinOnlineAsrBackend private constructor(
     }
 
     override fun initialize(): Boolean {
-        available = apiKey.isNotBlank() || !preset.requiresKey
+        available = (apiKey.isNotBlank() || !preset.requiresKey) && preset.endpoint(baseUrl, endpointPath).isNotBlank()
         return available
     }
 
@@ -119,7 +124,7 @@ class BuiltinOnlineAsrBackend private constructor(
     }
 
     private fun startStreaming(): Boolean {
-        val endpoint = preset.endpoint(baseUrl)
+        val endpoint = preset.endpoint(baseUrl, endpointPath)
         if (endpoint.isBlank()) {
             onError?.invoke("未填写请求地址")
             return false
@@ -186,6 +191,7 @@ class BuiltinOnlineAsrBackend private constructor(
                 model = model,
                 apiKey = apiKey,
                 baseUrlOverride = baseUrl,
+                endpointPathOverride = endpointPath,
                 language = language,
             )
             if (cancelled) return@Thread

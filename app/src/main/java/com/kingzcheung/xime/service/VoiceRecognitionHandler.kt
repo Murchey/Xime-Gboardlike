@@ -262,7 +262,7 @@ class VoiceRecognitionHandler(
         if (resolution.isAvailable) return false
         val message = when (resolution.unavailable) {
             SttUnavailable.MODEL_MISSING -> tr(R.string.s_weixiazaiyuyinmoxing)
-            SttUnavailable.KEY_MISSING -> tr(R.string.s_weitianxieyuyinmiyao)
+            SttUnavailable.KEY_MISSING -> tr(R.string.s_yuyin_config_missing_hint)
             SttUnavailable.PLUGIN_MISSING -> tr(R.string.s_weianzhuangyuyinchajian)
             SttUnavailable.SYSTEM_MISSING -> tr(R.string.s_xitongyuyin_bukeyong_shuoming)
             null -> tr(R.string.s_yuyinyinqingbunengyong)

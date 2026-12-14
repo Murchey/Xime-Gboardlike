@@ -7,7 +7,7 @@ import java.util.concurrent.TimeUnit
 /**
  * 「测试连接」探针：判断 Key 与 Base URL 是否可用，**不产生转写额度**。
  *
- * - OpenAI 兼容类：`GET {base}/models`，只要能列出模型即说明地址与凭据都对；
+ * - HTTP：保留预置的模型列表探针，自定义端点用 HEAD 探测；
  * - DashScope：建 WebSocket 并发 `run-task`，看 `task-started` / `task-failed`，
  *   不上传音频，握手完立刻 `finish-task` 关闭。
  *
@@ -24,18 +24,24 @@ object AsrConnectionTester {
         data class Failed(val message: String) : ProbeResult
     }
 
-    private const val TAG = "AsrConnectionTester"
-
     fun probe(
         preset: AsrPreset,
         apiKey: String,
         baseUrlOverride: String = "",
+        endpointPathOverride: String = preset.endpointPath,
+        model: String = "",
         client: OkHttpClient = defaultClient(),
     ): ProbeResult {
         if (apiKey.isBlank() && preset.requiresKey) return ProbeResult.NoKey
-        return when (preset.protocol) {
-            AsrProtocol.DASHSCOPE_WS -> probeDashScope(preset, apiKey, baseUrlOverride)
-            else -> probeHttpModels(preset, apiKey, baseUrlOverride, client)
+        val endpoint = preset.endpoint(baseUrlOverride, endpointPathOverride)
+        if (endpoint.isBlank()) return ProbeResult.Failed("未填写请求地址")
+        return try {
+            when (preset.protocol) {
+                AsrProtocol.DASHSCOPE_WS -> probeDashScope(endpoint, apiKey, preset.resolveModel(model))
+                else -> probeHttp(preset, apiKey, baseUrlOverride, endpointPathOverride, endpoint, client)
+            }
+        } catch (e: Exception) {
+            ProbeResult.Failed(e.message ?: "网络错误")
         }
     }
 
@@ -44,29 +50,33 @@ object AsrConnectionTester {
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    private fun probeHttpModels(
+    private fun probeHttp(
         preset: AsrPreset,
         apiKey: String,
         baseUrlOverride: String,
+        endpointPathOverride: String,
+        endpoint: String,
         client: OkHttpClient,
     ): ProbeResult {
-        val base = baseUrlOverride.trim().ifBlank { preset.baseUrl }.trimEnd('/')
-        if (base.isBlank()) return ProbeResult.Failed("未填写请求地址")
-        val request = Request.Builder().url("$base/models").get()
+        val request = Request.Builder()
+        val useModels = preset.endpointPath.isNotBlank() && endpointPathOverride.trim() == preset.endpointPath
+        if (useModels) {
+            val base = baseUrlOverride.trim().ifBlank { preset.baseUrl }.trimEnd('/')
+            request.url("$base/models").get()
+        } else {
+            request.url(endpoint).head()
+        }
         AsrProtocolCodec.authHeaders(preset, apiKey).forEach { (k, v) -> request.header(k, v) }
-        return try {
-            client.newCall(request.build()).execute().use { resp ->
-                when {
-                    resp.isSuccessful -> ProbeResult.Ok
-                    resp.code == 401 || resp.code == 403 -> ProbeResult.Unauthorized
-                    resp.code == 404 -> ProbeResult.EndpointNotFound
-                    else -> ProbeResult.Failed(
-                        AsrProtocolCodec.describeHttpError(resp.code, resp.body?.string().orEmpty())
-                    )
-                }
+        return client.newCall(request.build()).execute().use { resp ->
+            when {
+                resp.isSuccessful -> ProbeResult.Ok
+                resp.code == 401 || resp.code == 403 -> ProbeResult.Unauthorized
+                resp.code == 404 -> ProbeResult.EndpointNotFound
+                !useModels && resp.code == 405 -> ProbeResult.Failed("服务不支持连接探测，可直接尝试语音识别")
+                else -> ProbeResult.Failed(
+                    AsrProtocolCodec.describeHttpError(resp.code, resp.body?.string().orEmpty())
+                )
             }
-        } catch (e: Exception) {
-            ProbeResult.Failed(e.message ?: "网络错误")
         }
     }
 
@@ -75,12 +85,10 @@ object AsrConnectionTester {
      * 10 秒内没有回音按超时处理，避免设置页卡住。
      */
     private fun probeDashScope(
-        preset: AsrPreset,
+        endpoint: String,
         apiKey: String,
-        baseUrlOverride: String,
+        model: String,
     ): ProbeResult {
-        val endpoint = preset.endpoint(baseUrlOverride)
-        if (endpoint.isBlank()) return ProbeResult.Failed("未填写请求地址")
         val latch = java.util.concurrent.CountDownLatch(1)
         val outcome = java.util.concurrent.atomic.AtomicReference<ProbeResult>(
             ProbeResult.Failed("连接超时")
@@ -99,7 +107,7 @@ object AsrConnectionTester {
             object : okhttp3.WebSocketListener() {
                 override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
                     webSocket.send(
-                        AsrProtocolCodec.runTaskJson(preset.defaultModel, taskId)
+                        AsrProtocolCodec.runTaskJson(model, taskId)
                     )
                 }
 

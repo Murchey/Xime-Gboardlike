@@ -66,22 +66,23 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BuiltinOnlineConfigSection(modifier: Modifier = Modifier) {
+fun BuiltinOnlineConfigSection(modifier: Modifier = Modifier, onConfigChanged: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var providerId by remember {
-        mutableStateOf(SettingsPreferences.getAsrProvider(context).ifBlank { AsrPresetCatalog.default.id })
+    var selectedProviderId by remember {
+        mutableStateOf(AsrPresetCatalog.findOrDefault(SettingsPreferences.getAsrProvider(context)).id)
     }
+    val providerId = selectedProviderId
     val preset: AsrPreset = AsrPresetCatalog.findOrDefault(providerId)
     val keyStore = remember { AsrKeyStore.of(context) }
 
     // Key 只在内存里编辑，落盘时机见下方 onFocusChanged / onDispose
     var apiKey by remember(providerId) { mutableStateOf(keyStore.get(providerId)) }
-    var keyVisible by remember { mutableStateOf(false) }
+    var keyVisible by remember(providerId) { mutableStateOf(false) }
     var model by remember(providerId) {
         mutableStateOf(
-            SettingsPreferences.getAsrModel(context, providerId).ifBlank { preset.defaultModel }
+            preset.resolveModel(SettingsPreferences.getAsrModel(context, providerId))
         )
     }
     var baseUrl by remember(providerId) {
@@ -90,19 +91,23 @@ fun BuiltinOnlineConfigSection(modifier: Modifier = Modifier) {
     var language by remember(providerId) {
         mutableStateOf(SettingsPreferences.getAsrLanguage(context, providerId))
     }
-    var customModel by remember(providerId) {
-        mutableStateOf(SettingsPreferences.getAsrModel(context, providerId))
+    var endpointPath by remember(providerId) {
+        mutableStateOf(SettingsPreferences.getAsrEndpointPath(context, providerId) ?: preset.endpointPath)
     }
-    var showAdvanced by remember(providerId) { mutableStateOf(false) }
+    var showAdvanced by remember(providerId) { mutableStateOf(preset.baseUrl.isBlank()) }
     var showPicker by remember { mutableStateOf(false) }
 
-    var probing by remember { mutableStateOf(false) }
+    var probing by remember(providerId) { mutableStateOf(false) }
     var probeText by remember(providerId) { mutableStateOf<String?>(null) }
     var probeOk by remember(providerId) { mutableStateOf(false) }
+
+    val configured = (apiKey.isNotBlank() || !preset.requiresKey) &&
+        preset.endpoint(baseUrl, endpointPath).isNotBlank()
 
     fun persistKey() {
         if (apiKey.trim() != keyStore.get(providerId).trim()) {
             keyStore.set(providerId, apiKey)
+            onConfigChanged()
         }
     }
 
@@ -126,7 +131,7 @@ fun BuiltinOnlineConfigSection(modifier: Modifier = Modifier) {
                 fontSize = 15.sp,
             )
             Text(
-                text = tr(R.string.s_zaixian_asr_fuwu_xuanzhuangyuy_74a1a),
+                text = "可选择服务商预置，也可自行填写 API 参数。",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -149,13 +154,13 @@ fun BuiltinOnlineConfigSection(modifier: Modifier = Modifier) {
                     )
                 }
                 Text(
-                    text = if (keyStore.has(providerId) || !preset.requiresKey) {
+                    text = if (configured) {
                         tr(R.string.s_yinqing_yijiu)
                     } else {
-                        tr(R.string.s_yinqing_weitianmiyao)
+                        "待配置"
                     },
                     fontSize = 12.sp,
-                    color = if (keyStore.has(providerId) || !preset.requiresKey) {
+                    color = if (configured) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.outline
@@ -169,41 +174,28 @@ fun BuiltinOnlineConfigSection(modifier: Modifier = Modifier) {
                 )
             }
 
-            if (preset.requiresKey) {
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = { Text("API Key") },
-                    supportingText = if (preset.keyHelp.isBlank()) null else {
-                        { Text(preset.keyHelp, fontSize = 11.sp) }
-                    },
-                    singleLine = true,
-                    visualTransformation = if (keyVisible) VisualTransformation.None
-                    else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { keyVisible = !keyVisible }) {
-                            Icon(
-                                imageVector = if (keyVisible) Icons.Default.VisibilityOff
-                                else Icons.Default.Visibility,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = ImeAction.Done,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { focus ->
-                            if (!focus.isFocused) persistKey()
-                        },
-                )
-                Spacer(Modifier.height(6.dp))
-            }
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = { apiKey = it },
+                label = { Text("API Key") },
+                supportingText = { Text(preset.keyHelp.ifBlank { "可留空；服务商要求鉴权时再填写" }, fontSize = 11.sp) },
+                singleLine = true,
+                visualTransformation = if (keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { keyVisible = !keyVisible }) {
+                        Icon(
+                            imageVector = if (keyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) persistKey() },
+            )
+            Spacer(Modifier.height(6.dp))
 
-            // 模型：优先给候选 chips；「自定义」直接输入
+            // 建议模型可一键填入，输入框始终可编辑。
             if (preset.modelOptions.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -213,7 +205,6 @@ fun BuiltinOnlineConfigSection(modifier: Modifier = Modifier) {
                             selected = model == option,
                             onClick = {
                                 model = option
-                                customModel = option
                                 SettingsPreferences.setAsrModel(context, providerId, option)
                             },
                             label = { Text(option, fontSize = 11.sp) },
@@ -221,24 +212,19 @@ fun BuiltinOnlineConfigSection(modifier: Modifier = Modifier) {
                     }
                 }
             }
-            if (preset.modelOptions.isEmpty() || !preset.modelOptions.contains(model)) {
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = if (preset.modelOptions.isEmpty()) customModel else model,
-                    onValueChange = { value ->
-                        if (preset.modelOptions.isEmpty()) {
-                            customModel = value
-                            SettingsPreferences.setAsrModel(context, providerId, value)
-                        } else {
-                            model = value
-                            SettingsPreferences.setAsrModel(context, providerId, value)
-                        }
-                    },
-                    label = { Text(tr(R.string.s_yuyin_zidingyimoxing)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            OutlinedTextField(
+                value = model,
+                onValueChange = {
+                    model = it
+                    SettingsPreferences.setAsrModel(context, providerId, it)
+                },
+                label = { Text("模型名") },
+                placeholder = {
+                    if (preset.defaultModel.isNotBlank()) Text(preset.defaultModel)
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -247,18 +233,20 @@ fun BuiltinOnlineConfigSection(modifier: Modifier = Modifier) {
                         persistKey()
                         probing = true
                         probeText = null
-                        val keySnapshot = apiKey
+                        val keySnapshot = apiKey.trim()
                         val baseSnapshot = baseUrl
+                        val pathSnapshot = endpointPath
+                        val modelSnapshot = model
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                AsrConnectionTester.probe(preset, keySnapshot, baseSnapshot)
+                                AsrConnectionTester.probe(preset, keySnapshot, baseSnapshot, pathSnapshot, modelSnapshot)
                             }
                             probeOk = result is AsrConnectionTester.ProbeResult.Ok
                             probeText = describeProbe(result)
                             probing = false
                         }
                     },
-                    enabled = !probing && (apiKey.isNotBlank() || !preset.requiresKey),
+                    enabled = !probing && configured,
                 ) {
                     if (probing) {
                         CircularProgressIndicator(
@@ -293,17 +281,30 @@ fun BuiltinOnlineConfigSection(modifier: Modifier = Modifier) {
                     onValueChange = {
                         baseUrl = it
                         SettingsPreferences.setAsrBaseUrl(context, providerId, it)
+                        onConfigChanged()
                     },
                     label = { Text("Base URL") },
                     placeholder = { Text(preset.baseUrl.ifBlank { "https://" }) },
                     supportingText = {
                         Text(
-                            text = "留空使用默认：${preset.baseUrl.ifBlank { "—" }}",
+                            text = if (preset.baseUrl.isBlank()) "填写服务根地址或完整请求地址"
+                            else "留空使用预置地址：${preset.baseUrl}",
                             fontSize = 11.sp,
                         )
                     },
                     singleLine = true,
-                    enabled = preset.baseUrlEditable,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = endpointPath,
+                    onValueChange = {
+                        endpointPath = it
+                        SettingsPreferences.setAsrEndpointPath(context, providerId, it)
+                    },
+                    label = { Text("请求路径") },
+                    supportingText = { Text("已填写完整请求地址时，请将路径留空", fontSize = 11.sp) },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(6.dp))
@@ -329,7 +330,9 @@ fun BuiltinOnlineConfigSection(modifier: Modifier = Modifier) {
                     id = p.id,
                     title = p.displayName,
                     subtitle = protocolLabel(p) +
-                        if (keyStore.has(p.id) || !p.requiresKey) {
+                        if ((keyStore.has(p.id) || !p.requiresKey) &&
+                            SettingsPreferences.getAsrBaseUrl(context, p.id).ifBlank { p.baseUrl }.isNotBlank()
+                        ) {
                             tr(R.string.s_nyipeizhi)
                         } else {
                             tr(R.string.s_nweipeizhi)
@@ -340,8 +343,9 @@ fun BuiltinOnlineConfigSection(modifier: Modifier = Modifier) {
             onSelect = { pickedId ->
                 persistKey()
                 showPicker = false
-                providerId = pickedId
+                selectedProviderId = pickedId
                 SettingsPreferences.setAsrProvider(context, pickedId)
+                onConfigChanged()
             },
             onDismiss = { showPicker = false },
         )

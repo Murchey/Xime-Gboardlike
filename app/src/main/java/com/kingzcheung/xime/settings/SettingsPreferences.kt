@@ -2033,4 +2033,12 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
     fun setAsrLanguage(context: Context, providerId: String, language: String) {
         getPrefs(context).edit().putString("asr_lang_$providerId", language.trim()).apply()
     }
+
+    /** 未设置时使用预置路径，显式留空时直接使用 Base URL。 */
+    fun getAsrEndpointPath(context: Context, providerId: String): String? =
+        getPrefs(context).getString("asr_endpoint_$providerId", null)
+
+    fun setAsrEndpointPath(context: Context, providerId: String, path: String) {
+        getPrefs(context).edit().putString("asr_endpoint_$providerId", path.trim()).apply()
+    }
 }

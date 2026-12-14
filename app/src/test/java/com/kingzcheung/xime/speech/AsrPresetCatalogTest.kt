@@ -8,6 +8,14 @@ import org.junit.Test
 class AsrPresetCatalogTest {
 
     @Test
+    fun `模型默认值保留自定义覆盖和通用留空`() {
+        val preset = AsrPresetCatalog.OPENAI
+        assertEquals(preset.defaultModel, preset.resolveModel(""))
+        assertEquals("user-model", preset.resolveModel(" user-model "))
+        assertEquals("", AsrPresetCatalog.GENERIC.resolveModel(""))
+    }
+
+    @Test
     fun `预置 id 唯一`() {
         val ids = AsrPresetCatalog.all.map { it.id }
         assertEquals(ids.size, ids.toSet().size)
@@ -67,8 +75,21 @@ class AsrPresetCatalogTest {
     }
 
     @Test
-    fun `所有预置的 Base URL 都可编辑`() {
-        assertTrue(AsrPresetCatalog.all.all { it.baseUrlEditable })
+    fun `通用模板不预填参数并允许无 Key`() {
+        val generic = AsrPresetCatalog.GENERIC
+        assertFalse(generic.requiresKey)
+        assertEquals("", generic.baseUrl)
+        assertEquals("", generic.endpointPath)
+        assertEquals("", generic.defaultModel)
+        assertTrue(generic.modelOptions.isEmpty())
+        assertEquals("https://example.com/transcribe", generic.endpoint("https://example.com/transcribe", ""))
+    }
+
+    @Test
+    fun `预置请求路径可覆盖也可清空`() {
+        val preset = AsrPresetCatalog.OPENAI
+        assertEquals("https://example.com/custom", preset.endpoint("https://example.com/", "/custom"))
+        assertEquals("https://example.com/custom?mode=asr", preset.endpoint("https://example.com/custom?mode=asr", ""))
     }
 
     @Test

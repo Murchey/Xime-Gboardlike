@@ -225,7 +225,7 @@ fun SpeechToTextSettingsContent(
                         status = if (builtinReady) {
                             tr(R.string.s_neizhianzaixian_shi, builtinName)
                         } else {
-                            tr(R.string.s_yinqing_weitianmiyao)
+                            tr(R.string.s_yuyin_config_missing)
                         },
                         ready = builtinReady,
                         selected = engine == SttEngine.BUILTIN_ONLINE,
@@ -290,7 +290,10 @@ fun SpeechToTextSettingsContent(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     item {
-                        BuiltinOnlineConfigSection()
+                        BuiltinOnlineConfigSection(onConfigChanged = {
+                            builtinReady = AsrBackendFactory.isBuiltinConfigured(context)
+                            builtinName = AsrBackendFactory.getBuiltinName(context)
+                        })
                     }
                 }
 

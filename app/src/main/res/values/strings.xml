@@ -1355,6 +1355,8 @@
     <string name="s_yinqing_yijiu">已就绪</string>
     <string name="s_yinqing_weixiazaimoxing">未下载模型，点击去管理</string>
     <string name="s_yinqing_weitianmiyao">未填 API Key，点击去填写</string>
+    <string name="s_yuyin_config_missing">在线语音 API 待配置</string>
+    <string name="s_yuyin_config_missing_hint">请到「语音转文本」检查请求地址和 API Key</string>
     <string name="s_yinqing_weianzhuangchajian">未安装插件，点击去插件页</string>
     <string name="s_neizhianzaixian_shi">内置 · %1$s</string>
     <string name="s_yuyin_fuwushang">服务商</string>

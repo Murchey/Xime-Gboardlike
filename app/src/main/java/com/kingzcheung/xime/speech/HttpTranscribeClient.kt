@@ -64,17 +64,18 @@ internal class HttpTranscribeClient(
         model: String,
         apiKey: String,
         baseUrlOverride: String = "",
+        endpointPathOverride: String = preset.endpointPath,
         language: String = "",
     ): Result {
         if (pcm.isEmpty()) return Result.Failure("没有采集到音频")
-        val endpoint = preset.endpoint(baseUrlOverride)
+        val endpoint = preset.endpoint(baseUrlOverride, endpointPathOverride)
         if (endpoint.isBlank()) return Result.Failure("未填写请求地址")
         val wav = pcm16ToWav(pcm)
-        val request = when (preset.protocol) {
-            AsrProtocol.OPENAI_CHAT_AUDIO -> chatAudioRequest(preset, endpoint, wav, model, apiKey, language)
-            else -> multipartRequest(preset, endpoint, wav, model, apiKey, language)
-        }
         return try {
+            val request = when (preset.protocol) {
+                AsrProtocol.OPENAI_CHAT_AUDIO -> chatAudioRequest(preset, endpoint, wav, model, apiKey, language)
+                else -> multipartRequest(preset, endpoint, wav, model, apiKey, language)
+            }
             client.newCall(request).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
@@ -99,7 +100,7 @@ internal class HttpTranscribeClient(
         val builder = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("file", "audio.wav", wav.toRequestBody("audio/wav".toMediaType()))
-            .addFormDataPart("model", model)
+        if (model.isNotBlank()) builder.addFormDataPart("model", model)
         if (language.isNotBlank()) builder.addFormDataPart("language", language)
         val req = Request.Builder().url(endpoint).post(builder.build())
         AsrProtocolCodec.authHeaders(preset, apiKey).forEach { (k, v) -> req.header(k, v) }

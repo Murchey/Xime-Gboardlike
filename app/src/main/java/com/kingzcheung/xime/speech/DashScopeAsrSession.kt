@@ -68,12 +68,12 @@ internal class DashScopeAsrSession(
         audioReady = false
         prebuffer.clear()
         stopPending = false
-        val request = Request.Builder()
-            .url(endpoint)
-            .header("Authorization", "Bearer $apiKey")
-            .header("X-DashScope-DataInspection", "enable")
-            .build()
         return runCatching {
+            val request = Request.Builder()
+                .url(endpoint)
+                .header("Authorization", "Bearer $apiKey")
+                .header("X-DashScope-DataInspection", "enable")
+                .build()
             socket = client.newWebSocket(request, listener)
             true
         }.getOrElse {

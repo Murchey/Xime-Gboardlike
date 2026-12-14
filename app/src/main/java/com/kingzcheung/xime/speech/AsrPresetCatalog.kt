@@ -11,8 +11,7 @@ package com.kingzcheung.xime.speech
  * - [AsrProtocol.OPENAI_CHAT_AUDIO]：OpenAI 风格的 `/chat/completions` + `input_audio`
  *   消息内容（MiMo 等把 ASR 挂在对话接口上的服务商）。
  *
- * 所有预置的 Base URL 都允许用户改写（自建反代/区域端点/国际站），因此
- * [baseUrlEditable] 恒为 true；`custom_openai` 则是完全空白的模板。
+ * 所有预置的 Base URL 和请求路径均可改写。
  */
 enum class AsrProtocol {
     /** 阿里百炼 DashScope 双向流式 WebSocket。 */
@@ -49,19 +48,15 @@ data class AsrPreset(
     val authStyle: AsrAuthStyle = AsrAuthStyle.BEARER,
     /** 是否必须有 Key（自建反代可能不需要）。 */
     val requiresKey: Boolean = true,
-    /** Base URL 是否可编辑（当前全部可编辑，保留字段以便未来锁定官方端点）。 */
-    val baseUrlEditable: Boolean = true,
 ) {
-    /**
-     * 完整请求地址。
-     *
-     * [AsrProtocol.DASHSCOPE_WS] 的 `baseUrl` 本身就是终点（含末尾斜杠），原样返回；
-     * 其余服务商拼 `baseUrl + "/" + endpointPath`，并容忍用户多写的斜杠。
-     */
-    fun endpoint(baseUrlOverride: String = ""): String {
+    fun resolveModel(model: String): String = model.trim().ifBlank { defaultModel }
+
+    /** 路径留空时直接使用 Base URL，支持填入完整请求地址。 */
+    fun endpoint(baseUrlOverride: String = "", endpointPathOverride: String = endpointPath): String {
         val raw = baseUrlOverride.trim().ifBlank { baseUrl }.trim()
-        if (endpointPath.isBlank()) return raw
-        return raw.trimEnd('/') + "/" + endpointPath.trimStart('/')
+        val path = endpointPathOverride.trim()
+        if (raw.isBlank() || path.isBlank()) return raw
+        return raw.trimEnd('/') + "/" + path.trimStart('/')
     }
 }
 
@@ -129,11 +124,18 @@ object AsrPresetCatalog {
         endpointPath = "audio/transcriptions",
         defaultModel = "whisper-1",
         modelOptions = emptyList(),
-        keyHelp = "填写兼容 OpenAI /audio/transcriptions 的服务地址与模型名；Key 可留空",
+        keyHelp = "填写服务地址、请求路径和模型名；API Key 可留空",
         requiresKey = false,
     )
 
-    val all: List<AsrPreset> = listOf(ALIYUN, MIMO, MINIMAX, OPENAI, CUSTOM_OPENAI)
+    val GENERIC = CUSTOM_OPENAI.copy(
+        id = "generic_asr",
+        displayName = "通用（OpenAI 兼容）",
+        endpointPath = "",
+        defaultModel = "",
+    )
+
+    val all: List<AsrPreset> = listOf(ALIYUN, MIMO, MINIMAX, OPENAI, CUSTOM_OPENAI, GENERIC)
 
     val default: AsrPreset = ALIYUN
 
