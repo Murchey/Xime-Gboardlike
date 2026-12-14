@@ -61,6 +61,8 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
     ))
     val uiState: StateFlow<SmartPredictionUiState> = _uiState.asStateFlow()
     
+    private var initializationGeneration = 0L
+
     init {
         checkModelState()
         loadCacheSize()
@@ -76,10 +78,12 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
     
     private fun checkModelState() {
         val modelId = SettingsPreferences.getPredictionSelectedModel(context)
+        ModelStorage.migrateLegacyForModel(context, modelId)
         val modelDir = ModelStorage.getModelDir(context, modelId)
         val vocabFile = modelDir.resolve("vocab.json")
         val modelFile = modelDir.resolve(ModelStorage.PREDICTION_MODEL_FILE)
-        val hasModel = vocabFile.exists() && modelFile.exists()
+        val hasModel = vocabFile.isFile && vocabFile.length() > 0 &&
+            modelFile.isFile && modelFile.length() > 0
         _uiState.update { it.copy(hasModel = hasModel, mnnReady = hasModel) }
     }
     
@@ -109,7 +113,8 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
         }
         
         SettingsPreferences.setSmartPredictionEnabled(context, enabled)
-        _uiState.update { it.copy(isEnabled = enabled) }
+        initializationGeneration++
+        _uiState.update { it.copy(isEnabled = enabled, isLoading = false) }
         
         if (enabled) {
             if (needsModelFiles()) {
@@ -120,13 +125,8 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
                     }
                 }
             } else {
-                viewModelScope.launch {
-                    val ready = withContext(Dispatchers.IO) { BuiltinWordPredictEngine.isAvailable(context) }
-                    _uiState.update { it.copy(isInitialized = ready) }
-                    if (!ready) {
-                        _uiState.update { it.copy(toastMessage = tr(R.string.s_neizhilianxiangbukeyong)) }
-                    }
-                }
+                val generation = initializationGeneration
+                viewModelScope.launch { initializeBuiltin(generation) }
             }
         } else {
             if (_uiState.value.source == PredictionSourcePreferences.SOURCE_MNN) {
@@ -142,53 +142,57 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
     /**
      * 切换联想来源（内置词级库 / MNN 模型）。
      *
-     * 切换后重新初始化对应引擎：内置源不加载模型文件，因此不会再出现
-     * 「未检测到模型文件」把开关自动关掉的情况；模型源在未装模型时保持提示。
+     * MNN 模型缺失时保留当前来源和开关。功能关闭时只保存选择。
      */
     fun selectSource(source: String) {
         val normalized = PredictionSourcePreferences.normalize(source)
         if (normalized == PredictionSourcePreferences.getSource(context)) return
+        if (normalized == PredictionSourcePreferences.SOURCE_MNN) {
+            checkModelState()
+            if (!_uiState.value.hasModel) {
+                _uiState.update { it.copy(toastMessage = tr(R.string.s_qingxianxiazaimoxingwenjian)) }
+                return
+            }
+        }
         PredictionSourcePreferences.setSource(context, normalized)
-        _uiState.update { it.copy(source = normalized) }
+        val generation = ++initializationGeneration
+        _uiState.update { it.copy(source = normalized, isInitialized = false, isLoading = false) }
+        if (!_uiState.value.isEnabled) return
 
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 BuiltinWordPredictEngine.release()
                 AssociationManager.release()
             }
+            if (generation != initializationGeneration) return@launch
             ModelRuntime.releaseWarm("predictive_text")
-            _uiState.update { it.copy(isInitialized = false) }
-
-            if (!_uiState.value.isEnabled) return@launch
             if (normalized == PredictionSourcePreferences.SOURCE_MNN) {
-                if (_uiState.value.hasModel) {
-                    loadModel()
-                } else {
-                    SettingsPreferences.setSmartPredictionEnabled(context, false)
-                    _uiState.update {
-                        it.copy(
-                            isEnabled = false,
-                            toastMessage = tr(R.string.s_qingxianxiazaimoxingwenjian),
-                        )
-                    }
-                }
+                loadModel()
             } else {
-                val ready = withContext(Dispatchers.IO) { BuiltinWordPredictEngine.isAvailable(context) }
-                _uiState.update { it.copy(isInitialized = ready) }
-                if (!ready) {
-                    _uiState.update { it.copy(toastMessage = tr(R.string.s_neizhilianxiangbukeyong)) }
-                }
+                initializeBuiltin(generation)
             }
         }
     }
     
+    private suspend fun initializeBuiltin(generation: Long) {
+        val ready = withContext(Dispatchers.IO) { BuiltinWordPredictEngine.isAvailable(context) }
+        if (generation != initializationGeneration) return
+        _uiState.update { it.copy(isInitialized = ready) }
+        if (!ready) {
+            _uiState.update { it.copy(toastMessage = tr(R.string.s_neizhilianxiangbukeyong)) }
+        }
+    }
+
     private fun loadModel() {
+        if (!_uiState.value.isEnabled || !needsModelFiles()) return
+        val generation = ++initializationGeneration
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             
             val success = withContext(Dispatchers.IO) {
                 AssociationManager.initialize(context)
             }
+            if (generation != initializationGeneration) return@launch
             
             _uiState.update { it.copy(
                 isInitialized = success,
@@ -202,11 +206,15 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
     }
     
     private fun releaseModel() {
+        val generation = ++initializationGeneration
+        _uiState.update { it.copy(isInitialized = false, isLoading = false) }
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 AssociationManager.release()
             }
-            _uiState.update { it.copy(isInitialized = false) }
+            if (generation == initializationGeneration) {
+                _uiState.update { it.copy(isInitialized = false) }
+            }
         }
     }
     

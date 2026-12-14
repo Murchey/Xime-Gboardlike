@@ -235,23 +235,24 @@ fun SmartPredictionSettingsContent(
                 })
             }
 
+            item {
+                SettingsSection(title = tr(R.string.s_lianxianglaiyuan), content = {
+                    PredictionSourceRow(
+                        title = tr(R.string.s_neizhicilianxiangku),
+                        subtitle = tr(R.string.s_suibao_kaixiangjiyong_lixian_wuxu_56f0),
+                        isSelected = uiState.source == PredictionSourcePreferences.SOURCE_BUILTIN,
+                        onClick = { viewModel.selectSource(PredictionSourcePreferences.SOURCE_BUILTIN) }
+                    )
+                    PredictionSourceRow(
+                        title = tr(R.string.s_benduan_mnn_moxing),
+                        subtitle = tr(R.string.s_xuyaoxiazai_moxingwenjian_zhichi_l_9c1f2),
+                        isSelected = uiState.source == PredictionSourcePreferences.SOURCE_MNN,
+                        onClick = { viewModel.selectSource(PredictionSourcePreferences.SOURCE_MNN) }
+                    )
+                })
+            }
+
             if (uiState.isEnabled) {
-                item {
-                    SettingsSection(title = tr(R.string.s_lianxianglaiyuan), content = {
-                        PredictionSourceRow(
-                            title = tr(R.string.s_neizhicilianxiangku),
-                            subtitle = tr(R.string.s_suibao_kaixiangjiyong_lixian_wuxu_56f0),
-                            isSelected = uiState.source == PredictionSourcePreferences.SOURCE_BUILTIN,
-                            onClick = { viewModel.selectSource(PredictionSourcePreferences.SOURCE_BUILTIN) }
-                        )
-                        PredictionSourceRow(
-                            title = tr(R.string.s_benduan_mnn_moxing),
-                            subtitle = tr(R.string.s_xuyaoxiazai_moxingwenjian_zhichi_l_9c1f2),
-                            isSelected = uiState.source == PredictionSourcePreferences.SOURCE_MNN,
-                            onClick = { viewModel.selectSource(PredictionSourcePreferences.SOURCE_MNN) }
-                        )
-                    })
-                }
                 item {
                     var spaceCommitEnabled by remember {
                         mutableStateOf(SettingsPreferences.isSpaceCommitAssociationEnabled(context))
