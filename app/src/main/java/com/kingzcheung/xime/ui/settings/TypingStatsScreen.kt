@@ -451,14 +451,13 @@ private fun EfficiencyCard(stats: TypingStatsData) {
 }
 
 /**
- * 各输入方式（语言 · 方案 · 布局）分开的速度和用量，字多的在前；下面两个按钮把它做成图或文字分享。
- * 从加了这张卡的版本开始分开记，之前的字只在总数里。
+ * 打字和语音汇总，以及按语言、方案、布局细分的速度和用量。
  */
 @Composable
 private fun ComboSpeedCard(stats: TypingStatsData) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val rows = remember(stats) { stats.comboList() }
+    val rows = remember(stats) { TypingStatsText.speedRows(stats) }
     val version = com.kingzcheung.xime.BuildConfig.VERSION_NAME
     val scheme = MaterialTheme.colorScheme
     val cardColors = TypingStatsShare.CardColors(background = scheme.surface.toArgb(), onBackground = scheme.onSurface.toArgb(),
@@ -469,15 +468,15 @@ private fun ComboSpeedCard(stats: TypingStatsData) {
                 Text("暂无数据。按语言、方案、布局分别统计。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                val max = rows.first().chars.coerceAtLeast(1)
+                val max = rows.maxOf { it.chars }.coerceAtLeast(1)
                 rows.forEach { c ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(c.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1)
-                            Text(TypingStatsText.speedText(c) ?: "—", style = MaterialTheme.typography.bodyMedium,
+                            Text(c.speed ?: "—", style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         }
-                        Text(TypingStatsText.comboDetail(c), style = MaterialTheme.typography.labelSmall,
+                        Text(c.detail, style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
                             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))) {

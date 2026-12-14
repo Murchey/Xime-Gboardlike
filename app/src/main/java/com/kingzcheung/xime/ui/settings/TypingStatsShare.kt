@@ -64,7 +64,7 @@ internal object TypingStatsShare {
 
     /** 1080 宽的卡片：标题、每种输入方式一行（名字、速度、小字、字数比例条）、页脚。 */
     private fun render(stats: TypingStatsData, device: String, version: String, colors: CardColors): Bitmap {
-        val rows = TypingStatsText.shareRows(stats)
+        val rows = TypingStatsText.speedRows(stats, forShare = true)
         val width = 1080
         val pad = 64f
         val rowHeight = 168f
@@ -98,11 +98,11 @@ internal object TypingStatsShare {
             canvas.drawText("暂无数据", pad, y + 60f, detail)
         }
         for (c in rows) {
-            val speedText = TypingStatsText.speedText(c) ?: "—"
+            val speedText = c.speed ?: "—"
             val speedWidth = speed.measureText(speedText)
             canvas.drawText(speedText, right - speedWidth, y + 52f, speed)
             canvas.drawText(ellipsize(c.label, label, right - pad - speedWidth - 32f), pad, y + 50f, label)
-            canvas.drawText(ellipsize(TypingStatsText.comboDetail(c), detail, right - pad), pad, y + 100f, detail)
+            canvas.drawText(ellipsize(c.detail, detail, right - pad), pad, y + 100f, detail)
             val barTop = y + 124f
             canvas.drawRoundRect(RectF(pad, barTop, right, barTop + 12f), 6f, 6f, track)
             val w = ((right - pad) * c.chars / maxChars).coerceAtLeast(12f)

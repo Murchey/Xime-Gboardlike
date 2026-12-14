@@ -63,6 +63,36 @@ class TypingStatsCodecTest {
     }
 
     @Test
+    fun typingAndVoiceAreSeparateSpeedRowsAndKeepBreakdown() {
+        val stats = TypingStatsData()
+        stats.add(0, TypingStatsData.Day.CHARS, 150)
+        stats.add(0, TypingStatsData.Day.VOICE_CHARS, 50)
+        stats.add(0, TypingStatsData.Day.ACTIVE_CHARS, 100)
+        stats.add(0, TypingStatsData.Day.ACTIVE_MS, 60_000)
+        stats.sources[TypingStatsData.Source.VOICE.ordinal] = 50
+        stats.combo("kb/zh/full/qwerty", "简体全拼")?.apply {
+            counts[TypingStatsData.Combo.CHARS] = 100
+            counts[TypingStatsData.Combo.ACTIVE_CHARS] = 100
+            counts[TypingStatsData.Combo.ACTIVE_MS] = 60_000
+        }
+        val rows = TypingStatsText.speedRows(stats)
+        assertEquals(listOf("打字", "语音", "简体全拼"), rows.map { it.label })
+        assertEquals(100L, rows[0].chars)
+        assertEquals("100 字/分", rows[0].speed)
+        assertEquals(50L, rows[1].chars)
+        assertEquals(null, rows[1].speed)
+        assertEquals(listOf("打字", "语音", "简体全拼"), TypingStatsText.speedRows(stats, forShare = true).map { it.label })
+    }
+
+    @Test
+    fun voiceOnlyHistoryIsNotCountedAsTyping() {
+        val stats = TypingStatsData()
+        stats.add(0, TypingStatsData.Day.CHARS, 80)
+        stats.add(0, TypingStatsData.Day.VOICE_CHARS, 80)
+        assertEquals(listOf("语音"), TypingStatsText.speedRows(stats).map { it.label })
+    }
+
+    @Test
     fun `编码以版本号开头`() {
         assertTrue(sample().encode().startsWith("v=1"))
     }

@@ -79,7 +79,12 @@ object TypingStats {
         val elapsed = SystemClock.elapsedRealtime()
         synchronized(lock) {
             dirty = true
-            if (isPaste) { data.add(today, Day.PASTED, chars); clearPendingLocked(); return }
+            if (isPaste) {
+                data.add(today, Day.PASTED, chars)
+                clearPendingLocked()
+                endTypingSessionLocked()
+                return
+            }
             data.add(today, Day.CHARS, chars)
             // 语音字数已计入 CHARS，另记一份用于每日语音统计。
             if (source == TypingStatsData.Source.VOICE) data.add(today, Day.VOICE_CHARS, chars)
@@ -101,8 +106,11 @@ object TypingStats {
                 c.counts[Combo.FIRST_PICKS] += pendingFirstPicks
             }
             clearPendingLocked()
-            // 语音一次上屏一整句，不算打字速度。
-            if (source == TypingStatsData.Source.VOICE) return
+            // 语音上屏结束当前打字段，避免后续打字把语音间隔计入速度。
+            if (source == TypingStatsData.Source.VOICE) {
+                endTypingSessionLocked()
+                return
+            }
             val gap = elapsed - lastTypedAt
             if (lastTypedAt > 0 && gap in 0..TypingStatsData.ACTIVE_GAP_MS) {
                 data.add(today, Day.ACTIVE_MS, gap)
@@ -154,8 +162,7 @@ object TypingStats {
     fun flush() {
         zone = TimeZone.getDefault()
         synchronized(lock) {
-            finishBurstLocked()
-            lastTypedAt = 0
+            endTypingSessionLocked()
             clearPendingLocked()
             if (!dirty) return
         }
@@ -275,6 +282,11 @@ object TypingStats {
 
     private fun clearPendingLocked() {
         pendingKeys = 0; pendingDeletes = 0; pendingPicks = 0; pendingFirstPicks = 0
+    }
+
+    private fun endTypingSessionLocked() {
+        finishBurstLocked()
+        lastTypedAt = 0
     }
 
     private fun finishBurstLocked() {

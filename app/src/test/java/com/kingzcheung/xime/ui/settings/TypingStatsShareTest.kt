@@ -29,6 +29,21 @@ class TypingStatsShareTest {
     }
 
     @Test
+    fun `分享保留低字数的打字和旧版语音汇总`() {
+        val stats = TypingStatsData()
+        stats.add(0, TypingStatsData.Day.CHARS, 90)
+        stats.add(0, TypingStatsData.Day.PASTED, 300)
+        stats.sources[TypingStatsData.Source.VOICE.ordinal] = 60
+        stats.combo("voice", "语音")?.counts?.set(TypingStatsData.Combo.CHARS, 60)
+
+        val rows = TypingStatsText.speedRows(stats, forShare = true)
+        assertTrue(rows.map { it.label to it.chars } == listOf("打字" to 30L, "语音" to 60L))
+        val text = TypingStatsText.shareText(stats, "手机", "1.3.0")
+        assertTrue(text.contains("打字：累计 30 字"))
+        assertTrue(text.contains("语音：累计 60 字"))
+    }
+
+    @Test
     fun `分享文字使用本应用名`() {
         val stats = TypingStatsData()
         stats.add(0, TypingStatsData.Day.CHARS, 200)
