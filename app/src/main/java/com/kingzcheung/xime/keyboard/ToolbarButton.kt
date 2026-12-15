@@ -128,8 +128,8 @@ enum class ToolbarButton(
     DEBUG_GLIDE("debug_glide", tr(R.string.s_debug_huadongbiaoj), Icons.Outlined.BugReport);
 
     companion object {
-        /** Gboard 风格的首次启用工具：设置、表情、剪贴板、方案切换和快捷短语。 */
-        val DEFAULT_VISIBLE = listOf(SETTINGS, EMOJI, CLIPBOARD, SCHEMA, QUICK_PHRASE)
+        /** 首次启用工具栏顺序：单手模式、表情、剪贴板、编辑面板（输入方案固定在右端独立槽位）。 */
+        val DEFAULT_VISIBLE = listOf(ONE_HANDED, EMOJI, CLIPBOARD, EDIT)
 
         fun fromId(id: String): ToolbarButton? =
             entries.find { it.id == id }

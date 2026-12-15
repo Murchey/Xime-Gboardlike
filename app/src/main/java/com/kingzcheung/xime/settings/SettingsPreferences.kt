@@ -497,9 +497,9 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
         getPrefs(context).edit().putBoolean(KEY_GLIDE_TRACE, enabled).apply()
     }
 
-    /** 智能纠错（相邻键纠错候选，默认关闭）。 */
+    /** 智能纠错（相邻键纠错候选，默认开启；已保存的关闭选择继续生效）。 */
     fun isCorrectorEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_CORRECTOR_ENABLED, false)
+        return getPrefs(context).getBoolean(KEY_CORRECTOR_ENABLED, true)
     }
 
     fun setCorrectorEnabled(context: Context, enabled: Boolean) {
@@ -1976,10 +1976,10 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
      * 纠错引擎版本。
      * 0 = Xime 原版（单键偏移 + channel.onnx）
      * 1 = Gboard 仿版（高斯热区 + 邻键竞争）
-     * 默认保持原版，行为与升级前一致。
+     * 默认 Gboard 仿版；已保存的原版选择继续生效。
      */
     fun getCorrectionEngine(context: Context): Int =
-        getPrefs(context).getInt(KEY_CORRECTION_ENGINE, 0)
+        getPrefs(context).getInt(KEY_CORRECTION_ENGINE, 1)
 
     fun setCorrectionEngine(context: Context, engine: Int) {
         getPrefs(context).edit().putInt(KEY_CORRECTION_ENGINE, engine).apply()

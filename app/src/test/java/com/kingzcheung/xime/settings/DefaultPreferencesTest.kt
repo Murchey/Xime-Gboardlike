@@ -1,0 +1,128 @@
+package com.kingzcheung.xime.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.kingzcheung.xime.keyboard.ToolbarButton
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+
+/** 默认工具栏、智能纠错与纠错引擎的首次取值，以及既有显式偏好的兼容性。 */
+class DefaultPreferencesTest {
+
+    private class FakePrefs : SharedPreferences {
+        val values = mutableMapOf<String, Any?>()
+
+        override fun getAll(): MutableMap<String, *> = values
+
+        override fun getString(key: String, defValue: String?): String? =
+            (values[key] as? String) ?: defValue
+
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String, defValues: MutableSet<String>?): MutableSet<String>? =
+            (values[key] as? MutableSet<String>) ?: defValues
+
+        override fun getInt(key: String, defValue: Int): Int = (values[key] as? Int) ?: defValue
+
+        override fun getLong(key: String, defValue: Long): Long = (values[key] as? Long) ?: defValue
+
+        override fun getFloat(key: String, defValue: Float): Float = (values[key] as? Float) ?: defValue
+
+        override fun getBoolean(key: String, defValue: Boolean): Boolean =
+            (values[key] as? Boolean) ?: defValue
+
+        override fun contains(key: String): Boolean = values.containsKey(key)
+
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            override fun putString(key: String, value: String?): SharedPreferences.Editor = apply { values[key] = value }
+            override fun putStringSet(key: String, values: MutableSet<String>?): SharedPreferences.Editor = apply { this@FakePrefs.values[key] = values }
+            override fun putInt(key: String, value: Int): SharedPreferences.Editor = apply { values[key] = value }
+            override fun putLong(key: String, value: Long): SharedPreferences.Editor = apply { values[key] = value }
+            override fun putFloat(key: String, value: Float): SharedPreferences.Editor = apply { values[key] = value }
+            override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor = apply { values[key] = value }
+            override fun remove(key: String): SharedPreferences.Editor = apply { values.remove(key) }
+            override fun clear(): SharedPreferences.Editor = apply { values.clear() }
+            override fun commit(): Boolean = true
+            override fun apply() {}
+        }
+
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+    }
+
+    private fun context(prefs: FakePrefs): Context {
+        val context: Context = mock()
+        whenever(context.getSharedPreferences(any(), any())).thenReturn(prefs)
+        return context
+    }
+
+    private val defaultToolbar = listOf("one_handed", "emoji", "clipboard", "edit")
+
+    @Test
+    fun `默认工具栏顺序为单手表情剪贴板编辑`() {
+        assertEquals(defaultToolbar, SettingsPreferences.getToolbarButtons(context(FakePrefs())))
+        assertEquals(
+            listOf(
+                ToolbarButton.ONE_HANDED,
+                ToolbarButton.EMOJI,
+                ToolbarButton.CLIPBOARD,
+                ToolbarButton.EDIT,
+            ),
+            ToolbarButton.DEFAULT_VISIBLE,
+        )
+    }
+
+    @Test
+    fun `旧版空工具栏偏好迁移为新的默认顺序`() {
+        val prefs = FakePrefs().apply { values["toolbar_buttons"] = "" }
+        val buttons = SettingsPreferences.getToolbarButtons(context(prefs))
+        // 老用户仍会一次性补上「设置」按钮，其后是新的默认四项顺序
+        assertEquals(listOf("settings") + defaultToolbar, buttons)
+        assertTrue(prefs.getBoolean("toolbar_default_migrated", false))
+        assertTrue(prefs.getBoolean("toolbar_settings_migrated", false))
+    }
+
+    @Test
+    fun `已有自定义工具栏顺序保持不变`() {
+        val prefs = FakePrefs().apply {
+            values["toolbar_buttons"] = "settings,symbol,clipboard"
+            values["toolbar_default_migrated"] = true
+            values["toolbar_settings_migrated"] = true
+        }
+        assertEquals(
+            listOf("settings", "symbol", "clipboard"),
+            SettingsPreferences.getToolbarButtons(context(prefs)),
+        )
+    }
+
+    @Test
+    fun `用户主动清空工具栏不再被默认顺序填回`() {
+        val prefs = FakePrefs().apply {
+            values["toolbar_buttons"] = ""
+            values["toolbar_default_migrated"] = true
+        }
+        assertTrue(SettingsPreferences.getToolbarButtons(context(prefs)).isEmpty())
+    }
+
+    @Test
+    fun `智能纠错与 Gboard 仿版引擎默认启用`() {
+        val context = context(FakePrefs())
+        assertTrue(SettingsPreferences.isCorrectorEnabled(context))
+        assertEquals(1, SettingsPreferences.getCorrectionEngine(context))
+    }
+
+    @Test
+    fun `已保存的纠错关闭与原版引擎选择保持不变`() {
+        val prefs = FakePrefs()
+        val context = context(prefs)
+        SettingsPreferences.setCorrectorEnabled(context, false)
+        SettingsPreferences.setCorrectionEngine(context, 0)
+
+        assertFalse(SettingsPreferences.isCorrectorEnabled(context))
+        assertEquals(0, SettingsPreferences.getCorrectionEngine(context))
+    }
+}

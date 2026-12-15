@@ -138,7 +138,10 @@ class SettingsPreferencesTest {
     @Test
     fun keyboardThemeAndToolbarButtonsPersist() {
         assertEquals("lavender_purple", SettingsPreferences.getKeyboardTheme(context))
-        assertTrue(SettingsPreferences.getToolbarButtons(context).isEmpty())
+        assertEquals(
+            listOf("one_handed", "emoji", "clipboard", "edit"),
+            SettingsPreferences.getToolbarButtons(context),
+        )
 
         SettingsPreferences.setKeyboardTheme(context, "sunset")
         SettingsPreferences.setToolbarButtons(context, listOf("symbols", "clipboard"))

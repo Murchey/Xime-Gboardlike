@@ -83,9 +83,9 @@ object CorrectionPriors {
     @Volatile
     private var densityDpi: Float = 0f
 
-    /** 当前纠错引擎：0=原版（Xime），1=Gboard 仿版。 */
+    /** 当前纠错引擎：0=原版（Xime），1=Gboard 仿版；启动时由偏好覆盖。 */
     @Volatile
-    var engine: Int = 0
+    var engine: Int = 1
 
     /** 记录/更新 26 键真实几何（Gboard 仿版用）。 */
     fun setKeyGeometry(geometries: Map<Char, SpatialTapModel.KeyGeometry>, dpi: Float) {
@@ -104,7 +104,7 @@ object CorrectionPriors {
     var lastPush: String = tr(R.string.s_weichushihua)
 
     @Volatile
-    var enabled: Boolean = false
+    var enabled: Boolean = true
         set(value) {
             field = value
             if (value) {
