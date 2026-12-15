@@ -23,4 +23,27 @@ class DoublePinyinRawOutputTest {
     fun `奇数长度最后一组单字符`() {
         assertEquals("ab c", DoublePinyinRawOutput.group("abc"))
     }
+
+    @Test
+    fun `未逐词选择时显示分组的原始键入串`() {
+        assertEquals(
+            "wo ui vs go rf",
+            DoublePinyinRawOutput.display("wouivsgorf", "wo shi zhong guo ren")
+        )
+    }
+
+    @Test
+    fun `逐词选择后保留 preedit 中已选中的内容`() {
+        // Rime 仍返回完整 input，但 preedit 前缀已有已选中的「我始终」
+        assertEquals(
+            "我始终guo ren",
+            DoublePinyinRawOutput.display("wouivsgorf", "我始终guo ren")
+        )
+    }
+
+    @Test
+    fun `input 为空时回退 preedit`() {
+        assertEquals("你好", DoublePinyinRawOutput.display("", "你好"))
+        assertEquals("", DoublePinyinRawOutput.display("", ""))
+    }
 }

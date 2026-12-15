@@ -374,8 +374,8 @@ object RimeConfigHelper {
     /** 纯文件校验（可单测）：启用方案是否都有至少一个编译产物。 */
     internal fun missingCompiledSchemas(enabled: List<String>, buildDir: File): List<String> =
         enabled.filter { schemaId ->
-            !File(buildDir, "$schemaId.prism.bin").exists() &&
-                !File(buildDir, "$schemaId.schema.yaml").exists()
+            !File(buildDir, "$schemaId.prism.bin").isFile &&
+                !File(buildDir, "$schemaId.schema.yaml").isFile
         }
 
     fun pruneUnusedSchemaArtifacts(context: Context) {
@@ -526,21 +526,13 @@ object RimeConfigHelper {
             }
         }
 
-        for (schemaId in enabledSchemas) {
-            if (!File(buildDir, "$schemaId.prism.bin").exists() &&
-                !File(buildDir, "$schemaId.schema.yaml").exists()) {
-                return false
-            }
-        }
+        if (missingCompiledSchemas(enabledSchemas, buildDir).isNotEmpty()) return false
 
         val currentHash = computeDeploymentHash(context)
         if (currentHash.isEmpty()) return false
 
         val storedHash = SettingsPreferences.getDeploymentHash(context)
-        if (storedHash.isEmpty()) {
-            SettingsPreferences.setDeploymentHash(context, currentHash)
-            return true
-        }
+        if (storedHash.isEmpty()) return false
 
         if (currentHash != storedHash) {
             return false
@@ -590,11 +582,13 @@ object RimeConfigHelper {
         // 所有词典文件（内置词典与个人词库）纳入 hash：
         // 否则词典新增/变更（如 pinyin_simp.dict.yaml）不会改变 hash，
         // build 目录不重建、不重新部署，导致 table.bin 缺失（运行时反复报错）。
-        rimeDir.listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".dict.yaml") }
-            ?.sortedBy { it.name }
-            ?.forEach { dictFile ->
-                digest.update(dictFile.name.toByteArray())
+        rimeDir.walkTopDown()
+            .onEnter { it == rimeDir || !java.nio.file.Files.isSymbolicLink(it.toPath()) }
+            .filter { it.isFile && it.name.endsWith(".dict.yaml") }
+            .sortedBy { it.relativeTo(rimeDir).path }
+            .forEach { dictFile ->
+                val relative = dictFile.relativeTo(rimeDir).path.replace(File.separatorChar, '/')
+                digest.update(relative.toByteArray())
                 fileUpdateDigest(digest, dictFile)
             }
 

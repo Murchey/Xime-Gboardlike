@@ -276,7 +276,10 @@ fun CandidateBar(
     val showRawPinyin = SettingsPreferences.showDoublePinyinRawOutput(context)
     val chineseState = state as? CandidateBarState.ChineseCandidates
     val preeditBubbleText = if (showRawPinyin) {
-        DoublePinyinRawOutput.group(chineseState?.inputText.orEmpty())
+        DoublePinyinRawOutput.display(
+            input = chineseState?.inputText.orEmpty(),
+            preedit = chineseState?.preeditText.orEmpty(),
+        )
     } else {
         chineseState?.preeditText?.takeIf { it.isNotEmpty() } ?: chineseState?.inputText ?: ""
     }
