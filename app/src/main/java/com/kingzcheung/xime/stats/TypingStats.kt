@@ -20,7 +20,9 @@ object TypingStats {
     const val PREF_ENABLED = "typing_stats_enabled"
 
     private val lock = Any()
+    private val fileLock = Any()
     private val io = Executors.newSingleThreadExecutor { Thread(it, "typing-stats").apply { isDaemon = true } }
+    private var generation = 0L
     @Volatile private var appContext: Context? = null
     @Volatile private var enabled = true
     @Volatile private var loaded = false
@@ -215,24 +217,64 @@ object TypingStats {
      */
     fun replaceFromText(context: Context, text: String): Boolean {
         init(context)
-        val parsed = runCatching { TypingStatsData.decode(text) }.getOrNull() ?: return false
-        if (parsed.days.isEmpty() && parsed.total[Day.CHARS] == 0L) return false
-        synchronized(lock) {
-            data = parsed
-            dirty = false
-            loaded = true
-            lastTypedAt = 0; burstChars = 0; burstMs = 0
-            clearPendingLocked()
+        if (!isUsableBackupText(text)) return false
+        val target = file() ?: return false
+        val ok = synchronized(fileLock) {
+            val written = writeTextAtomic(target, text)
+            if (written) {
+                val parsed = runCatching { TypingStatsData.decode(text) }.getOrNull()
+                if (parsed != null) {
+                    synchronized(lock) {
+                        generation++
+                        data = parsed
+                        dirty = false
+                        loaded = true
+                        lastTypedAt = 0; burstChars = 0; burstMs = 0
+                        clearPendingLocked()
+                    }
+                }
+            }
+            written
         }
-        runCatching {
-            val target = file() ?: return false
-            target.parentFile?.mkdirs()
-            val tmp = File(target.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
-        }.getOrElse { return false }
-        return true
+        return ok
     }
+
+    /**
+     * 备份恢复写入统计文件：校验文本后原子覆盖并丢弃内存态。
+     *
+     * 与后台 [save] 共用 [fileLock] 和代际校验，避免恢复前积压的异步写把刚恢复的统计盖回去；
+     * 空文件/坏文件不覆盖本机已有统计（与 [replaceFromText] 同口径）。
+     */
+    fun restoreFromBackup(filesDir: File, text: String): Boolean {
+        if (!isUsableBackupText(text)) return false
+        val target = File(filesDir, FILE_NAME)
+        val ok = synchronized(fileLock) {
+            val written = writeTextAtomic(target, text)
+            if (written) invalidateLoaded()
+            written
+        }
+        return ok
+    }
+
+    /** 只有能解析出至少一天或累计字数的文本才允许覆盖现有统计。 */
+    private fun isUsableBackupText(text: String): Boolean {
+        val parsed = runCatching { TypingStatsData.decode(text) }.getOrNull() ?: return false
+        return parsed.days.isNotEmpty() || parsed.total[Day.CHARS] != 0L
+    }
+
+    private fun writeTextAtomic(target: File, text: String): Boolean = runCatching {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "$FILE_NAME.tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(target)) {
+            target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                return@runCatching false
+            }
+        }
+        true
+    }.getOrDefault(false)
 
     /**
      * 丢弃内存态，下次读取重新从磁盘加载。
@@ -241,25 +283,42 @@ object TypingStats {
      * 否则内存里还是旧数据，下一次 [flush] 会把刚恢复的内容覆盖回去。
      */
     fun invalidateLoaded() {
-        synchronized(lock) {
-            data = TypingStatsData()
-            dirty = false
-            loaded = false
-            lastTypedAt = 0; burstChars = 0; burstMs = 0
-            clearPendingLocked()
+        // 恢复备份会把 kime_settings.typing_stats_enabled 一起换掉，内存开关也要跟着同步。
+        appContext?.let { ctx -> enabled = prefs(ctx).getBoolean(PREF_ENABLED, true) }
+        synchronized(fileLock) {
+            synchronized(lock) {
+                generation++
+                data = TypingStatsData()
+                dirty = false
+                loaded = false
+                lastTypedAt = 0; burstChars = 0; burstMs = 0
+                clearPendingLocked()
+            }
         }
+    }
+
+    /** 恢复备份后重新读取「记录打字统计」开关（invalidateLoaded 在冷进程可能还没绑 Context）。 */
+    fun reloadEnabled(context: Context) {
+        enabled = prefs(context).getBoolean(PREF_ENABLED, true)
     }
 
     /** 清空统计（内存 + 文件一起删）；设置页提供入口。 */
     fun clear(context: Context) {
         init(context)
-        synchronized(lock) {
+        val gen = synchronized(lock) {
+            generation++
             data = TypingStatsData()
             dirty = false
             lastTypedAt = 0; burstChars = 0; burstMs = 0
             clearPendingLocked()
+            generation
         }
-        io.execute { runCatching { file()?.delete() } }
+        io.execute {
+            synchronized(fileLock) {
+                // 排队删除期间若恢复了备份/导入了统计，不能把新文件删掉。
+                if (synchronized(lock) { generation } == gen) runCatching { file()?.delete() }
+            }
+        }
     }
 
     fun today(): Int = dayIndex(System.currentTimeMillis())
@@ -301,32 +360,39 @@ object TypingStats {
     private val loadLock = Any()
 
     private fun ensureLoaded() {
-        if (loaded) return
-        synchronized(loadLock) {
+        while (true) {
             if (loaded) return
-            val stored = runCatching { file()?.takeIf { it.exists() }?.readText() }.getOrNull()
-                ?.let { runCatching { TypingStatsData.decode(it) }.getOrNull() }
-            synchronized(lock) {
-                if (stored != null) data = stored.plus(data)
-                loaded = true
+            synchronized(loadLock) {
+                if (loaded) return
+                val gen = synchronized(lock) { generation }
+                val stored = runCatching { file()?.takeIf { it.exists() }?.readText() }.getOrNull()
+                    ?.let { runCatching { TypingStatsData.decode(it) }.getOrNull() }
+                synchronized(lock) {
+                    // 读盘期间若发生了恢复/导入（代际已变），丢弃这份旧快照并重读。
+                    if (gen == generation) {
+                        if (stored != null) data = stored.plus(data)
+                        loaded = true
+                        return
+                    }
+                }
             }
         }
     }
 
     private fun save() {
         ensureLoaded()
-        val text = synchronized(lock) {
+        val snapshot = synchronized(lock) {
             if (!dirty) return
             dirty = false
             data.prune(today())
-            data.encode()
+            generation to data.encode()
         }
         val target = file() ?: return
-        runCatching {
+        synchronized(fileLock) {
+            // 快照生成后若被恢复/导入替换，旧内存数据不得再写回磁盘。
+            if (synchronized(lock) { generation } != snapshot.first) return
             // 先写临时文件再改名，写到一半断电也不会把旧统计弄坏。
-            val tmp = File(target.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
+            writeTextAtomic(target, snapshot.second)
         }
     }
 }

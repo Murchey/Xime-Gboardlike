@@ -6,9 +6,12 @@ import com.kingzcheung.xime.i18n.tr
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.view.inputmethod.InputMethodManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,6 +31,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.rime.RimeConfigHelper
 import com.kingzcheung.xime.rime.RimeDeploymentState
 import com.kingzcheung.xime.rime.RimeEngine
+import com.kingzcheung.xime.settings.BackupManager
 import com.kingzcheung.xime.settings.SchemaManager
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.ContentMaxWidth
@@ -46,6 +54,51 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal object SetupBackupProgress {
+    private const val PREFS = "setup_restore_state"
+    private const val RESTORED = "restored"
+
+    fun isRestored(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(RESTORED, false)
+
+    fun markRestored(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(RESTORED, true).commit()
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(RESTORED).apply()
+    }
+}
+
+internal class SetupBackupRestoreViewModel : ViewModel() {
+    var restoring by mutableStateOf(false)
+        private set
+    var result by mutableStateOf<Result<Unit>?>(null)
+        private set
+
+    fun restore(context: Context, uri: Uri) {
+        if (restoring) return
+        restoring = true
+        val app = context.applicationContext
+        viewModelScope.launch {
+            try {
+                result = withContext(Dispatchers.IO) {
+                    BackupManager.importLocal(app, uri).onSuccess {
+                        SettingsPreferences.setSetupCompleted(app, false)
+                        SettingsPreferences.setDeploymentDone(app, false)
+                        SetupBackupProgress.markRestored(app)
+                    }
+                }
+            } finally {
+                restoring = false
+            }
+        }
+    }
+
+    fun clearResult() { result = null }
+}
 
 enum class SetupStep {
     EnableIme,
@@ -96,16 +149,24 @@ private fun Modifier.wizardButton(): Modifier =
 @Composable
 fun SetupWizardScreen(
     visible: Boolean = true,
+    restoredBackup: Boolean = false,
     onNavigateToSchemaSettings: () -> Unit,
     onNavigateToLayoutSettings: () -> Unit = onNavigateToSchemaSettings,
     onCompleted: () -> Unit
 ) {
-    var currentStep by remember { mutableStateOf(SetupStep.EnableIme) }
-    var hasBeenToSettings by remember { mutableStateOf(false) }
-    var deployReminder by remember { mutableStateOf<String?>(null) }
-
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val backupRestore: SetupBackupRestoreViewModel = viewModel()
+    var currentStep by rememberSaveable {
+        mutableStateOf(if (restoredBackup && checkImeEnabled(context)) SetupStep.SwitchToIme else SetupStep.EnableIme)
+    }
+    var hasBeenToSettings by remember { mutableStateOf(false) }
+    val backupRestored = restoredBackup
+    var pendingBackup by rememberSaveable { mutableStateOf<String?>(null) }
+    val restoring = backupRestore.restoring
+    val deploying by RimeDeploymentState.deploying.collectAsState()
+    val backupPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        pendingBackup = uri?.toString()
+    }
 
     // 从设置页返回后检查已启用的方案（初始为空，用户必须主动选择）
     val enabledSchemas = remember { mutableStateOf(if (hasBeenToSettings) SchemaManager.getEnabledSchemas(context) else emptyList()) }
@@ -125,11 +186,62 @@ fun SetupWizardScreen(
     }
 
     if (visible) {
+        pendingBackup?.let { uri ->
+            AlertDialog(
+                onDismissRequest = { pendingBackup = null },
+                title = { Text(tr(R.string.s_congbendihuifuwanzhengbeifen)) },
+                text = { Text(tr(R.string.s_setup_import_backup_confirm)) },
+                confirmButton = {
+                    TextButton(enabled = !deploying, onClick = {
+                        pendingBackup = null
+                        backupRestore.restore(context, Uri.parse(uri))
+                    }) { Text(tr(R.string.s_daoru)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingBackup = null }) { Text(tr(R.string.s_quxiao)) }
+                },
+            )
+        }
+        if (restoring) {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text(tr(R.string.s_congbendihuifuwanzhengbeifen)) },
+                text = { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) },
+                confirmButton = {},
+            )
+        }
+        backupRestore.result?.let { result ->
+            val success = result.isSuccess
+            val message = result.fold(
+                onSuccess = { tr(R.string.s_yicongbendihuifu_zhongqiyingyo_6fcd1) },
+                onFailure = { tr(R.string.s_daorushibai_2, it.message.orEmpty()) },
+            )
+            AlertDialog(
+                onDismissRequest = { if (!success) backupRestore.clearResult() },
+                text = { Text(message) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (success) {
+                            val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+                            intent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                            if (intent != null) {
+                                context.startActivity(intent)
+                                android.os.Process.killProcess(android.os.Process.myPid())
+                            }
+                        } else {
+                            backupRestore.clearResult()
+                        }
+                    }) {
+                        Text(tr(if (success) R.string.s_setup_resume_after_restore else R.string.s_queding))
+                    }
+                },
+            )
+        }
         // 步骤正文：手机单栏与平板双栏共用同一份内容。
         val stepContent: @Composable (SetupStep) -> Unit = { step ->
             when (step) {
                 SetupStep.EnableIme -> EnableImeStep(
-                    onNext = { currentStep = SetupStep.SelectSchemas }
+                    onNext = { currentStep = if (backupRestored) SetupStep.SwitchToIme else SetupStep.SelectSchemas }
                 )
                 SetupStep.SelectSchemas -> ChooseUsageStep(
                     onNavigateToSchemaSettings = {
@@ -153,9 +265,10 @@ fun SetupWizardScreen(
                             SettingsPreferences.setCurrentSchema(context, enabled.first())
                         }
                         SettingsPreferences.setSetupCompleted(context, true)
+                        if (restoredBackup) SetupBackupProgress.clear(context)
                         // 后台还在编译时不要抢着写「部署完成」和部署 hash：
                         // 那会把半成品当成已完成，编译结束后也不会再补。
-                        if (!RimeDeploymentState.deploying.value) {
+                        if (!backupRestored && !RimeDeploymentState.deploying.value) {
                             SettingsPreferences.setDeploymentDone(context, true)
                             RimeConfigHelper.storeDeploymentHash(context)
                         }
@@ -170,6 +283,14 @@ fun SetupWizardScreen(
             topBar = {
                 TopAppBar(
                     title = { Text(tr(R.string.s_shezhixiangdao)) },
+                    actions = {
+                        if (!backupRestored) {
+                            TextButton(
+                                onClick = { backupPicker.launch(arrayOf("*/*")) },
+                                enabled = !restoring && !deploying,
+                            ) { Text(tr(R.string.s_setup_import_backup)) }
+                        }
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.surface,
                         titleContentColor = MaterialTheme.colorScheme.onSurface

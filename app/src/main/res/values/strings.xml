@@ -454,6 +454,9 @@
     <string name="s_huifubushu_queren_fu">会重新部署并清空编译缓存，期间键盘可能短暂没有候选。第三方方案文件保留，可稍后重新启用。</string>
     <string name="s_yihuifuneizhibushu">已恢复内置方案部署</string>
     <string name="s_congbendihuifuwanzhengbeifen">从本地恢复完整备份</string>
+    <string name="s_setup_import_backup">导入已有备份</string>
+    <string name="s_setup_import_backup_confirm">导入会覆盖同名设置及方案文件。恢复后可沿用备份中的方案，继续完成系统输入法设置。</string>
+    <string name="s_setup_resume_after_restore">重启并继续</string>
     <string name="s_huifugai_rime_muluxiatongmingp_8d548">会覆盖 rime/ 目录下同名配置与方案文件，并还原插件、插件配置与设置项；</string>
     <string name="s_zizaocianshijianchuohebing_buh_d11d6">自造词按时间戳合并（不会吃掉本机新词）。重启应用后全部生效。</string>
     <string name="s_yicongbendihuifu_zhongqiyingyo_6fcd1">已从本地恢复，重启应用后生效</string>

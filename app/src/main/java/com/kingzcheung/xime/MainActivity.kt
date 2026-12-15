@@ -48,6 +48,7 @@ import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.SchemaManager
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.settings.SettingsScreen
+import com.kingzcheung.xime.ui.settings.SetupBackupProgress
 import com.kingzcheung.xime.ui.settings.SetupWizardScreen
 import com.kingzcheung.xime.ui.theme.XimeTheme
 import com.kingzcheung.xime.util.PermissionHelper
@@ -133,8 +134,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val context = this
-            val setupCompleted = SettingsPreferences.isSetupCompleted(context)
-            var showWizard by remember { mutableStateOf(!setupCompleted) }
+            val backupRestored = remember { SetupBackupProgress.isRestored(context) }
+            var showWizard by remember {
+                mutableStateOf(backupRestored || !SettingsPreferences.isSetupCompleted(context))
+            }
             var wizardToSettings by remember { mutableStateOf(false) }
             // 引导页「其他键位」跳转：直接落到键盘布局设置页（qwert / 14 / 17 / 18 键）
             var wizardToLayout by remember { mutableStateOf(false) }
@@ -170,6 +173,7 @@ class MainActivity : ComponentActivity() {
                         Box(modifier = Modifier.fillMaxSize()) {
                             SetupWizardScreen(
                                 visible = !wizardToSettings && !wizardToLayout,
+                                restoredBackup = backupRestored,
                                 onNavigateToSchemaSettings = { wizardToSettings = true },
                                 onNavigateToLayoutSettings = { wizardToLayout = true },
                                 onCompleted = { showWizard = false }

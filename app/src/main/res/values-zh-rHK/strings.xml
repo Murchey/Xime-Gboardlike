@@ -403,6 +403,9 @@
     <string name="s_zizaocianshijianchuohebing_ben_b0e5d">自造詞按時間戳合併，本機新詞不會遺失。重新啟動應用程式後生效。</string>
     <string name="s_huifu">還原</string>
     <string name="s_congbendihuifuwanzhengbeifen">從本地還原完整備份</string>
+    <string name="s_setup_import_backup">匯入已有備份</string>
+    <string name="s_setup_import_backup_confirm">匯入會覆蓋同名設定及方案檔案。還原後可沿用備份中的方案，繼續完成系統輸入法設定。</string>
+    <string name="s_setup_resume_after_restore">重新啟動並繼續</string>
     <string name="s_huifugai_rime_muluxiatongmingp_8d548">會覆蓋 rime/ 目錄下同名配置與方案檔案，並還原插件、插件配置與設定項；</string>
     <string name="s_zizaocianshijianchuohebing_buh_d11d6">自造詞按時間戳合併（不會覆蓋本機新詞）。重新啟動應用程式後全部生效。</string>
     <string name="s_yicongbendihuifu_zhongqiyingyo_6fcd1">已從本地還原，重新啟動應用程式後生效</string>

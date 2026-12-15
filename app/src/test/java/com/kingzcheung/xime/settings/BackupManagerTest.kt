@@ -1,11 +1,17 @@
 package com.kingzcheung.xime.settings
 
+import android.content.Context
+import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -101,6 +107,195 @@ class BackupManagerTest {
 
         assertTrue(result.isSuccess)
         assertEquals(existing, File(filesDir, "typing_stats.txt").readText())
+    }
+
+    // ---- 独立 SharedPreferences（完整备份覆盖宿主设置） ----
+
+    @Test
+    fun `restore routes whitelisted independent prefs to prefs restorer`() {
+        val filesDir = tempDir.newFolder("files")
+        val bytes = zipOfText(
+            mapOf(
+                "${BackupManager.META_PREFIX}prefs/font_settings.json" to
+                    """{"font_key":{"t":"s","v":"fonts/xime_kai.ttf"}}""",
+                "${BackupManager.META_PREFIX}prefs/prediction_source_prefs.json" to
+                    """{"prediction_engine_source":{"t":"s","v":"mnn"}}""",
+                "${BackupManager.META_PREFIX}prefs/gram_model.json" to
+                    """{"active_language":{"t":"s","v":"zh"}}""",
+                "${BackupManager.META_PREFIX}prefs/builtin_seed.json" to
+                    """{"disabled_packages":{"t":"ss","v":["pinyin"]}}"""
+            )
+        )
+
+        val result = restore(filesDir, bytes)
+
+        assertTrue(result.isSuccess)
+        assertEquals(
+            setOf("font_settings", "prediction_source_prefs", "gram_model", "builtin_seed"),
+            restoredPrefs.keys
+        )
+        assertTrue(restoredPrefs["font_settings"]!!.contains("fonts/xime_kai.ttf"))
+    }
+
+    @Test
+    fun `restore ignores excluded and traversing prefs entries`() {
+        val filesDir = tempDir.newFolder("files")
+        val bytes = zipOfText(
+            mapOf(
+                "${BackupManager.META_PREFIX}prefs/rime_storage.json" to """{"custom_dir":{"t":"s","v":"/sdcard/x"}}""",
+                "${BackupManager.META_PREFIX}prefs/theme_seed_cache.json" to """{"seed":{"t":"l","v":1}}""",
+                "${BackupManager.META_PREFIX}prefs/../evil.json" to """{"k":{"t":"s","v":"v"}}""",
+                "${BackupManager.META_PREFIX}prefs/not_a_host_pref.json" to """{"k":{"t":"s","v":"v"}}"""
+            )
+        )
+
+        val result = restore(filesDir, bytes)
+
+        assertTrue(result.isSuccess)
+        assertTrue("非白名单/穿越 prefs 不得写回", restoredPrefs.isEmpty())
+        assertFalse(File(filesDir, "evil.json").exists())
+        assertTrue("独立偏好白名单不含宿主缓存/设备路径", !BackupManager.isBackupPrefName("rime_storage"))
+        assertTrue(!BackupManager.isBackupPrefName("theme_seed_cache"))
+    }
+
+    @Test
+    fun `collectMetaEntries exports stats host prefs and user config files`() {
+        val filesDir = tempDir.newFolder("files")
+        File(filesDir, "themes/backgrounds").apply { mkdirs() }
+        File(filesDir, "themes/custom_color_schemes.json").writeText("""{"format":"xime-color-scheme"}""")
+        File(filesDir, "themes/backgrounds/custom_abc_1.png").writeText("png-bytes")
+        File(filesDir, "custom_prediction_models.json").writeText("""{"models":[]}""")
+
+        val prefsByFile = mapOf(
+            "kime_settings" to mapOf("typing_stats_enabled" to true),
+            "font_settings" to mapOf("font_key" to "fonts/xime_kai.ttf"),
+            "builtin_seed" to mapOf("disabled_packages" to setOf("pinyin"))
+        )
+        val context = mock<Context>()
+        whenever(context.applicationContext).thenReturn(context)
+        whenever(context.filesDir).thenReturn(filesDir)
+        whenever(context.getSharedPreferences(any(), any())).thenAnswer { invocation ->
+            val entries = prefsByFile[invocation.getArgument<String>(0)] ?: emptyMap()
+            mock<SharedPreferences> {
+                on { all } doReturn entries.toMutableMap()
+            }
+        }
+
+        val entries = BackupManager.collectMetaEntries(context).toMap()
+
+        val stats = entries["${BackupManager.META_PREFIX}typing_stats.txt"]
+        assertTrue(stats != null && stats.toString(Charsets.UTF_8).startsWith("v=1"))
+        assertTrue(
+            entries["${BackupManager.META_PREFIX}prefs/font_settings.json"]
+                ?.toString(Charsets.UTF_8)?.contains("fonts/xime_kai.ttf") == true
+        )
+        assertTrue(
+            entries["${BackupManager.META_PREFIX}prefs/builtin_seed.json"]
+                ?.toString(Charsets.UTF_8)?.contains("disabled_packages") == true
+        )
+        // 没设置过的白名单偏好不产出空条目
+        assertFalse(entries.containsKey("${BackupManager.META_PREFIX}prefs/fuzzy_pinyin.json"))
+        // 缓存/设备绑定偏好不得进包
+        assertFalse(entries.containsKey("${BackupManager.META_PREFIX}prefs/rime_storage.json"))
+        assertFalse(entries.containsKey("${BackupManager.META_PREFIX}prefs/theme_seed_cache.json"))
+        assertEquals(
+            """{"format":"xime-color-scheme"}""",
+            entries["${BackupManager.META_PREFIX}files/themes/custom_color_schemes.json"]
+                ?.toString(Charsets.UTF_8)
+        )
+        assertEquals(
+            "png-bytes",
+            entries["${BackupManager.META_PREFIX}files/themes/backgrounds/custom_abc_1.png"]
+                ?.toString(Charsets.UTF_8)
+        )
+        assertEquals(
+            """{"models":[]}""",
+            entries["${BackupManager.META_PREFIX}files/custom_prediction_models.json"]
+                ?.toString(Charsets.UTF_8)
+        )
+    }
+
+    @Test
+    fun `backup prefs allowlist covers host settings and excludes caches`() {
+        assertEquals(
+            setOf(
+                "font_settings", "fuzzy_pinyin", "gram_model",
+                "prediction_source_prefs", "builtin_seed", "asr_model"
+            ),
+            BackupManager.BACKUP_PREFS_NAMES.toSet()
+        )
+        assertTrue(BackupManager.isBackupPrefName("font_settings"))
+        for (excluded in listOf(
+            "rime_storage", "clipboard_prefs", "recent_usage", "theme_seed_cache",
+            "bundled_resources", "builtin_predict_asset", "market_update_check",
+            "market_installed_versions", "kime_settings", "plugin_cfg_demo"
+        )) {
+            assertFalse("不应随包迁移：$excluded", BackupManager.isBackupPrefName(excluded))
+        }
+    }
+
+    // ---- 文件类用户配置（自定义主题/底图、自定义模型清单） ----
+
+    @Test
+    fun `restore writes whitelisted theme and custom model files under filesDir`() {
+        val filesDir = tempDir.newFolder("files")
+        val bytes = zipOfText(
+            mapOf(
+                "${BackupManager.META_PREFIX}files/themes/custom_color_schemes.json" to """{"format":"xime-color-scheme"}""",
+                "${BackupManager.META_PREFIX}files/themes/backgrounds/custom_abc_1.png" to "png-bytes",
+                "${BackupManager.META_PREFIX}files/custom_prediction_models.json" to """{"models":[]}"""
+            )
+        )
+
+        val result = restore(filesDir, bytes)
+
+        assertTrue(result.isSuccess)
+        assertEquals(
+            """{"format":"xime-color-scheme"}""",
+            File(filesDir, "themes/custom_color_schemes.json").readText()
+        )
+        assertEquals(
+            "png-bytes",
+            File(filesDir, "themes/backgrounds/custom_abc_1.png").readText()
+        )
+        assertEquals(
+            """{"models":[]}""",
+            File(filesDir, "custom_prediction_models.json").readText()
+        )
+    }
+
+    @Test
+    fun `restore ignores non-whitelisted or traversing file entries`() {
+        val filesDir = tempDir.newFolder("files")
+        val bytes = zipOfText(
+            mapOf(
+                "${BackupManager.META_PREFIX}files/themes/backgrounds/../evil.png" to "boom",
+                "${BackupManager.META_PREFIX}files/models/secret.bin" to "boom",
+                "${BackupManager.META_PREFIX}files/other.json" to "boom"
+            )
+        )
+
+        val result = restore(filesDir, bytes)
+
+        // 未知元数据条目跳过（向前兼容），但绝不能写到白名单以外
+        assertTrue(result.isSuccess)
+        assertFalse(File(filesDir, "evil.png").exists())
+        assertFalse(File(filesDir, "themes/evil.png").exists())
+        assertFalse(File(filesDir, "models/secret.bin").exists())
+        assertFalse(File(filesDir, "other.json").exists())
+    }
+
+    @Test
+    fun `restore rejects empty typing stats and keeps existing one`() {
+        val filesDir = tempDir.newFolder("files")
+        val existing = "v=1\ntotal=5,0,0,0,0,0,0,0,0,0,0\n"
+        File(filesDir, "typing_stats.txt").writeText(existing)
+        val bytes = zipOfText(mapOf("${BackupManager.META_PREFIX}typing_stats.txt" to ""))
+
+        val result = restore(filesDir, bytes)
+
+        assertTrue(result.isSuccess)
+        assertEquals("空统计条目不得抹掉本机已有统计", existing, File(filesDir, "typing_stats.txt").readText())
     }
 
     @Test

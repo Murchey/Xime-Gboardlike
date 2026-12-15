@@ -27,6 +27,10 @@ import java.util.zip.ZipInputStream
  * - rime 目录文件（含 librime userdb 与 t9_digit.userdb，即自造词）在包根
  * - `_xime_backup/settings.json`                    设置项（kime_settings，类型保留）
  * - `_xime_backup/typing_stats.txt`                打字统计（与 filesDir/typing_stats.txt 同格式）
+ * - `_xime_backup/prefs/<prefsName>.json`           独立宿主设置（显式白名单，见 [BACKUP_PREFS_NAMES]）
+ * - `_xime_backup/files/themes/custom_color_schemes.json`  自定义配色
+ * - `_xime_backup/files/themes/backgrounds/<file>`         自定义主题底图
+ * - `_xime_backup/files/custom_prediction_models.json`      自定义联想模型清单
  * - `_xime_backup/plugin_configs/<pluginId>.json`   插件配置（密文原样，安全换机不解密）
  * - `_xime_backup/plugins.xml`                      插件注册表（含启用状态）
  * - `_xime_backup/plugins/<pluginId>/…`             插件包（仅完整备份，包体可能数 MB）
@@ -56,6 +60,55 @@ object BackupManager {
 
     /** 打字统计条目（落 filesDir 根，不在 rime 目录下）。 */
     private const val TYPING_STATS_ENTRY = "typing_stats.txt"
+
+    /** 独立 SharedPreferences 备份条目前缀（`_xime_backup/prefs/<name>.json`）。 */
+    private const val PREFS_ENTRY_PREFIX = "prefs/"
+
+    /** filesDir 下用户手动配置文件的备份条目前缀（白名单，见 [isRestorableFilesEntry]）。 */
+    private const val FILES_ENTRY_PREFIX = "files/"
+
+    /**
+     * 随完整备份保存的独立偏好文件（显式白名单）。
+     *
+     * 只收用户设置；派生缓存/设备绑定路径/凭据与使用历史由 [EXCLUDED_PREFS_NAMES] 排除，
+     * 不上通配扫描，避免把 Keystore 密文或设备路径带到新机。
+     */
+    internal val BACKUP_PREFS_NAMES = listOf(
+        "font_settings",
+        "fuzzy_pinyin",
+        "gram_model",
+        "prediction_source_prefs",
+        "builtin_seed",
+        "asr_model",
+    )
+
+    /** 明确不随完整备份迁移的偏好（缓存可重建 / 设备绑定 / 隐私或凭据）。 */
+    internal val EXCLUDED_PREFS_NAMES = setOf(
+        "rime_storage", // 自定义 rime 目录是设备绝对路径，迁移后可能指向不存在或越权目录
+        "clipboard_prefs", // 旧版剪贴板数据，已迁移到 Room，且有独立同步通道
+        "recent_usage", // emoji/符号使用历史，非设置
+        "theme_seed_cache", // 主题取色缓存
+        "bundled_resources", // 随 APK 资产版本/hash 记账
+        "builtin_predict_asset", // 随 APK 内置联想库 hash 记账
+        "market_update_check", // 网络更新检查缓存
+        "market_installed_versions", // 市场下载版本记账（模型/方案文件不随包）
+    )
+
+    /** 完整备份里的文件类用户配置（filesDir 相对路径）。 */
+    private const val THEME_CONFIG_ENTRY = "themes/custom_color_schemes.json"
+    private const val THEME_BACKGROUNDS_PREFIX = "themes/backgrounds/"
+    private const val CUSTOM_PREDICTION_MODELS_ENTRY = "custom_prediction_models.json"
+
+    internal fun isBackupPrefName(name: String): Boolean = name in BACKUP_PREFS_NAMES
+
+    /** 恢复侧只接受白名单内的文件配置，避免旧/恶意包往 filesDir 任意写文件。 */
+    internal fun isRestorableFilesEntry(relativePath: String): Boolean {
+        if (relativePath == THEME_CONFIG_ENTRY || relativePath == CUSTOM_PREDICTION_MODELS_ENTRY) return true
+        if (!relativePath.startsWith(THEME_BACKGROUNDS_PREFIX)) return false
+        val name = relativePath.removePrefix(THEME_BACKGROUNDS_PREFIX)
+        return name.isNotBlank() && !name.contains('/') && !name.contains('\\') &&
+            name != "." && name != ".."
+    }
 
     /**
      * 云备份到远端。返回 BackupResult（失败含原因）。
@@ -165,6 +218,7 @@ object BackupManager {
             },
             archive
         ).onSuccess {
+            TypingStats.reloadEnabled(context)
             Log.i(TAG, "Restore done -> ${context.filesDir.path}")
         }.onFailure { e ->
             Log.e(TAG, "restoreArchive failed", e)
@@ -216,6 +270,7 @@ object BackupManager {
         return restoreArchive(filesDir, { prefsName, json ->
             restorePrefsJson(context.getSharedPreferences(prefsName, Context.MODE_PRIVATE), json)
         }, archive).onSuccess {
+            TypingStats.reloadEnabled(context)
             Log.i(TAG, "Restore done -> ${filesDir.path}")
         }.onFailure { e ->
             Log.e(TAG, "restoreArchive failed", e)
@@ -227,7 +282,9 @@ object BackupManager {
         val filesDir = context.filesDir
         return restoreArchive(filesDir, { prefsName, json ->
             restorePrefsJson(context.getSharedPreferences(prefsName, Context.MODE_PRIVATE), json)
-        }, bytes)
+        }, bytes).onSuccess {
+            TypingStats.reloadEnabled(context)
+        }
     }
 
     /**
@@ -301,10 +358,29 @@ object BackupManager {
                             rel == "plugins.xml" -> writeChecked(File(filesDir, "plugins.xml"), filesDir, data)
                             // v3 插件注册表（安装记录 + 启用状态）：与插件包同档（完整方案）
                             rel == "plugins.json" -> writeChecked(File(filesDir, "plugins.json"), filesDir, data)
-                            // 打字统计：落 filesDir 根；写完让内存态失效，否则下次 flush 会把它覆盖回去
+                            // 打字统计：走 TypingStats 校验+文件锁+失效，保住本机统计不被空/坏条目或旧异步写覆盖
                             rel == TYPING_STATS_ENTRY -> {
-                                writeChecked(File(filesDir, TYPING_STATS_ENTRY), filesDir, data)
-                                TypingStats.invalidateLoaded()
+                                if (!TypingStats.restoreFromBackup(filesDir, data.toString(Charsets.UTF_8))) {
+                                    Log.w(TAG, "Restore: 统计条目为空或损坏，保留本机现有统计")
+                                }
+                            }
+                            // 独立 SharedPreferences（显式白名单，旧包无此条目不抹现有值）
+                            rel.startsWith(PREFS_ENTRY_PREFIX) && rel.endsWith(".json") -> {
+                                val prefsName = rel.removePrefix(PREFS_ENTRY_PREFIX).removeSuffix(".json")
+                                if (isBackupPrefName(prefsName)) prefsRestorer(prefsName, data)
+                            }
+                            // filesDir 下的用户手工配置文件（主题/底图、自定义模型清单；白名单）
+                            rel.startsWith(FILES_ENTRY_PREFIX) -> {
+                                val fileRel = rel.removePrefix(FILES_ENTRY_PREFIX)
+                                if (isRestorableFilesEntry(fileRel)) {
+                                    val target = File(filesDir, fileRel)
+                                    val base = if (fileRel.startsWith(THEME_BACKGROUNDS_PREFIX)) {
+                                        File(filesDir, "themes/backgrounds")
+                                    } else {
+                                        filesDir
+                                    }
+                                    writeChecked(target, base, data)
+                                }
                             }
                             // 方案清单（文件所有权/校验）：完整方案档随方案本体一起恢复
                             rel == SCHEME_REGISTRY_ENTRY -> writeChecked(
@@ -328,7 +404,7 @@ object BackupManager {
                     val target = File(rimeDir, name)
                     // 显式拒绝绝对路径（File(parent, "/abs") 在 Unix 下会被拼接为 parent/abs，
                     // canonical 检查拦不住；此处按契约直接拒绝）
-                    if (File(name).isAbsolute) {
+                    if (name.startsWith('/') || name.startsWith('\\') || File(name).isAbsolute) {
                         return Result.failure(Exception(tr(R.string.s_beifenbaobaohanfeifalujing, name)))
                     }
                     val canonicalRoot = rimeDir.canonicalPath + File.separator
@@ -465,6 +541,34 @@ object BackupManager {
         // 取 TypingStats 的实时快照而不是直接读文件——内存里可能还有这段没落盘的计数。
         entries += (META_PREFIX + TYPING_STATS_ENTRY) to
             TypingStats.exportText(context).toByteArray(Charsets.UTF_8)
+
+        // 独立宿主设置：逐个显式白名单偏好，走同一套类型保留 JSON 与敏感键过滤。
+        BACKUP_PREFS_NAMES.forEach { prefsName ->
+            val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+            if (prefs.all.isNotEmpty()) {
+                entries += (META_PREFIX + PREFS_ENTRY_PREFIX + "$prefsName.json") to
+                    prefsToJson(prefs).toByteArray(Charsets.UTF_8)
+            }
+        }
+
+        // 文件类用户配置：自定义配色/底图与自定义联想模型清单（模型权重文件不随包）。
+        val themesDir = File(context.filesDir, "themes")
+        val themeConfig = File(themesDir, "custom_color_schemes.json")
+        if (themeConfig.isFile) {
+            entries += (META_PREFIX + FILES_ENTRY_PREFIX + THEME_CONFIG_ENTRY) to themeConfig.readBytes()
+        }
+        File(themesDir, "backgrounds").listFiles()
+            ?.filter { it.isFile }
+            ?.sortedBy { it.name }
+            ?.forEach { background ->
+                entries += (META_PREFIX + FILES_ENTRY_PREFIX + THEME_BACKGROUNDS_PREFIX + background.name) to
+                    background.readBytes()
+            }
+        val customModels = File(context.filesDir, CUSTOM_PREDICTION_MODELS_ENTRY)
+        if (customModels.isFile) {
+            entries += (META_PREFIX + FILES_ENTRY_PREFIX + CUSTOM_PREDICTION_MODELS_ENTRY) to
+                customModels.readBytes()
+        }
 
         val sharedPrefsDir = File(context.filesDir.parentFile, "shared_prefs")
         sharedPrefsDir.listFiles()
