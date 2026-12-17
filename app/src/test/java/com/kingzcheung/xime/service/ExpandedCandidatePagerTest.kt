@@ -30,6 +30,39 @@ class ExpandedCandidatePagerTest {
     }
 
     @Test
+    fun `句首音节解析兼容括号注释并跳过非汉字或非法拼音`() {
+        assertEquals("han", ExpandedCandidatePager.firstSyllable(candidate("函", "han")))
+        assertEquals("han", ExpandedCandidatePager.firstSyllable(candidate("函", "［han］")))
+        assertEquals("hao", ExpandedCandidatePager.firstSyllable(candidate("好人", "hao ren")))
+        assertEquals("han", ExpandedCandidatePager.firstSyllable(candidate("嗯", "［han~］")))
+        assertEquals("en", ExpandedCandidatePager.firstSyllable(candidate("嗯", "en")))
+        assertEquals(null, ExpandedCandidatePager.firstSyllable(candidate("好", "")))
+        assertEquals(null, ExpandedCandidatePager.firstSyllable(candidate("hello", "hello")))
+        assertEquals(null, ExpandedCandidatePager.firstSyllable(candidate("好", "hello")))
+    }
+
+    @Test
+    fun `音节选项按候选顺序去重且至少两种才展示`() {
+        val all = listOf(candidate("好", "hao"), candidate("号", "hao"), candidate("函", "han"))
+        assertEquals(listOf("hao", "han"), ExpandedCandidatePager.syllableFilterOptions(all))
+        assertEquals(emptyList<String>(), ExpandedCandidatePager.syllableFilterOptions(listOf(candidate("好", "hao"))))
+        assertEquals(emptyList<String>(), ExpandedCandidatePager.syllableFilterOptions(listOf(candidate("hello", "hello"))))
+    }
+
+    @Test
+    fun `音节筛选保留原始索引并可叠加单字筛选`() {
+        val all = listOf(
+            candidate("好", "hao"),
+            candidate("好人", "hao ren"),
+            candidate("函", "han"),
+            candidate("汉", "han"),
+        )
+        assertEquals(listOf(2, 3), ExpandedCandidatePager.filterIndices(all, singleCharOnly = false, syllable = "han"))
+        assertEquals(listOf(0), ExpandedCandidatePager.filterIndices(all, singleCharOnly = true, syllable = "hao"))
+        assertEquals(emptyList<Int>(), ExpandedCandidatePager.filterIndices(all, singleCharOnly = true, syllable = "hao", fromIndex = 1))
+    }
+
+    @Test
     fun `fromIndex偏移跳过候选栏已显示的候选`() {
         val all = listOf(candidate("你"), candidate("你好"), candidate("世"), candidate("们好"))
         // 候选栏已显示前 2 个，展开页从索引 2 开始

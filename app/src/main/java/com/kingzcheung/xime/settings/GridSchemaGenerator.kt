@@ -154,13 +154,24 @@ object GridSchemaGenerator {
             lines.add(at, "    - lua_filter@*grid_hint")
         }
 
+        // 保留拼写提示：派生方案合并键后组码可能对不上原始全拼注释，
+        // 需保留 Rime 的完整拼音注释供 grid_hint / 音节筛选读取。
         val commentsIdx = lines.indexOfFirst { it.trim().startsWith("always_show_comments:") }
         if (commentsIdx >= 0) {
-            // 只留滤镜算出来的拼音；rime 自己的拼写提示对组码没有意义
-            lines[commentsIdx] = "  always_show_comments: false"
+            lines[commentsIdx] = "  always_show_comments: true"
         } else {
             val translatorIdx = lines.indexOfFirst { it.trim() == "translator:" }
-            if (translatorIdx >= 0) lines.add(translatorIdx + 1, "  always_show_comments: false")
+            if (translatorIdx >= 0) lines.add(translatorIdx + 1, "  always_show_comments: true")
+        }
+        val keepCommentsIdx = lines.indexOfFirst {
+            val trimmed = it.trim()
+            trimmed.startsWith("keep_comments:") || trimmed.startsWith("# keep_comments:")
+        }
+        if (keepCommentsIdx >= 0) {
+            lines[keepCommentsIdx] = "  keep_comments: true"
+        } else {
+            val alwaysIdx = lines.indexOfFirst { it.trim().startsWith("always_show_comments:") }
+            if (alwaysIdx >= 0) lines.add(alwaysIdx + 1, "  keep_comments: true")
         }
 
         lines.add("")

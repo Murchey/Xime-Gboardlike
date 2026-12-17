@@ -133,6 +133,10 @@ data class CandidatePageState(
     val railPinyinOptions: List<String> = emptyList(),
     /** 拼音候选项选中索引（九键 SELECTION 态），-1 无选中 */
     val railSelectedPinyinIndex: Int = -1,
+    /** 合并键展开页左栏句首音节筛选选项（「全部」由渲染层补在首位）；空表不展示 */
+    val syllableFilterOptions: List<String> = emptyList(),
+    /** 当前选中的句首音节；null 表示「全部」 */
+    val selectedSyllable: String? = null,
     /** 拼音选中胶囊强调色（对齐九键 CandidateItem）；Unspecified 时用 textColor 兜底 */
     val railAccentColor: Color = Color.Unspecified,
     /** 网格列数：>0 时按固定列数渲染（格宽一致、行尾补空位）；0=按词长流式分行 */
@@ -163,6 +167,8 @@ data class CandidatePageCallbacks(
     val onCandidateLongPress: ((CandidateEntry) -> Unit)? = null,
     /** 左栏拼音候选点选（九键音节切换，index 对应 railPinyinOptions） */
     val onRailPinyinSelect: ((Int) -> Unit)? = null,
+    /** 合并键句首音节筛选点选；null 表示「全部」 */
+    val onSyllableSelect: ((String?) -> Unit)? = null,
     val onCommitText: ((String) -> Unit)? = null,
     val onDelete: (() -> Unit)? = null,
     val onEnter: (() -> Unit)? = null,
@@ -202,15 +208,42 @@ fun CandidatePage(
     BoxWithConstraints(modifier = modifier.onGloballyPositioned { pageOrigin = it.positionInRoot() }) {
         val isWide = maxWidth >= WIDE_CONTAINER_WIDTH
 
-    val leftRailWidth = if (isWide) 48.dp else 40.dp
     val rightRailWidth = if (isWide) 40.dp else 46.dp
     val keyBg = if (state.keyBackgroundColor == Color.Unspecified)
         state.textColor.copy(alpha = 0.12f) else state.keyBackgroundColor
     val dividerColor = state.textColor.copy(alpha = 0.12f)
     val railSymbols = state.railSymbols.ifEmpty { QUICK_SYMBOLS }
-    // 九键输入/选择态：左栏显示音节拼音候选（与键盘左栏同源同点击）；空闲态回落符号列表
-    val railItems = state.railPinyinOptions.ifEmpty { railSymbols }
+    // 九键输入/选择态：左栏显示音节拼音候选；合并键展开页显示「全部」+ 句首音节；其余回落符号列表
     val isPinyinRail = state.railPinyinOptions.isNotEmpty()
+    val isSyllableRail = !isPinyinRail && state.syllableFilterOptions.isNotEmpty()
+    // 音节列比符号列宽，保证 chuang/shuang 等长拼音不被裁切
+    val leftRailWidth = when {
+        isWide -> 48.dp
+        isSyllableRail -> 56.dp
+        else -> 40.dp
+    }
+    val railItems = when {
+        isPinyinRail -> state.railPinyinOptions
+        isSyllableRail -> listOf(tr(R.string.s_quanbu)) + state.syllableFilterOptions
+        else -> railSymbols
+    }
+    val selectedRailIndex = when {
+        isPinyinRail -> state.railSelectedPinyinIndex
+        isSyllableRail -> state.selectedSyllable?.let { selected ->
+            state.syllableFilterOptions.indexOf(selected).takeIf { it >= 0 }?.plus(1)
+        } ?: 0
+        else -> -1
+    }
+    val railUsesPinyinStyle = isPinyinRail || isSyllableRail
+    val onRailItemClick: (Int) -> Unit = { index ->
+        when {
+            isPinyinRail -> callbacks.onRailPinyinSelect?.invoke(index)
+            isSyllableRail -> callbacks.onSyllableSelect?.invoke(
+                if (index == 0) null else state.syllableFilterOptions.getOrNull(index - 1)
+            )
+            else -> railItems.getOrNull(index)?.let { callbacks.onCommitText?.invoke(it) }
+        }
+    }
     // 左栏面板阴影：九键左栏面板带 crispShadow 底衬（主题开阴影时），展开页同参复刻，
     // 否则两处面板的背景色深不一致（键盘态有暗边、展开态纯平）
     val density = LocalDensity.current
@@ -329,16 +362,13 @@ fun CandidatePage(
                         railItems.forEachIndexed { index, item ->
                             CandidateRailSymbolKey(
                                 text = item,
-                                onClick = {
-                                    if (isPinyinRail) callbacks.onRailPinyinSelect?.invoke(index)
-                                    else callbacks.onCommitText?.invoke(item)
-                                },
+                                onClick = { onRailItemClick(index) },
                                 keyBg = keyBg,
                                 textColor = state.textColor,
                                 modifier = Modifier.weight(1f),
-                                isSelected = isPinyinRail && index == state.railSelectedPinyinIndex,
+                                isSelected = railUsesPinyinStyle && index == selectedRailIndex,
                                 accentColor = state.railAccentColor,
-                                isPinyin = isPinyinRail
+                                isPinyin = railUsesPinyinStyle
                             )
                         }
                     } else {
@@ -350,16 +380,13 @@ fun CandidatePage(
                             itemsIndexed(railItems) { index, item ->
                                 CandidateRailSymbolKey(
                                     text = item,
-                                    onClick = {
-                                        if (isPinyinRail) callbacks.onRailPinyinSelect?.invoke(index)
-                                        else callbacks.onCommitText?.invoke(item)
-                                    },
+                                    onClick = { onRailItemClick(index) },
                                     keyBg = keyBg,
                                     textColor = state.textColor,
                                     modifier = Modifier.height(itemHeightDp),
-                                    isSelected = isPinyinRail && index == state.railSelectedPinyinIndex,
+                                    isSelected = railUsesPinyinStyle && index == selectedRailIndex,
                                     accentColor = state.railAccentColor,
-                                    isPinyin = isPinyinRail
+                                    isPinyin = railUsesPinyinStyle
                                 )
                             }
                         }

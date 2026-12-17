@@ -76,6 +76,7 @@ import com.kingzcheung.xime.keyboard.resolveToolbarButtonItem
 import com.kingzcheung.xime.rime.T9InputController
 import com.kingzcheung.xime.service.CandidateState
 import com.kingzcheung.xime.service.ExpandedCandidatePager
+import com.kingzcheung.xime.settings.KeyboardLayoutPreset
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.isTablet
@@ -363,12 +364,38 @@ fun KeyboardView(
             val showHandwritingCandidates = (isHandwritingPage || isHandwritingLookup) && handwritingCandidates.isNotEmpty()
 
             val cs = candidateState.value
-            // 展开态候选栏数据源：全量列表（筛选态取单字子列表，仍是同源关系）。
+            // 合并键（14/17/18 键）中文方案：按候选注释提供句首音节筛选。
+            // 筛选只影响显示、不改 Rime 组合输入；输入/选词变化时自动复位为「全部」。
+            val isGridChinese = keyboardState is KeyboardLayoutState.Chinese &&
+                KeyboardLayoutPreset.isGridSchema(state.currentSchemaId)
+            val gridSyllableOptions = remember(
+                candidatePageExpanded, isGridChinese, cs.expandedCandidates
+            ) {
+                if (candidatePageExpanded && isGridChinese) {
+                    ExpandedCandidatePager.syllableFilterOptions(cs.expandedCandidates)
+                } else emptyList()
+            }
+            var selectedGridSyllable by remember(
+                candidatePageExpanded, cs.inputText, cs.preeditText, state.currentSchemaId
+            ) {
+                mutableStateOf<String?>(null)
+            }
+            val activeGridSyllable = selectedGridSyllable?.takeIf { it in gridSyllableOptions }
+            LaunchedEffect(gridSyllableOptions, selectedGridSyllable) {
+                if (selectedGridSyllable != null && selectedGridSyllable !in gridSyllableOptions) {
+                    selectedGridSyllable = null
+                }
+            }
+            // 展开态候选栏数据源：全量列表（筛选态取对应子列表，仍是同源关系）。
             // 每项携带全量原索引：筛选态过滤掉词组后位置索引 ≠ 全局索引，
             // 点选/长按必须经 first 换算回全局索引，与展开页 globalIndices 同口径
-            val railExpanded = CandidatePageRules.railItems(
-                expandedDataMode, singleCharFilter, cs.expandedCandidates
-            )
+            val railExpanded = remember(
+                expandedDataMode, singleCharFilter, activeGridSyllable, cs.expandedCandidates
+            ) {
+                CandidatePageRules.railItems(
+                    expandedDataMode, singleCharFilter, cs.expandedCandidates, activeGridSyllable
+                )
+            }
             val candidateBarState = remember(
                 cs.candidates, cs.candidateComments, cs.inputText, cs.preeditText, cs.isComposing,
                 cs.isGlideDecoding,
@@ -673,6 +700,7 @@ fun KeyboardView(
                             // 位置索引经 railExpanded 换算全局索引再走全局链路
                             val globalIndex = railExpanded.getOrNull(index)?.first
                             if (globalIndex != null) {
+                                selectedGridSyllable = null
                                 callbacks.onGlobalCandidateSelect?.invoke(globalIndex)
                                 // 展开态选词后保持展开，直到用户主动收起。
                             }
@@ -889,9 +917,11 @@ fun KeyboardView(
                         )
                     } else 0
                 val candidateRows = remember(
-                    allExpanded, singleCharFilter, rowWidthUnits, showExpandedComments, gridColumns
+                    allExpanded, singleCharFilter, activeGridSyllable, rowWidthUnits, showExpandedComments, gridColumns
                 ) {
-                    val indices = ExpandedCandidatePager.filterIndices(allExpanded, singleCharFilter)
+                    val indices = ExpandedCandidatePager.filterIndices(
+                        allExpanded, singleCharFilter, syllable = activeGridSyllable
+                    )
                     val rows = if (gridColumns > 0) {
                         ExpandedCandidatePager.gridRows(indices, gridColumns)
                     } else {
@@ -935,6 +965,8 @@ fun KeyboardView(
                         railShadowRadiusDp = kbShadow.shapeRadius.toFloat(),
                         railPinyinOptions = railPinyinOptions,
                         railSelectedPinyinIndex = railSelectedPinyinIndex,
+                        syllableFilterOptions = gridSyllableOptions,
+                        selectedSyllable = activeGridSyllable,
                         railAccentColor = accentColor,
                         rightRailEqualSplit = CandidatePageRules.rightRailEqualSplit(state.isFloatingMode),
                         // 删除键与主键盘退格键同位置：用键盘渲染时实测的矩形
@@ -942,6 +974,7 @@ fun KeyboardView(
                     ),
                     callbacks = CandidatePageCallbacks(
                         onCandidateSelect = { entry ->
+                            selectedGridSyllable = null
                             // entry.globalIndex 即跨页全局索引（引擎侧 select_candidate）
                             callbacks.onGlobalCandidateSelect?.invoke(entry.globalIndex)
                             // 选词后保持展开页，方便继续从长候选列表中选词。
@@ -962,6 +995,7 @@ fun KeyboardView(
                             viewModel.toggleSingleCharFilter()
                         },
                         onAssociationSelect = { index ->
+                            selectedGridSyllable = null
                             callbacks.onAssociationSelect?.invoke(index)
                             // 联想词点选后保持展开页。
                         },
@@ -974,6 +1008,10 @@ fun KeyboardView(
                                     t9Controller.onChoiceSelected(it)
                                 }
                             }
+                        },
+                        onSyllableSelect = { syllable ->
+                            onHapticFeedback?.invoke()
+                            selectedGridSyllable = syllable
                         },
                         onCommitText = { text ->
                             onHapticFeedback?.invoke()

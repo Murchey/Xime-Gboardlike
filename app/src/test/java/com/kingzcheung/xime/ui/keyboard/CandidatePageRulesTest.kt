@@ -9,7 +9,7 @@ import org.junit.Test
 /** 展开页纯规则：数据源切换、自动收起、候选栏全局索引。 */
 class CandidatePageRulesTest {
 
-    private fun candidate(text: String) = RimeCandidate(text = text, comment = "")
+    private fun candidate(text: String, comment: String = "") = RimeCandidate(text = text, comment = comment)
 
     @Test
     fun `悬浮模式展开页宽度优先按卡片宽`() {
@@ -80,5 +80,25 @@ class CandidatePageRulesTest {
                 .map { it.first to it.second.text },
         )
         assertEquals(emptyList<Pair<Int, String>>(), CandidatePageRules.railItems(false, false, all))
+    }
+
+    @Test
+    fun `展开态候选栏支持句首音节筛选并保留全局索引`() {
+        val all = listOf(
+            candidate("好", "hao"),
+            candidate("好人", "hao ren"),
+            candidate("函", "han"),
+            candidate("汉", "han"),
+        )
+        assertEquals(
+            listOf(2 to "函", 3 to "汉"),
+            CandidatePageRules.railItems(true, singleCharOnly = false, all, syllable = "han")
+                .map { it.first to it.second.text },
+        )
+        assertEquals(
+            listOf(0 to "好"),
+            CandidatePageRules.railItems(true, singleCharOnly = true, all, syllable = "hao")
+                .map { it.first to it.second.text },
+        )
     }
 }

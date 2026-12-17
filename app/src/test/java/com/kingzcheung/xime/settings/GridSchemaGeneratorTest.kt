@@ -93,9 +93,10 @@ class GridSchemaGeneratorTest {
         assertTrue("prism 不能和基础方案撞名", out.contains("  prism: rime_ice_14jian"))
         assertTrue(out.contains("  alphabet: abcdegjlmoqtuz"))
         assertTrue(out.contains("  initials: abcdegjlmoqtuz"))
-        // 滤镜要读候选里的组码，所以拼写提示必须留着（由滤镜负责替换成拼音）
-        // 注释只留 lua 滤镜算出来的拼音（rime 自己的拼写提示对组码没意义）
-        assertTrue("always_show_comments 应关闭", out.contains("  always_show_comments: false"))
+        // 派生方案合并键后组码可能匹配不上原始全拼，保留完整拼音注释供滤镜与音节筛选读取
+        assertTrue("always_show_comments 应开启", out.contains("  always_show_comments: true"))
+        assertTrue("应保留纠错滤镜后的拼音注释", out.contains("  keep_comments: true"))
+        assertFalse("keep_comments 不应重复", out.contains("  # keep_comments: true"))
         assertTrue("应挂拼音提示滤镜", out.contains("    - lua_filter@*grid_hint"))
         assertTrue("应写入组码映射", out.contains("  group_map: \"" + GridSchemaGenerator.groupMapOf(
             GridSchemaGenerator.groupsOf("14", "qwerty"),

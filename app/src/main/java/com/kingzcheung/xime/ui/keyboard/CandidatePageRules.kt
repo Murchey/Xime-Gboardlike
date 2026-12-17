@@ -66,17 +66,21 @@ object CandidatePageRules {
     ): Boolean = expanded && candidateCount == 0
 
     /**
-     * 展开态候选栏条目：单字筛选只保留单字，且始终携带原始全局索引
+     * 展开态候选栏条目：支持单字和句首音节筛选，且始终携带原始全局索引
      * （点选/长按要用它换算回全量列表位置）。
      */
     fun railItems(
         expandedData: Boolean,
         singleCharOnly: Boolean,
         all: List<RimeCandidate>,
+        syllable: String? = null,
     ): List<Pair<Int, RimeCandidate>> {
         if (!expandedData) return emptyList()
         return all.withIndex()
-            .filter { !singleCharOnly || it.value.text.length == 1 }
+            .filter { indexed ->
+                (!singleCharOnly || indexed.value.text.length == 1) &&
+                    (syllable == null || ExpandedCandidatePager.firstSyllable(indexed.value) == syllable)
+            }
             .map { it.index to it.value }
     }
 

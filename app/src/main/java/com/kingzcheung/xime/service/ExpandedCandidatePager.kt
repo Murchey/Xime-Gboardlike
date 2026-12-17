@@ -1,6 +1,8 @@
 package com.kingzcheung.xime.service
 
+import com.kingzcheung.xime.glide.GlideSyllableTrie
 import com.kingzcheung.xime.rime.RimeCandidate
+import java.util.Locale
 
 /**
  * 展开候选数据过滤与展示分行（纯逻辑，可 JVM 单测）。
@@ -13,6 +15,44 @@ object ExpandedCandidatePager {
 
     /** 注释字号(11sp)相对主字号(18sp)的宽度系数 */
     private const val COMMENT_WIDTH_FACTOR = 0.62f
+
+    /** 拼音单字表（pinyin_simp）里有、通用音节表未收录的特殊读音。 */
+    private val EXTRA_PINYIN_SYLLABLES = setOf("m", "n", "ng", "hm", "tei", "eng")
+
+    private val VALID_PINYIN_SYLLABLES: Set<String> by lazy {
+        GlideSyllableTrie.syllables().toSet() + EXTRA_PINYIN_SYLLABLES
+    }
+
+    /** 合并键展开页的音节筛选选项最少个数：只有一种读音时没有筛选意义。 */
+    const val MIN_SYLLABLE_FILTER_OPTIONS = 2
+
+    /**
+     * 合并键候选的句首音节（来自拼音注释）；非汉字或注释不是合法拼音时返回 null。
+     *
+     * 全拼派生方案的注释是裸拼音；双拼派生方案经注释格式包裹在括号里，
+     * 这里统一去除包裹字符后取首音节。
+     */
+    fun firstSyllable(candidate: RimeCandidate): String? {
+        if (candidate.text.isEmpty()) return null
+        if (!isHan(candidate.text.codePointAt(0))) return null
+        val cleaned = candidate.comment.trim()
+            .trim('［', '］', '[', ']', '（', '）', '(', ')')
+            .replace("~", "")
+            .trim()
+        if (cleaned.isEmpty()) return null
+        val first = cleaned.takeWhile { !it.isWhitespace() }.lowercase(Locale.ROOT)
+        return first.takeIf { it in VALID_PINYIN_SYLLABLES }
+    }
+
+    private fun isHan(cp: Int): Boolean =
+        Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN || cp == 0x3007
+
+    /** 展开页左栏可筛选的句首音节，按候选顺序去重；不足两种时返回空表。 */
+    fun syllableFilterOptions(all: List<RimeCandidate>): List<String> {
+        val options = LinkedHashSet<String>()
+        for (candidate in all) firstSyllable(candidate)?.let { options.add(it) }
+        return if (options.size >= MIN_SYLLABLE_FILTER_OPTIONS) options.toList() else emptyList()
+    }
 
     /** 单字符宽度（字符当量）：CJK 约 1 个字宽，其余（拉丁/数字/标点）约 0.55 */
     fun charUnits(c: Char): Float = if (c.code > 0x2E80) 1.0f else 0.55f
@@ -88,14 +128,19 @@ object ExpandedCandidatePager {
      * 过滤后的全局索引列表。
      * @param singleCharOnly true 时只保留单字候选（筛选单字功能）
      * @param fromIndex 起始偏移：跳过候选栏已显示的前若干个候选，避免展开页重复
+     * @param syllable 合并键句首音节筛选；null 表示全部，不筛选
      */
     fun filterIndices(
         all: List<RimeCandidate>,
         singleCharOnly: Boolean,
         fromIndex: Int = 0,
+        syllable: String? = null,
     ): List<Int> {
-        val filtered = if (!singleCharOnly) all.indices.toList()
-        else all.indices.filter { all[it].text.length == 1 }
+        val filtered = all.indices.filter { index ->
+            val candidate = all[index]
+            (syllable == null || firstSyllable(candidate) == syllable) &&
+                (!singleCharOnly || candidate.text.length == 1)
+        }
         return filtered.drop(fromIndex.coerceIn(0, filtered.size))
     }
 }
