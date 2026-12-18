@@ -1423,6 +1423,7 @@
     <string name="s_houxuanfengexian">候选分隔竖线</string>
     <string name="s_houxuanfengexian_fu">在候选之间显示竖线（Gboard 风格）。关闭后与上游排版一致，一屏可多显示候选。</string>
     <string name="s_wubi_lianda">五笔连打</string>
+    <string name="s_wubi_settings">五笔设置</string>
     <string name="s_wubi_z_fancha">Z 键拼音反查</string>
     <string name="s_wubi_z_fancha_fu">五笔模式下按 Z 键进入全拼反查，可通过拼音打出字</string>
     <string name="s_wubi_fancha_xianshi_bianma">反查展示五笔编码</string>
@@ -1494,7 +1495,7 @@
     <string name="storage_full_hint">同时备份设置、方案、词典与插件，备份体积会增大。</string>
     <string name="storage_backup_running">正在创建备份…</string>
     <string name="storage_local">本地导入与导出</string>
-    <string name="storage_local_hint">词条、快照与完整备份文件</string>
+    <string name="storage_local_hint">词库、设置、模型、插件与完整备份</string>
     <string name="storage_other_backup">其他备份方式</string>
     <string name="storage_plugin_backup">WebDAV 等插件备份</string>
     <string name="storage_other_sync">其他同步方式</string>
@@ -1860,4 +1861,23 @@
     <string name="s_setup_scheme_wubi_trad_desc">简体编码输出繁体</string>
     <string name="s_setup_scheme_wubi_trad_pinyin">五笔 86 繁体 + 拼音</string>
     <string name="s_setup_scheme_wubi_trad_pinyin_desc">繁体输出，可混拼音</string>
+    <string name="s_local_transfer_dictionary">词库</string>
+    <string name="s_local_transfer_settings">设置</string>
+    <string name="s_local_transfer_models">模型</string>
+    <string name="s_local_transfer_plugins_layouts">插件（包括布局）</string>
+    <string name="s_local_transfer_full">全量</string>
+    <string name="s_local_transfer_dictionary_desc">用户词库、词条快照与码表</string>
+    <string name="s_local_transfer_settings_desc">键盘与输入设置、主题外观、Rime 配置补丁</string>
+    <string name="s_local_transfer_models_desc">语法模型、本地模型文件与模型配置</string>
+    <string name="s_local_transfer_plugins_layouts_desc">插件包、输入方案、布局资源与插件配置</string>
+    <string name="s_local_transfer_full_desc">应用的全部备份内容，包括统计等</string>
+    <string name="s_local_transfer_import">导入%1$s</string>
+    <string name="s_local_transfer_export">导出%1$s</string>
+    <string name="s_local_transfer_import_hint">选择本应用导出的%1$s备份包（.zip），只恢复该分类内容</string>
+    <string name="s_local_transfer_export_hint">将%1$s打包为 zip，保存到下载目录</string>
+    <string name="s_local_transfer_import_title">导入%1$s备份？</string>
+    <string name="s_local_transfer_import_confirm">将只恢复该备份包中的%1$s内容，其他内容保持不变；同名文件会被覆盖。</string>
+    <string name="s_local_transfer_import_success">已导入%1$s备份，重启应用后生效</string>
+    <string name="s_local_transfer_export_success">已导出%1$s备份到下载目录：%2$s</string>
+    <string name="s_local_transfer_text_section">Rime 文本互导</string>
 </resources>

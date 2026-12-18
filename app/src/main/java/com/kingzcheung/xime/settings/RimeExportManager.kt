@@ -22,14 +22,15 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * 备份包范围（**只有一个范围：完整备份**）。
+ * 备份包范围：默认全量，也支持按 [BackupCategory] 分类过滤。
  *
- * 这个应用里"备份"就一件事——把整机状态打成一个时间点包：
+ * 全量备份把整机状态打成一个时间点包：
  * - rime 目录里的**设置与用户补丁**（`*.custom.yaml`、`xime.custom.yaml`、`user.yaml`、
  *   `installation.yaml`、`custom_phrase.txt`、`symbols.yaml`）
  * - **方案本体与资源**：`*.schema.yaml` / `*.dict.yaml` / `opencc/` / `lua/` / `fonts/` / `themes/`
  * - **自造词快照**：`sync/<installation_id>/` 下的 `*.userdb.txt`（恢复时按时间戳合并）
  * - 插件包与插件/方案清单、设置项与插件配置（见 [BackupManager.collectMetaEntries]）
+ * - 本地模型文件（`files/models/`）与模型配置（全量 / 模型分类）
  *
  * 一律排除"派生/可由引擎重建/另有合并通道"的东西（见 [includeRimeEntry]）：
  * `build/`（librime 编译产物）、`*.bin/.gram/.db*`（二进制词典与模型）、
@@ -65,9 +66,9 @@ object RimeExportManager {
         context.startActivity(chooser)
     }
 
-    fun exportArchive(context: Context): Result<ExportResult> {
+    fun exportArchive(context: Context, category: BackupCategory = BackupCategory.FULL): Result<ExportResult> {
         try {
-            val (fileName, tempZip) = buildArchiveToFile(context).getOrElse { return Result.failure(it) }
+            val (fileName, tempZip) = buildArchiveToFile(context, category).getOrElse { return Result.failure(it) }
             val savedToDownloads = try {
                 saveToDownloads(context, tempZip, fileName)
             } finally {
@@ -79,8 +80,10 @@ object RimeExportManager {
             }
             val resultUri = resolveDownloadsUri(context, fileName)
 
-            // 仅成功保存到下载目录才记为一次本地备份。
-            SettingsPreferences.setLastBackupAt(context, System.currentTimeMillis())
+            // 只有全量备份才刷新「上次完整备份」时间。
+            if (category == BackupCategory.FULL) {
+                SettingsPreferences.setLastBackupAt(context, System.currentTimeMillis())
+            }
             return Result.success(ExportResult(resultUri, fileName, savedToDownloads))
         } catch (e: Exception) {
             android.util.Log.e(TAG, "exportArchive failed", e)
@@ -112,9 +115,20 @@ object RimeExportManager {
      * @param model 设备机型（[android.os.Build.MODEL]）；取不到时退化为只按日期
      * @param date 形如 `2026-10-23`
      */
-    internal fun backupFileName(model: String?, date: String): String {
+    internal fun backupFileName(
+        model: String?,
+        date: String,
+        category: BackupCategory = BackupCategory.FULL,
+    ): String {
+        val prefix = when (category) {
+            BackupCategory.FULL -> "Xime完整备份"
+            BackupCategory.DICTIONARY -> "Xime词库备份"
+            BackupCategory.SETTINGS -> "Xime设置备份"
+            BackupCategory.MODELS -> "Xime模型备份"
+            BackupCategory.PLUGINS_LAYOUTS -> "Xime插件与布局备份"
+        }
         val tag = deviceTag(model)
-        return if (tag.isEmpty()) "Xime完整备份-$date.zip" else "Xime完整备份-$tag-$date.zip"
+        return if (tag.isEmpty()) "$prefix-$date.zip" else "$prefix-$tag-$date.zip"
     }
 
     /** 机型转文件名安全片段：去非法字符与空白，长度截断（纯函数，单测锚定）。 */
@@ -127,9 +141,12 @@ object RimeExportManager {
             .trim('_')
     }
 
-    fun buildArchiveToFile(context: Context): Result<Pair<String, File>> {
+    fun buildArchiveToFile(
+        context: Context,
+        category: BackupCategory = BackupCategory.FULL,
+    ): Result<Pair<String, File>> {
         val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-        val fileName = backupFileName(Build.MODEL, dateStr)
+        val fileName = backupFileName(Build.MODEL, dateStr, category)
         val cacheDir = File(context.cacheDir, "backup-export").apply { mkdirs() }
         val archive = File(cacheDir, fileName)
         return try {
@@ -138,6 +155,7 @@ object RimeExportManager {
                 return Result.failure(Exception(tr(R.string.s_rime_mulubucunzai)))
             }
             val installationId = SettingsPreferences.getRimeInstallationId(context)
+            var contentEntries = 0
 
             FileOutputStream(archive).use { fileOut ->
                 ZipOutputStream(BufferedOutputStream(fileOut)).use { zos ->
@@ -145,28 +163,53 @@ object RimeExportManager {
                         if (file.isDirectory) return@forEach
                         val relativePath = file.relativeTo(rimeDir).path.replace('\\', '/')
                         if (!includeRimeEntry(relativePath, installationId)) return@forEach
+                        if (!category.includesRimePath(relativePath)) return@forEach
                         zos.putNextEntry(ZipEntry(relativePath))
                         file.inputStream().use { it.copyTo(zos) }
                         zos.closeEntry()
+                        contentEntries++
                     }
                     BackupManager.collectMetaEntries(context).forEach { (entryName, bytes) ->
+                        if (!category.includesMetaEntry(entryName)) return@forEach
                         zos.putNextEntry(ZipEntry(entryName))
                         zos.write(bytes)
                         zos.closeEntry()
+                        contentEntries++
                     }
-                    val pluginsDir = File(context.filesDir, "plugins")
-                    pluginsDir.walkTopDown().forEach { file ->
-                        if (file.isDirectory) return@forEach
-                        val entryName = BackupManager.META_PREFIX + "plugins/" +
-                            file.relativeTo(pluginsDir).path.replace('\\', '/')
-                        zos.putNextEntry(ZipEntry(entryName))
-                        file.inputStream().use { it.copyTo(zos) }
+                    if (category == BackupCategory.FULL || category == BackupCategory.PLUGINS_LAYOUTS) {
+                        val pluginsDir = File(context.filesDir, "plugins")
+                        pluginsDir.walkTopDown().forEach { file ->
+                            if (file.isDirectory) return@forEach
+                            val entryName = BackupManager.META_PREFIX + "plugins/" +
+                                file.relativeTo(pluginsDir).path.replace('\\', '/')
+                            zos.putNextEntry(ZipEntry(entryName))
+                            file.inputStream().use { it.copyTo(zos) }
+                            zos.closeEntry()
+                            contentEntries++
+                        }
+                    }
+                    if (category == BackupCategory.FULL || category == BackupCategory.MODELS) {
+                        val modelsDir = File(context.filesDir, "models")
+                        modelsDir.walkTopDown().forEach { file ->
+                            if (!file.isFile) return@forEach
+                            val relativePath = file.relativeTo(modelsDir).path.replace('\\', '/')
+                            if (!isSafeRelativePath(relativePath)) return@forEach
+                            val entryName = BackupManager.META_PREFIX + "files/models/" + relativePath
+                            zos.putNextEntry(ZipEntry(entryName))
+                            file.inputStream().use { it.copyTo(zos) }
+                            zos.closeEntry()
+                            contentEntries++
+                        }
+                    }
+                    if (category != BackupCategory.FULL) {
+                        zos.putNextEntry(ZipEntry(BackupManager.META_PREFIX + "scope.txt"))
+                        zos.write(category.id.toByteArray(Charsets.UTF_8))
                         zos.closeEntry()
                     }
                 }
             }
 
-            if (archive.length() == 0L) {
+            if (contentEntries == 0) {
                 archive.delete()
                 return Result.failure(Exception(tr(R.string.s_meiyoukedaochudewenjian)))
             }
@@ -283,6 +326,9 @@ object RimeExportManager {
         // opencc/、lua/、fonts/、themes/）
         return true
     }
+
+    internal fun isSafeRelativePath(path: String): Boolean =
+        path.isNotBlank() && path.split('/').all { it.isNotBlank() && it != "." && it != ".." }
 
     private fun inferMimeType(file: File): String {
         return when {

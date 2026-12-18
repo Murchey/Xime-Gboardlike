@@ -31,6 +31,7 @@ import java.util.zip.ZipInputStream
  * - `_xime_backup/files/themes/custom_color_schemes.json`  自定义配色
  * - `_xime_backup/files/themes/backgrounds/<file>`         自定义主题底图
  * - `_xime_backup/files/custom_prediction_models.json`      自定义联想模型清单
+ * - `_xime_backup/files/models/<modelId>/…`                 本地模型文件（全量 / 模型分类）
  * - `_xime_backup/plugin_configs/<pluginId>.json`   插件配置（密文原样，安全换机不解密）
  * - `_xime_backup/plugins.xml`                      插件注册表（含启用状态）
  * - `_xime_backup/plugins/<pluginId>/…`             插件包（仅完整备份，包体可能数 MB）
@@ -104,6 +105,9 @@ object BackupManager {
     /** 恢复侧只接受白名单内的文件配置，避免旧/恶意包往 filesDir 任意写文件。 */
     internal fun isRestorableFilesEntry(relativePath: String): Boolean {
         if (relativePath == THEME_CONFIG_ENTRY || relativePath == CUSTOM_PREDICTION_MODELS_ENTRY) return true
+        if (relativePath.startsWith("models/")) {
+            return RimeExportManager.isSafeRelativePath(relativePath.removePrefix("models/"))
+        }
         if (!relativePath.startsWith(THEME_BACKGROUNDS_PREFIX)) return false
         val name = relativePath.removePrefix(THEME_BACKGROUNDS_PREFIX)
         return name.isNotBlank() && !name.contains('/') && !name.contains('\\') &&
@@ -177,7 +181,11 @@ object BackupManager {
      *
      * 大包不走内存：先流式拷进 cacheDir 临时文件再解包，用完删除。
      */
-    suspend fun importLocal(context: Context, uri: android.net.Uri): Result<Unit> {
+    suspend fun importLocal(
+        context: Context,
+        uri: android.net.Uri,
+        category: BackupCategory = BackupCategory.FULL,
+    ): Result<Unit> {
         val temp = File(File(context.cacheDir, "local-import").apply { mkdirs() }, "package.zip")
         return try {
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -188,7 +196,7 @@ object BackupManager {
                     IllegalArgumentException(tr(R.string.s_zhebushiwanzhengfanganbao_ques_352a8, META_PREFIX))
                 )
             }
-            restoreFromArchive(context, temp)
+            restoreFromArchive(context, temp, category)
         } catch (e: Exception) {
             Log.e(TAG, "importLocal failed", e)
             Result.failure(e)
@@ -210,20 +218,25 @@ object BackupManager {
     }
 
     /** 备份包落盘 + 收尾（云端恢复与本地导入共用）。 */
-    internal suspend fun restoreFromArchive(context: Context, archive: File): Result<Unit> {
+    internal suspend fun restoreFromArchive(
+        context: Context,
+        archive: File,
+        category: BackupCategory = BackupCategory.FULL,
+    ): Result<Unit> {
         val outcome = restoreArchiveOutcome(
             context.filesDir,
             { prefsName, json ->
                 restorePrefsJson(context.getSharedPreferences(prefsName, Context.MODE_PRIVATE), json)
             },
-            archive
+            archive,
+            category,
         ).onSuccess {
             TypingStats.reloadEnabled(context)
             Log.i(TAG, "Restore done -> ${context.filesDir.path}")
         }.onFailure { e ->
             Log.e(TAG, "restoreArchive failed", e)
         }
-        return outcome.map { afterRestore(context, it) }
+        return outcome.map { afterRestore(context, it, category) }
     }
 
     /**
@@ -235,7 +248,11 @@ object BackupManager {
      * （换机/清数据场景，见 [SyncManager.mergeSnapshots]）。
      * 引擎未就绪（冷启动直接进设置页）时记 pending 标记，由 IME 服务引擎就绪后补做。
      */
-    private suspend fun afterRestore(context: Context, outcome: RestoreOutcome) {
+    private suspend fun afterRestore(
+        context: Context,
+        outcome: RestoreOutcome,
+        category: BackupCategory = BackupCategory.FULL,
+    ) {
         if (outcome.dictSnapshotCount > 0) {
             // 词库不直接覆盖 leveldb：快照交给 librime `UserDictManager::Restore` 按时间戳合并
             // （与词库同步同语义）：备份后本机新打的词不会被旧备份吃掉。
@@ -261,6 +278,10 @@ object BackupManager {
             SchemaManager.applyEnabledSchemasToDefaultYaml(context)
         } catch (e: Exception) {
             Log.e(TAG, "Restore: 重新镜像 schema_list 失败", e)
+        }
+        if (category == BackupCategory.DICTIONARY) {
+            ImportedDictStore.rebuildMerged(context)
+            ImportedDictStore.registerTranslators(context)
         }
     }
 
@@ -316,20 +337,23 @@ object BackupManager {
     private fun restoreArchiveOutcome(
         filesDir: File,
         prefsRestorer: (prefsName: String, json: ByteArray) -> Unit,
-        archive: File
-    ): Result<RestoreOutcome> = restoreArchiveOutcome(filesDir, prefsRestorer, archive.inputStream())
+        archive: File,
+        category: BackupCategory = BackupCategory.FULL,
+    ): Result<RestoreOutcome> = restoreArchiveOutcome(filesDir, prefsRestorer, archive.inputStream(), category)
 
     /** 字节入口（internal 供单测断言条目计数）：语义与文件入口一致。 */
     internal fun restoreArchiveOutcome(
         filesDir: File,
         prefsRestorer: (prefsName: String, json: ByteArray) -> Unit,
-        bytes: ByteArray
-    ): Result<RestoreOutcome> = restoreArchiveOutcome(filesDir, prefsRestorer, bytes.inputStream())
+        bytes: ByteArray,
+        category: BackupCategory = BackupCategory.FULL,
+    ): Result<RestoreOutcome> = restoreArchiveOutcome(filesDir, prefsRestorer, bytes.inputStream(), category)
 
     private fun restoreArchiveOutcome(
         filesDir: File,
         prefsRestorer: (prefsName: String, json: ByteArray) -> Unit,
-        rawInput: java.io.InputStream
+        rawInput: java.io.InputStream,
+        category: BackupCategory = BackupCategory.FULL,
     ): Result<RestoreOutcome> {
         try {
             val rimeDir = File(filesDir, "rime")
@@ -345,6 +369,10 @@ object BackupManager {
                     if (entry.isDirectory) continue
                     val name = entry.name
                     if (name.startsWith(META_PREFIX)) {
+                        if (!category.includesMetaEntry(name)) {
+                            zis.closeEntry()
+                            continue
+                        }
                         val rel = name.removePrefix(META_PREFIX)
                         val data = zis.readBytes()
                         when {
@@ -398,6 +426,10 @@ object BackupManager {
                             else -> { /* 未知元数据条目跳过（向前兼容） */ }
                         }
                         entryCount++
+                        zis.closeEntry()
+                        continue
+                    }
+                    if (!category.includesRimePath(name)) {
                         zis.closeEntry()
                         continue
                     }

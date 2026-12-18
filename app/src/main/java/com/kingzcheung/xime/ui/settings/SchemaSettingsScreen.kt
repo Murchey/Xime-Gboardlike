@@ -374,7 +374,7 @@ fun SchemaSettingsContent(
                     )
                 }
 
-                // 五笔连打：放在方案列表上方，仅五笔族方案下显示
+                // 五笔专属设置：放在方案列表上方，仅五笔族方案下显示
                 if (WubiSchemas.isWubi(uiState.currentSchema)) {
                     item {
                         var chained by androidx.compose.runtime.remember {
@@ -382,8 +382,18 @@ fun SchemaSettingsContent(
                                 SettingsPreferences.isWubiChainedInput(context)
                             )
                         }
+                        var zReverse by androidx.compose.runtime.remember {
+                            androidx.compose.runtime.mutableStateOf(
+                                SettingsPreferences.isWubiZReverseLookupEnabled(context)
+                            )
+                        }
+                        var showCode by androidx.compose.runtime.remember {
+                            androidx.compose.runtime.mutableStateOf(
+                                SettingsPreferences.isWubiReverseLookupShowCode(context)
+                            )
+                        }
                         SettingsSection(
-                            title = tr(R.string.s_wubi_lianda),
+                            title = tr(R.string.s_wubi_settings),
                             modifier = Modifier.padding(top = 4.dp),
                         ) {
                             SettingsToggleItem(
@@ -396,6 +406,28 @@ fun SchemaSettingsContent(
                                     SettingsPreferences.setWubiChainedInput(context, checked)
                                 },
                             )
+                            SettingsToggleItem(
+                                icon = Icons.TwoTone.Keyboard,
+                                title = tr(R.string.s_wubi_z_fancha),
+                                subtitle = tr(R.string.s_wubi_z_fancha_fu),
+                                checked = zReverse,
+                                onCheckedChange = { checked ->
+                                    zReverse = checked
+                                    SettingsPreferences.setWubiZReverseLookupEnabled(context, checked)
+                                },
+                            )
+                            if (zReverse) {
+                                SettingsToggleItem(
+                                    icon = Icons.TwoTone.Keyboard,
+                                    title = tr(R.string.s_wubi_fancha_xianshi_bianma),
+                                    subtitle = tr(R.string.s_wubi_fancha_xianshi_bianma_fu),
+                                    checked = showCode,
+                                    onCheckedChange = { checked ->
+                                        showCode = checked
+                                        SettingsPreferences.setWubiReverseLookupShowCode(context, checked)
+                                    },
+                                )
+                            }
                         }
                     }
                 }

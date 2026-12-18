@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,7 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,9 +82,10 @@ import com.kingzcheung.xime.plugin.core.config.IPluginConfigurable
 import com.kingzcheung.xime.plugin.core.model.PluginCategory
 import com.kingzcheung.xime.plugin.core.model.PluginInfo
 import com.kingzcheung.xime.plugin.core.runtime.PluginManager
+import com.kingzcheung.xime.settings.BackupCategory
 import com.kingzcheung.xime.settings.BackupManager
+import com.kingzcheung.xime.settings.ExportResult
 import com.kingzcheung.xime.settings.RimeDataExporter
-import com.kingzcheung.xime.settings.RimeStorage
 import com.kingzcheung.xime.settings.RimeExportManager
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.SyncManager
@@ -110,8 +113,8 @@ import java.util.Locale
  *   "进行中 / 失败 / 成功 / 从未"状态胶囊 + 相对时间（今天 12:30），不再只有颜色点；
  * - **失败留痕**：失败原因落盘（[SettingsPreferences.setLastSyncError]/[setLastBackupError]），
  *   回到本页仍是"上次失败：原因 + 重试"，snackbar 只做即时反馈；
- * - **一屏两个主任务**：`立即同步` / `立即备份`，低频与危险入口（导入导出词条、
- *   保存到本机、从文件恢复）集中到页尾「更多」段，不再是两个弹层；
+ * - **一屏两个主任务**：`立即同步` / `立即备份`，低频与危险入口集中到「本地导入与导出」
+ *   的「词库 / 设置 / 模型 / 插件（包括布局）/ 全量」分栏，不再是两个弹层；
  * - **只禁用相关操作**：拉云端列表是只读轻操作，不再整页禁用（`blocking`）；
  * - 删除云端备份先确认（不可恢复），恢复确认里明示覆盖语义。
  */
@@ -157,41 +160,10 @@ fun BackupSettingsContent(
     var pendingRestoreEntry by remember { mutableStateOf<RemoteBackupEntry?>(null) }
     var pendingDeleteEntry by remember { mutableStateOf<RemoteBackupEntry?>(null) }
     var pendingLocalImportUri by rememberSaveable { mutableStateOf<String?>(null) }
-    var showRestartDialog by remember { mutableStateOf(false) }
-    var storageBusy by remember { mutableStateOf(false) }
-    var storagePath by remember { mutableStateOf(RimeStorage.currentPath(context)) }
-
-    val storageLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
-        }
-        val path = RimeStorage.pathFromTreeUri(uri)
-        if (path == null) {
-            scope.launch { snackbar.showSnackbar(tr(R.string.s_daochushibai, "不支持的目录")) }
-            return@rememberLauncherForActivityResult
-        }
-        storageBusy = true
-        scope.launch(Dispatchers.IO) {
-            val result = RimeStorage.switchTo(context, path)
-            withContext(Dispatchers.Main) {
-                storageBusy = false
-                result.fold(
-                    onSuccess = {
-                        storagePath = RimeStorage.currentPath(context)
-                        showRestartDialog = true
-                    },
-                    onFailure = { snackbar.showSnackbar(tr(R.string.s_daochushibai, it.message)) },
-                )
-            }
-        }
-    }
+    var selectedTransferTabName by rememberSaveable { mutableStateOf(LocalTransferTab.DICTIONARY.name) }
+    var pendingCategoryImport by remember { mutableStateOf<Pair<BackupCategory, String>?>(null) }
+    var pendingCategoryImportCategory by remember { mutableStateOf<BackupCategory?>(null) }
+    val pageScrollState = rememberScrollState()
 
     // 词条同步：上次时间 + 云端各设备快照（只读；合并由主动作完成）
     var lastSyncAt by remember { mutableStateOf(SettingsPreferences.getLastRimeSyncAt(context)) }
@@ -263,6 +235,68 @@ fun BackupSettingsContent(
             )
         }
         pendingLocalImportUri = uri.toString()
+    }
+
+    val categoryImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val category = pendingCategoryImportCategory
+        pendingCategoryImportCategory = null
+        if (uri != null && category != null) pendingCategoryImport = category to uri.toString()
+    }
+
+    LaunchedEffect(selectedTransferTabName) { pageScrollState.scrollTo(0) }
+
+    fun runCategoryExport(category: BackupCategory) {
+        if (busyOp != null) return
+        busyOp = "export:${category.id}"
+        scope.launch(Dispatchers.IO) {
+            val result: Result<ExportResult> = if (category == BackupCategory.DICTIONARY) {
+                SyncManager.syncNow(context).fold(
+                    onSuccess = { RimeExportManager.exportArchive(context, category) },
+                    onFailure = { Result.failure(it) },
+                )
+            } else {
+                RimeExportManager.exportArchive(context, category)
+            }
+            withContext(Dispatchers.Main) {
+                busyOp = null
+                if (category == BackupCategory.FULL && result.isSuccess) {
+                    lastBackupAt = SettingsPreferences.getLastBackupAt(context)
+                }
+                snackbar.showSnackbar(
+                    result.fold(
+                        onSuccess = { tr(R.string.s_local_transfer_export_success, tr(category.labelRes()), it.fileName) },
+                        onFailure = { tr(R.string.s_daochushibai, it.message) },
+                    )
+                )
+            }
+        }
+    }
+
+    fun runCategoryImport(category: BackupCategory, uri: String) {
+        if (busyOp != null) return
+        busyOp = "import:${category.id}"
+        scope.launch(Dispatchers.IO) {
+            val result = BackupManager.importLocal(context, android.net.Uri.parse(uri), category)
+            withContext(Dispatchers.Main) {
+                busyOp = null
+                lastSyncAt = SettingsPreferences.getLastRimeSyncAt(context)
+                snackbar.showSnackbar(
+                    result.fold(
+                        onSuccess = { tr(R.string.s_local_transfer_import_success, tr(category.labelRes())) },
+                        onFailure = { tr(R.string.s_daorushibai_2, it.message) },
+                    )
+                )
+            }
+        }
+    }
+
+
+    fun startCategoryImport(category: BackupCategory) {
+        if (busyOp != null) return
+        pendingCategoryImportCategory = category
+        categoryImportLauncher.launch(arrayOf("*/*"))
     }
 
     //词条区主动作：本机整理（引擎原生 sync）+ 已配置服务时顺带云端多设备合并
@@ -397,7 +431,7 @@ fun BackupSettingsContent(
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(pageScrollState),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (!localOnly) {
@@ -538,151 +572,140 @@ fun BackupSettingsContent(
             }
 
             // 本地操作只在本地页面展示，插件页面仅保留云端功能。
-            if (localOnly) SettingsSection(
-                title = tr(R.string.s_gengduo),
-                content = {
-                    SettingsItem(
-                        icon = Icons.Outlined.FileDownload,
-                        title = tr(R.string.s_daorucitiao_kuaizhao_mabiao),
-                        subtitle = tr(R.string.s_qita_rime_qianduandekuaizhaohu_f8cc8),
-                        badgeText = if (busyOp == "import") tr(R.string.s_jinxingzhong) else null,
-                        showArrow = true,
-                        onClick = { if (busyOp == null) importLauncher.launch(arrayOf("*/*")) }
-                    )
-                    SettingsItem(
-                        icon = Icons.Outlined.FileUpload,
-                        title = tr(R.string.s_daochucitiaodaoxiazaimulu),
-                        subtitle = tr(R.string.s_geiqita_rime_qianduanyong_jiey_bc0a9),
-                        badgeText = if (busyOp == "export") tr(R.string.s_jinxingzhong) else null,
-                        showArrow = true,
-                        onClick = {
-                            if (busyOp == null) {
-                                busyOp = "export"
-                                scope.launch(Dispatchers.IO) {
-                                    val result = SyncManager.syncNow(context).fold(
-                                        onSuccess = { SyncManager.exportToDownloads(context) },
-                                        onFailure = { Result.failure(it) },
-                                    )
-                                    withContext(Dispatchers.Main) {
-                                        busyOp = null
-                                        snackbar.showSnackbar(
-                                            result.fold(
-                                                onSuccess = { tr(R.string.s_yibaocundaoxiazaimulu, it) },
-                                                onFailure = { tr(R.string.s_daochushibai, it.message) }
+            if (localOnly) {
+                val selectedTab = LocalTransferTab.entries.firstOrNull { it.name == selectedTransferTabName }
+                    ?: LocalTransferTab.DICTIONARY
+                LocalTransferTabRow(selectedTab, onSelect = { selectedTransferTabName = it.name })
+                if (selectedTab == LocalTransferTab.FULL) {
+                    SettingsSection(
+                        title = tr(selectedTab.labelRes),
+                        content = {
+                            Text(
+                                text = tr(selectedTab.descriptionRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
+                            )
+                            SettingsItem(
+                                icon = Icons.Outlined.SaveAlt,
+                                title = tr(R.string.s_baocunwanzhengbeifendaoxiazaimulu),
+                                subtitle = tr(R.string.s_huanji_lixiankeyong_yuyunduant_78157),
+                                badgeText = if (busyOp == "exportLocal") tr(R.string.s_jinxingzhong) else null,
+                                showArrow = true,
+                                onClick = {
+                                    if (busyOp == null) {
+                                        busyOp = "exportLocal"
+                                        scope.launch(Dispatchers.IO) {
+                                            val result = SyncManager.syncNow(context).fold(
+                                                onSuccess = { RimeExportManager.exportArchive(context) },
+                                                onFailure = { Result.failure(it) },
                                             )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    )
-                    SettingsItem(
-                        icon = Icons.Outlined.SaveAlt,
-                        title = tr(R.string.s_baocunwanzhengbeifendaoxiazaimulu),
-                        subtitle = tr(R.string.s_huanji_lixiankeyong_yuyunduant_78157),
-                        badgeText = if (busyOp == "exportLocal") tr(R.string.s_jinxingzhong) else null,
-                        showArrow = true,
-                        onClick = {
-                            if (busyOp == null) {
-                                busyOp = "exportLocal"
-                                scope.launch(Dispatchers.IO) {
-                                    val result = SyncManager.syncNow(context).fold(
-                                        onSuccess = { RimeExportManager.exportArchive(context) },
-                                        onFailure = { Result.failure(it) },
-                                    )
-                                    withContext(Dispatchers.Main) {
-                                        busyOp = null
-                                        if (result.isSuccess) {
-                                            lastBackupAt = SettingsPreferences.getLastBackupAt(context)
+                                            withContext(Dispatchers.Main) {
+                                                busyOp = null
+                                                if (result.isSuccess) {
+                                                    lastBackupAt = SettingsPreferences.getLastBackupAt(context)
+                                                }
+                                                snackbar.showSnackbar(
+                                                    result.fold(
+                                                        onSuccess = { tr(R.string.s_yidaochuwanzhengbeifendaoxiaza_c8a5d, it.fileName) },
+                                                        onFailure = { tr(R.string.s_daochushibai, it.message) }
+                                                    )
+                                                )
+                                            }
                                         }
-                                        snackbar.showSnackbar(
-                                            result.fold(
-                                                onSuccess = { tr(R.string.s_yidaochuwanzhengbeifendaoxiaza_c8a5d, it.fileName) },
-                                                onFailure = { tr(R.string.s_daochushibai, it.message) }
-                                            )
-                                        )
                                     }
                                 }
-                            }
-                        }
-                    )
-                    SettingsItem(
-                        icon = Icons.Outlined.FolderOpen,
-                        title = tr(R.string.s_shuju_cunchu_weizhi),
-                        subtitle = storagePath,
-                        showArrow = true,
-                        onClick = {
-                            if (!RimeStorage.hasAllFilesAccess()) {
-                                RimeStorage.requestAllFilesAccess(context)
-                                scope.launch {
-                                    snackbar.showSnackbar(tr(R.string.s_suoyouwenjianquanxian_tishi))
-                                }
-                            } else {
-                                storageLauncher.launch(null)
-                            }
-                        }
-                    )
-                    if (RimeStorage.isCustom(context)) {
-                        SettingsItem(
-                            icon = Icons.Outlined.SettingsBackupRestore,
-                            title = tr(R.string.s_huifumoren),
-                            subtitle = tr(R.string.s_shuju_cunchu_weizhi_fu),
-                            showArrow = true,
-                            onClick = {
-                                scope.launch(Dispatchers.IO) {
-                                    val result = RimeStorage.restoreDefault(context)
-                                    withContext(Dispatchers.Main) {
-                                        result.fold(
-                                            onSuccess = {
-                                                storagePath = RimeStorage.currentPath(context)
-                                                showRestartDialog = true
-                                            },
-                                            onFailure = { snackbar.showSnackbar(tr(R.string.s_daochushibai, it.message)) },
-                                        )
+                            )
+                            SettingsItem(
+                                icon = Icons.Outlined.SettingsBackupRestore,
+                                title = tr(R.string.s_congwenjianhuifuwanzhengbeifen),
+                                subtitle = tr(R.string.s_fugaishihuifu_huixiandanqueren),
+                                showArrow = true,
+                                onClick = { if (busyOp == null) localPackageLauncher.launch(arrayOf("*/*")) }
+                            )
+                            SettingsItem(
+                                icon = Icons.Outlined.FolderOpen,
+                                title = tr(R.string.s_daochu_rime_shuju),
+                                subtitle = tr(R.string.s_daochu_rime_shuju_fu),
+                                badgeText = if (busyOp == "exportBrowsable") tr(R.string.s_jinxingzhong) else null,
+                                showArrow = true,
+                                onClick = {
+                                    if (busyOp == null) {
+                                        busyOp = "exportBrowsable"
+                                        scope.launch(Dispatchers.IO) {
+                                            val result = RimeDataExporter.export(context)
+                                            withContext(Dispatchers.Main) {
+                                                busyOp = null
+                                                snackbar.showSnackbar(
+                                                    result.fold(
+                                                        onSuccess = {
+                                                            tr(
+                                                                R.string.s_yidaochu_rime_shuju,
+                                                                it.fileCount,
+                                                                it.folder,
+                                                            )
+                                                        },
+                                                        onFailure = { tr(R.string.s_daochushibai, it.message) }
+                                                    )
+                                                )
+                                            }
+                                        }
                                     }
                                 }
+                            )
+                        }
+                    )
+                } else {
+                    LocalCategorySection(
+                        tab = selectedTab,
+                        busyOp = busyOp,
+                        onImport = { selectedTab.category?.let(::startCategoryImport) },
+                        onExport = { selectedTab.category?.let(::runCategoryExport) },
+                    )
+                    if (selectedTab == LocalTransferTab.DICTIONARY) {
+                        SettingsSection(
+                            title = tr(R.string.s_local_transfer_text_section),
+                            content = {
+                                SettingsItem(
+                                    icon = Icons.Outlined.FileDownload,
+                                    title = tr(R.string.s_daorucitiao_kuaizhao_mabiao),
+                                    subtitle = tr(R.string.s_qita_rime_qianduandekuaizhaohu_f8cc8),
+                                    badgeText = if (busyOp == "import") tr(R.string.s_jinxingzhong) else null,
+                                    showArrow = true,
+                                    onClick = { if (busyOp == null) importLauncher.launch(arrayOf("*/*")) }
+                                )
+                                SettingsItem(
+                                    icon = Icons.Outlined.FileUpload,
+                                    title = tr(R.string.s_daochucitiaodaoxiazaimulu),
+                                    subtitle = tr(R.string.s_geiqita_rime_qianduanyong_jiey_bc0a9),
+                                    badgeText = if (busyOp == "export") tr(R.string.s_jinxingzhong) else null,
+                                    showArrow = true,
+                                    onClick = {
+                                        if (busyOp == null) {
+                                            busyOp = "export"
+                                            scope.launch(Dispatchers.IO) {
+                                                val result = SyncManager.syncNow(context).fold(
+                                                    onSuccess = { SyncManager.exportToDownloads(context) },
+                                                    onFailure = { Result.failure(it) },
+                                                )
+                                                withContext(Dispatchers.Main) {
+                                                    busyOp = null
+                                                    snackbar.showSnackbar(
+                                                        result.fold(
+                                                            onSuccess = { tr(R.string.s_yibaocundaoxiazaimulu, it) },
+                                                            onFailure = { tr(R.string.s_daochushibai, it.message) }
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
                             }
                         )
                     }
-                    SettingsItem(
-                        icon = Icons.Outlined.FolderOpen,
-                        title = tr(R.string.s_daochu_rime_shuju),
-                        subtitle = tr(R.string.s_daochu_rime_shuju_fu),
-                        badgeText = if (busyOp == "exportBrowsable") tr(R.string.s_jinxingzhong) else null,
-                        showArrow = true,
-                        onClick = {
-                            if (busyOp == null) {
-                                busyOp = "exportBrowsable"
-                                scope.launch(Dispatchers.IO) {
-                                    val result = RimeDataExporter.export(context)
-                                    withContext(Dispatchers.Main) {
-                                        busyOp = null
-                                        snackbar.showSnackbar(
-                                            result.fold(
-                                                onSuccess = {
-                                                    tr(
-                                                        R.string.s_yidaochu_rime_shuju,
-                                                        it.fileCount,
-                                                        it.folder,
-                                                    )
-                                                },
-                                                onFailure = { tr(R.string.s_daochushibai, it.message) }
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    )
-                    SettingsItem(
-                        icon = Icons.Outlined.SettingsBackupRestore,
-                        title = tr(R.string.s_congwenjianhuifuwanzhengbeifen),
-                        subtitle = tr(R.string.s_fugaishihuifu_huixiandanqueren),
-                        showArrow = true,
-                        onClick = { if (busyOp == null) localPackageLauncher.launch(arrayOf("*/*")) }
-                    )
                 }
-            )
+            }
         }
     }
 
@@ -817,28 +840,24 @@ fun BackupSettingsContent(
         )
     }
 
-    if (showRestartDialog) {
+    pendingCategoryImport?.let { (category, uri) ->
+        val label = tr(category.labelRes())
         AlertDialog(
-            onDismissRequest = { showRestartDialog = false },
-            title = { Text(tr(R.string.s_chongqiyingshi)) },
-            text = { Text(storagePath, style = MaterialTheme.typography.bodySmall) },
+            onDismissRequest = { pendingCategoryImport = null },
+            title = { Text(tr(R.string.s_local_transfer_import_title, label)) },
+            text = { Text(tr(R.string.s_local_transfer_import_confirm, label)) },
             confirmButton = {
                 TextButton(onClick = {
-                    showRestartDialog = false
-                    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-                    intent?.addFlags(
-                        android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK or
-                            android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                    )
-                    if (intent != null) context.startActivity(intent)
-                    android.os.Process.killProcess(android.os.Process.myPid())
-                }) { Text(tr(R.string.s_lijichongqi)) }
+                    pendingCategoryImport = null
+                    runCategoryImport(category, uri)
+                }) { Text(tr(R.string.s_daoru)) }
             },
             dismissButton = {
-                TextButton(onClick = { showRestartDialog = false }) { Text(tr(R.string.s_quxiao)) }
-            }
+                TextButton(onClick = { pendingCategoryImport = null }) { Text(tr(R.string.s_quxiao)) }
+            },
         )
     }
+
 }
 
 /** 云端条目行用的绝对时间（列表里要能对得上文件）；卡片状态用相对时间见 [formatRelativeTime]。 */
@@ -1405,4 +1424,80 @@ private fun ServiceConfigChip(configured: Boolean?, onClick: () -> Unit) {
         ),
         border = null
     )
+}
+
+private enum class LocalTransferTab(
+    val labelRes: Int,
+    val descriptionRes: Int,
+    val category: BackupCategory?,
+) {
+    DICTIONARY(R.string.s_local_transfer_dictionary, R.string.s_local_transfer_dictionary_desc, BackupCategory.DICTIONARY),
+    SETTINGS(R.string.s_local_transfer_settings, R.string.s_local_transfer_settings_desc, BackupCategory.SETTINGS),
+    MODELS(R.string.s_local_transfer_models, R.string.s_local_transfer_models_desc, BackupCategory.MODELS),
+    PLUGINS_LAYOUTS(
+        R.string.s_local_transfer_plugins_layouts,
+        R.string.s_local_transfer_plugins_layouts_desc,
+        BackupCategory.PLUGINS_LAYOUTS,
+    ),
+    FULL(R.string.s_local_transfer_full, R.string.s_local_transfer_full_desc, null),
+}
+
+private fun BackupCategory.labelRes(): Int = when (this) {
+    BackupCategory.DICTIONARY -> R.string.s_local_transfer_dictionary
+    BackupCategory.SETTINGS -> R.string.s_local_transfer_settings
+    BackupCategory.MODELS -> R.string.s_local_transfer_models
+    BackupCategory.PLUGINS_LAYOUTS -> R.string.s_local_transfer_plugins_layouts
+    BackupCategory.FULL -> R.string.s_local_transfer_full
+}
+
+@Composable
+private fun LocalTransferTabRow(selected: LocalTransferTab, onSelect: (LocalTransferTab) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        LocalTransferTab.entries.forEach { tab ->
+            FilterChip(
+                selected = tab == selected,
+                onClick = { onSelect(tab) },
+                label = { Text(tr(tab.labelRes)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LocalCategorySection(
+    tab: LocalTransferTab,
+    busyOp: String?,
+    onImport: () -> Unit,
+    onExport: () -> Unit,
+) {
+    val category = tab.category ?: return
+    SettingsSection(title = tr(tab.labelRes), content = {
+        Text(
+            text = tr(tab.descriptionRes),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
+        )
+        SettingsItem(
+            icon = Icons.Outlined.FileDownload,
+            title = tr(R.string.s_local_transfer_import, tr(tab.labelRes)),
+            subtitle = tr(R.string.s_local_transfer_import_hint, tr(tab.labelRes)),
+            badgeText = if (busyOp == "import:${category.id}") tr(R.string.s_jinxingzhong) else null,
+            showArrow = true,
+            onClick = onImport,
+        )
+        SettingsItem(
+            icon = Icons.Outlined.FileUpload,
+            title = tr(R.string.s_local_transfer_export, tr(tab.labelRes)),
+            subtitle = tr(R.string.s_local_transfer_export_hint, tr(tab.labelRes)),
+            badgeText = if (busyOp == "export:${category.id}") tr(R.string.s_jinxingzhong) else null,
+            showArrow = true,
+            onClick = onExport,
+        )
+    })
 }

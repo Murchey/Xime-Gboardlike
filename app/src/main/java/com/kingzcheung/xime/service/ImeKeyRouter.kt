@@ -15,6 +15,7 @@ import com.kingzcheung.xime.rime.resolveRimeCandidateIndex
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.KeyboardLayoutState
 import com.kingzcheung.xime.ui.keyboard.isT9Schema
+import com.kingzcheung.xime.settings.WubiPinyinReverse
 import com.kingzcheung.xime.settings.WubiSchemas
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +46,16 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         private set
     /** 五笔 z 键拼音反查：当前反查编码（空串 = 不在反查模式）。 */
     @Volatile private var wubiReverseLookupInput = ""
+
+    /** 五笔方案自己的词典只有字根码；拼音反查改查随包 pinyin_simp 词表。 */
+    private fun wubiReverseCandidates(pinyinQuery: String): Array<RimeCandidate> {
+        val words = WubiPinyinReverse.lookup(service, pinyinQuery, 50)
+        if (words.isEmpty()) return emptyArray()
+        val showCode = SettingsPreferences.isWubiReverseLookupShowCode(service)
+        return words.map { word ->
+            RimeCandidate(word, if (showCode) service.rimeEngine.lookupText(word) else "")
+        }.toTypedArray()
+    }
 
     /** 引擎是否已能接收按键（已初始化且会话就绪）。 */
     private fun engineReady(): Boolean {
@@ -719,15 +730,14 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                 val newRlInput = rlInput + key.lowercase()
                                 wubiReverseLookupInput = newRlInput
                                 val pinyinQuery = newRlInput.substring(1) // 去掉前缀 z
-                                val showCode = SettingsPreferences.isWubiReverseLookupShowCode(service)
                                 val results = if (pinyinQuery.isEmpty()) emptyArray()
-                                    else service.rimeEngine.bypassLookup(pinyinQuery, 50)
+                                    else wubiReverseCandidates(pinyinQuery)
                                 service.candidateState.value = service.candidateState.value.copy(
                                     inputText = newRlInput,
                                     preeditText = "$newRlInput〔拼音〕",
                                     isComposing = true,
                                     candidates = results.map { it.text },
-                                    candidateComments = results.map { if (showCode) it.comment else "" },
+                                    candidateComments = results.map { it.comment },
                                     hasNextPage = false,
                                     hasPrevPage = false,
                                 )
@@ -1247,14 +1257,13 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     )
                 } else {
                     val pinyinQuery = newRl.substring(1)
-                    val showCode = SettingsPreferences.isWubiReverseLookupShowCode(service)
                     val results = if (pinyinQuery.isEmpty()) emptyArray()
-                        else service.rimeEngine.bypassLookup(pinyinQuery, 50)
+                        else wubiReverseCandidates(pinyinQuery)
                     service.candidateState.value = service.candidateState.value.copy(
                         inputText = newRl,
                         preeditText = "$newRl〔拼音〕",
                         candidates = results.map { it.text },
-                        candidateComments = results.map { if (showCode) it.comment else "" },
+                        candidateComments = results.map { it.comment },
                     )
                 }
             }

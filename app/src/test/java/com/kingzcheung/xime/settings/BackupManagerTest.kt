@@ -270,7 +270,7 @@ class BackupManagerTest {
         val bytes = zipOfText(
             mapOf(
                 "${BackupManager.META_PREFIX}files/themes/backgrounds/../evil.png" to "boom",
-                "${BackupManager.META_PREFIX}files/models/secret.bin" to "boom",
+                "${BackupManager.META_PREFIX}files/other/secret.bin" to "boom",
                 "${BackupManager.META_PREFIX}files/other.json" to "boom"
             )
         )
@@ -281,7 +281,7 @@ class BackupManagerTest {
         assertTrue(result.isSuccess)
         assertFalse(File(filesDir, "evil.png").exists())
         assertFalse(File(filesDir, "themes/evil.png").exists())
-        assertFalse(File(filesDir, "models/secret.bin").exists())
+        assertFalse(File(filesDir, "other/secret.bin").exists())
         assertFalse(File(filesDir, "other.json").exists())
     }
 

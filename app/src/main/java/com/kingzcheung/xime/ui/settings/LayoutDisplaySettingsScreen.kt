@@ -22,7 +22,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.twotone.Straighten
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -296,6 +295,8 @@ fun LayoutDisplaySettingsContent(
 
             item {
                 SettingsGroup(title = tr(R.string.s_houxuanci), content = {
+                    // 整栏作为一个内容块，避免 SettingsGroup 在标题、预览卡与滑杆之间画分隔线。
+                    Column(modifier = Modifier.fillMaxWidth()) {
                     DeclarativeSettingItems(
                         specs = LayoutDisplaySettingsSpecs.candidateDisplay,
                         store = settingsStore,
@@ -458,6 +459,7 @@ fun LayoutDisplaySettingsContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
                     )
+                    }
                 })
             }
             item {

@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 备份包范围（**只有一个范围：完整备份**）——纯函数表驱动锚定。
+ * 完整备份包范围——纯函数表驱动锚定；分类范围另见 BackupCategoryTest。
  *
  * 包里应该有：设置与用户补丁、方案本体与资源（含 *.gram 语法模型）、本机自造词快照。
  * 包里不该有（派生/可由引擎重建/另有合并通道）：`build/`、`*.bin/.db*`、
