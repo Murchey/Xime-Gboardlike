@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.twotone.DataObject
+import androidx.compose.material.icons.twotone.Description
 import androidx.compose.material.icons.twotone.FilePresent
 import androidx.compose.material.icons.twotone.Storage
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +54,7 @@ fun DictionaryHubContent(
     onNavigateToUserDict: () -> Unit,
     onNavigateToCustomPhrase: () -> Unit,
     onNavigateToImported: () -> Unit,
+    onNavigateToXunfei: () -> Unit,
 ) {
     val viewModel: DictionaryHubViewModel = viewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -90,6 +92,13 @@ fun DictionaryHubContent(
                     subtitle = tr(R.string.s_kan_chaxiao_bianji_zhou_ciku) +
                         (uiState.importedDictCount?.let { tr(R.string.s_ben, it) } ?: ""),
                     onClick = onNavigateToImported,
+                    showArrow = true
+                )
+                SettingsItem(
+                    icon = Icons.TwoTone.Description,
+                    title = tr(R.string.s_daoru_xunfei_ciku),
+                    subtitle = tr(R.string.s_daoru_xunfei_ciku_shuoming),
+                    onClick = onNavigateToXunfei,
                     showArrow = true
                 )
                 SettingsItem(

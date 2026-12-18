@@ -46,9 +46,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,9 +74,20 @@ import java.util.Locale
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ImportedDictContent(onBack: () -> Unit) {
+fun ImportedDictContent(
+    onBack: () -> Unit,
+    initialSlug: String? = null,
+    onNavigateToXunfei: () -> Unit = {},
+) {
     val viewModel: ImportedDictViewModel = viewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var initialOpenApplied by rememberSaveable(initialSlug) { mutableStateOf(false) }
+    LaunchedEffect(initialSlug, uiState.isLoading) {
+        if (!initialOpenApplied && initialSlug != null && !uiState.isLoading) {
+            initialOpenApplied = true
+            viewModel.open(initialSlug)
+        }
+    }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -163,6 +176,13 @@ fun ImportedDictContent(onBack: () -> Unit) {
                                 },
                             )
                             DropdownMenuItem(
+                                text = { Text(tr(R.string.s_daoru_xunfei_ciku)) },
+                                onClick = {
+                                    showMenu = false
+                                    onNavigateToXunfei()
+                                },
+                            )
+                            DropdownMenuItem(
                                 text = { Text(tr(R.string.s_daoru_wenbenmabiao)) },
                                 onClick = {
                                     showMenu = false
@@ -208,6 +228,7 @@ fun ImportedDictContent(onBack: () -> Unit) {
                     onOpen = viewModel::open,
                     onDelete = viewModel::requestDeleteDict,
                     onImport = { importLauncher.launch(arrayOf("*/*")) },
+                    onImportXunfei = onNavigateToXunfei,
                 )
             }
             if (uiState.busy) {
@@ -301,6 +322,7 @@ private fun DictList(
     onOpen: (String) -> Unit,
     onDelete: (String) -> Unit,
     onImport: () -> Unit,
+    onImportXunfei: () -> Unit,
 ) {
     if (uiState.isLoading) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -335,6 +357,8 @@ private fun DictList(
                     color = MaterialTheme.colorScheme.onPrimary,
                 )
             }
+            Spacer(Modifier.height(10.dp))
+            TextButton(onClick = onImportXunfei) { Text(tr(R.string.s_daoru_xunfei_ciku)) }
         }
         return
     }

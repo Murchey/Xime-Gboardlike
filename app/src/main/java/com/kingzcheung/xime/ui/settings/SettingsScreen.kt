@@ -302,6 +302,7 @@ fun SettingsScreen(
                 onNavigateToUserDict = { navController.navigate(SettingsRoutes.DictionaryUserDict) },
                 onNavigateToCustomPhrase = { navController.navigate(SettingsRoutes.DictionaryCustomPhrase) },
                 onNavigateToImported = { navController.navigate(SettingsRoutes.DictionaryImported) },
+                onNavigateToXunfei = { navController.navigate(SettingsRoutes.DictionaryXunfeiImport) },
                 onBack = { navController.popBackStack() }
             )
         }
@@ -312,7 +313,30 @@ fun SettingsScreen(
             CustomPhraseSettingsContent(onBack = { navController.popBackStack() })
         }
         composable(SettingsRoutes.DictionaryImported) {
-            ImportedDictContent(onBack = { navController.popBackStack() })
+            ImportedDictContent(
+                onBack = { navController.popBackStack() },
+                onNavigateToXunfei = { navController.navigate(SettingsRoutes.DictionaryXunfeiImport) },
+            )
+        }
+        composable(
+            SettingsRoutes.DictionaryImportedOpen,
+            arguments = listOf(navArgument("slug") { type = NavType.StringType }),
+        ) { entry ->
+            ImportedDictContent(
+                onBack = { navController.popBackStack() },
+                initialSlug = entry.arguments?.getString("slug"),
+                onNavigateToXunfei = { navController.navigate(SettingsRoutes.DictionaryXunfeiImport) },
+            )
+        }
+        composable(SettingsRoutes.DictionaryXunfeiImport) {
+            XunfeiDictImportContent(
+                onBack = { navController.popBackStack() },
+                onOpenImported = { slug ->
+                    navController.navigate(SettingsRoutes.dictionaryImportedOpen(slug)) {
+                        popUpTo(SettingsRoutes.Dictionary) { inclusive = false }
+                    }
+                },
+            )
         }
         composable(SettingsRoutes.SchemaDictBrowser) {
             SchemaDictBrowserContent(

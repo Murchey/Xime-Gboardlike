@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.kingzcheung.xime.settings.DictEntry
 import com.kingzcheung.xime.settings.ImportedDictStore
 import com.kingzcheung.xime.settings.SogouScelImporter
+import com.kingzcheung.xime.settings.XunfeiDictMerge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -195,10 +196,14 @@ class ImportedDictViewModel(application: Application) : AndroidViewModel(applica
             _uiState.update { it.copy(message = "词和编码都不能为空", messageIsError = true, editing = null, addingNew = false) }
             return
         }
+        val isXunfei = state.dicts.find { it.slug == slug }?.xunfeiBook != null
         viewModelScope.launch {
             _uiState.update { it.copy(busy = true, message = null) }
             val result = withContext(Dispatchers.IO) {
-                runCatching { ImportedDictStore.addEntry(context, slug, word, code) }
+                runCatching {
+                    ImportedDictStore.addEntry(context, slug, word, code)
+                    if (isXunfei) XunfeiDictMerge.addEntry(context, slug, DictEntry(word, code))
+                }
             }
             val entries = withContext(Dispatchers.IO) { ImportedDictStore.readEntries(context, slug) }
             val dicts = withContext(Dispatchers.IO) { ImportedDictStore.list(context) }
@@ -290,7 +295,16 @@ class ImportedDictViewModel(application: Application) : AndroidViewModel(applica
         val slugs = _uiState.value.pendingDeleteSlugs ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(busy = true, pendingDeleteSlugs = null, message = null) }
-            val removed = withContext(Dispatchers.IO) { ImportedDictStore.delete(context, slugs) }
+            val state = _uiState.value
+            val xunfeiSlugs = slugs.filter { slug ->
+                state.dicts.find { it.slug == slug }?.xunfeiBook != null
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    for (slug in xunfeiSlugs) XunfeiDictMerge.removeDictionary(context, slug)
+                    ImportedDictStore.delete(context, slugs)
+                }
+            }
             val dicts = withContext(Dispatchers.IO) { ImportedDictStore.list(context) }
             _uiState.update { state ->
                 val stillOpen = state.openedSlug?.takeIf { open -> dicts.any { d -> d.slug == open } }
@@ -300,7 +314,11 @@ class ImportedDictViewModel(application: Application) : AndroidViewModel(applica
                     openedSlug = stillOpen,
                     entries = if (stillOpen == null) emptyList() else state.entries,
                     filtered = if (stillOpen == null) emptyList() else state.filtered,
-                    message = "已删除 " + removed + " 个导入词库",
+                    message = result.fold(
+                        onSuccess = { "已删除 $it 个导入词库" },
+                        onFailure = { e -> "删除失败：${e.message}" },
+                    ),
+                    messageIsError = result.isFailure,
                 )
             }
         }
@@ -349,22 +367,32 @@ class ImportedDictViewModel(application: Application) : AndroidViewModel(applica
         val slug = state.openedSlug ?: return
         if (state.selectedKeys.isEmpty()) return
         val remaining = state.entries.filterNot { key(it) in state.selectedKeys }
+        val removed = state.entries.filter { key(it) in state.selectedKeys }
+        val isXunfei = state.dicts.find { it.slug == slug }?.xunfeiBook != null
         val count = state.selectedKeys.size
         viewModelScope.launch {
             _uiState.update { it.copy(busy = true, message = null) }
-            withContext(Dispatchers.IO) {
-                ImportedDictStore.saveEntries(context, slug, state.openedName, remaining)
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    ImportedDictStore.saveEntries(context, slug, state.openedName, remaining)
+                    if (isXunfei) XunfeiDictMerge.removeEntries(context, slug, removed)
+                }
             }
+            val entries = withContext(Dispatchers.IO) { ImportedDictStore.readEntries(context, slug) }
             val dicts = withContext(Dispatchers.IO) { ImportedDictStore.list(context) }
             _uiState.update {
                 it.copy(
                     busy = false,
                     dicts = dicts,
-                    entries = remaining,
-                    filtered = filter(remaining, it.query),
+                    entries = entries,
+                    filtered = filter(entries, it.query),
                     selecting = false,
                     selectedKeys = emptySet(),
-                    message = "已删除 " + count + " 条词",
+                    message = result.fold(
+                        onSuccess = { "已删除 $count 条词" },
+                        onFailure = { e -> "删除失败：${e.message}" },
+                    ),
+                    messageIsError = result.isFailure,
                 )
             }
         }
@@ -408,16 +436,29 @@ class ImportedDictViewModel(application: Application) : AndroidViewModel(applica
         val updated = state.entries.map {
             if (key(it) == oldKey) DictEntry(word, code, it.weight) else it
         }
+        val oldEntry = DictEntry(editing.word, editing.code)
+        val newEntry = DictEntry(word, code)
+        val isXunfei = state.dicts.find { it.slug == slug }?.xunfeiBook != null
         viewModelScope.launch {
             _uiState.update { it.copy(busy = true, message = null) }
-            withContext(Dispatchers.IO) { ImportedDictStore.saveEntries(context, slug, state.openedName, updated) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    ImportedDictStore.saveEntries(context, slug, state.openedName, updated)
+                    if (isXunfei) XunfeiDictMerge.replaceEntry(context, slug, oldEntry, newEntry)
+                }
+            }
+            val entries = withContext(Dispatchers.IO) { ImportedDictStore.readEntries(context, slug) }
             _uiState.update {
                 it.copy(
                     busy = false,
                     editing = null,
-                    entries = updated,
-                    filtered = filter(updated, it.query),
-                    message = "已保存",
+                    entries = entries,
+                    filtered = filter(entries, it.query),
+                    message = result.fold(
+                        onSuccess = { "已保存" },
+                        onFailure = { e -> "保存失败：${e.message}" },
+                    ),
+                    messageIsError = result.isFailure,
                 )
             }
         }

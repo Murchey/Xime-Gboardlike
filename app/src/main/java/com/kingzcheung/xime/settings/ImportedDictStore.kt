@@ -13,8 +13,9 @@ import java.io.File
  * 为什么分两层：
  * - **源文件**（`imported/<slug>.txt`）是"这个导入词库"的真实内容，可按词库单独
  *   查看、搜索、编辑、删除条目，也可整库删除；
- * - **合并表**（`imported_dicts.txt`）是全部源文件的并集，作为唯一的
- *   `table_translator@imported_dicts` 的 stabledb 交给 librime。
+ * - **合并表**（`imported_dicts.txt`）是普通导入词库（搜狗/文本码表）的并集，作为唯一的
+ *   `table_translator@imported_dicts` 的 stabledb 交给 librime。讯飞词库不进这张表，
+ *   而是由 [XunfeiDictMerge] 合并进当前 Rime 用户词库（userdb）。
  *
  * 只注册一个翻译器而不是每个词库一个：每加一个 `table_translator@X` 都要改所有方案的
  * custom.yaml 并重新部署，词库增删会变成成倍的部署开销；合并表让"增删词库"退化为
@@ -46,6 +47,8 @@ object ImportedDictStore {
         val count: Int,
         /** 源文件最近修改时间（毫秒）。 */
         val lastModified: Long,
+        /** 讯飞词库合并到的用户词库名；null 表示普通导入词库。 */
+        val xunfeiBook: String? = null,
     )
 
     private fun rimeDir(context: Context): File = SchemaManager.getRimeDir(context)
@@ -71,6 +74,7 @@ object ImportedDictStore {
                 displayName = entries.first,
                 count = entries.second.size,
                 lastModified = f.lastModified(),
+                xunfeiBook = XunfeiDictMerge.bookOf(context, slug),
             )
         }.sortedBy { it.displayName }
     }
@@ -169,7 +173,8 @@ object ImportedDictStore {
         if (removed > 0) {
             rebuildMerged(context)
             // 一个都不剩时把翻译器也撤掉，并删掉空的合并表
-            if (list(context).isEmpty()) {
+            // 没有普通导入词库时把翻译器也撤掉；讯飞词库走 userdb，不参与合并表
+            if (list(context).none { it.xunfeiBook == null }) {
                 mergedFile(context).delete()
                 unregisterTranslators(context)
             }
@@ -190,7 +195,7 @@ object ImportedDictStore {
 
     /** 把一批词库的并集写进合并表；无源文件时清空。纯文件操作，不部署。 */
     internal fun rebuildMerged(context: Context) {
-        val all = list(context).flatMap { readEntries(context, it.slug) }
+        val all = list(context).filter { it.xunfeiBook == null }.flatMap { readEntries(context, it.slug) }
         val target = mergedFile(context)
         if (all.isEmpty()) {
             target.delete()
@@ -200,6 +205,22 @@ object ImportedDictStore {
         // 合并表同时写连写全拼与九键数字码：九键把数字串直接当查表键，
         // 只写全拼码的导入词在九键里永远命不中（issue #1369 的同类症状）。
         target.writeText(ImportedDictPatch.buildMergedTable(unique), Charsets.UTF_8)
+    }
+
+    /**
+     * 为讯飞词库只写管理副本（`imported/<slug>.txt`），不挂 imported_dicts 翻译器。
+     * 合并副本由 [XunfeiDictMerge] 写入用户词库；[list] 通过合并清单识别它。
+     */
+    fun importManagedSource(context: Context, displayName: String, entries: List<DictEntry>, slug: String): ImportedDict {
+        require(entries.isNotEmpty()) { "没有可导入的词条" }
+        val unique = entries.distinctBy { it.word + "\u0000" + it.code }
+        if (unique.size > MAX_ENTRIES) error("词条过多，超过 $MAX_ENTRIES 条上限")
+        writeSource(context, slug, displayName.ifBlank { slug }, unique)
+        return ImportedDict(slug, displayName.ifBlank { slug }, unique.size, sourceFile(context, slug).lastModified())
+    }
+
+    internal fun deleteSourceOnly(context: Context, slug: String) {
+        sourceFile(context, slug).delete()
     }
 
     // ── 导入 / 导出文本码表 ──
