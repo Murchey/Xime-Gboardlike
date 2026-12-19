@@ -84,6 +84,46 @@ fun VoiceKeyboardLayout(
             .fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // 插件名与状态固定头部，不随识别结果滚动，避免被顶出/裁切（issue #1405）
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (pluginName.isNotEmpty()) {
+                Text(
+                    text = pluginName,
+                    color = keyTextColor.copy(alpha = 0.6f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
+            // 已有识别结果时不再展示聆听/识别提示，把高度留给结果；错误仍保留
+            if (recognizedText.isEmpty() || recognitionState == RecognitionState.ERROR) {
+                val statusText = when (recognitionState) {
+                    RecognitionState.IDLE -> tr(R.string.s_zhangankonggekaishishuohua)
+                    RecognitionState.LISTENING -> tr(R.string.s_zhengzailingting)
+                    RecognitionState.PROCESSING -> tr(R.string.s_zhengzaishibie)
+                    RecognitionState.ERROR -> tr(R.string.s_shibiechucuo)
+                }
+
+                Text(
+                    text = statusText,
+                    color = keyTextColor.copy(alpha = 0.8f),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        // 仅识别结果区域滚动并自动滚底
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -97,49 +137,19 @@ fun VoiceKeyboardLayout(
                     .verticalScroll(contentScroll)
                     .heightIn(min = contentMinHeight),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                // 内容不超过可视区时居中；超出时可滚动，不再让文字顶出边界被下方按钮遮挡
-                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+                verticalArrangement = Arrangement.Center
             ) {
-            if (pluginName.isNotEmpty()) {
-                Text(
-                    text = pluginName,
-                    color = keyTextColor.copy(alpha = 0.6f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-            
-            val statusText = when (recognitionState) {
-                RecognitionState.IDLE -> tr(R.string.s_zhangankonggekaishishuohua)
-                RecognitionState.LISTENING -> tr(R.string.s_zhengzailingting)
-                RecognitionState.PROCESSING -> tr(R.string.s_zhengzaishibie)
-                RecognitionState.ERROR -> tr(R.string.s_shibiechucuo)
-            }
-            
-            Text(
-                text = statusText,
-                color = keyTextColor.copy(alpha = 0.8f),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center
-            )
-            
-            if (recognizedText.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                
-                Text(
-                    text = recognizedText,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    // 不限制行数：长文本靠外层滚动查看，截断会让用户看不到刚识别的内容
-                    modifier = Modifier.padding(horizontal = 24.dp)
-                )
-            }
+                if (recognizedText.isNotEmpty()) {
+                    Text(
+                        text = recognizedText,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        // 不限制行数：长文本靠滚动区查看，截断会让用户看不到刚识别的内容
+                        modifier = Modifier.padding(horizontal = 24.dp)
+                    )
+                }
             }
         }
         

@@ -148,6 +148,8 @@ data class CandidatePageState(
     /** 主键盘退格键的实测矩形（窗口坐标 px，由键盘侧回传）。非空时右栏删除键
      *  按该矩形摆放，其余三键在剩余空间分布——各布局行数不同，只有实测才对齐。 */
     val backspaceRectPx: Rect? = null,
+    /** 回车键此刻承担「发送」动作时，右栏回车键面显示「发送」文字而不是回车图标。 */
+    val enterIsSend: Boolean = false,
 )
 
 /**
@@ -582,12 +584,21 @@ fun CandidatePage(
                     modifier = railKeyModifier,
                     enabled = callbacks.onEnter != null
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardReturn,
-                        contentDescription = tr(R.string.s_huiche),
-                        tint = state.textColor,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    if (state.enterIsSend) {
+                        Text(
+                            text = tr(R.string.s_fasong),
+                            color = state.textColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardReturn,
+                            contentDescription = tr(R.string.s_huiche),
+                            tint = state.textColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
@@ -638,24 +649,33 @@ fun CandidatePage(
                             CandidatePageRules.RailSlot.Kind.ENTER -> callbacks.onEnter != null
                         },
                     ) {
-                        Icon(
-                            imageVector = when (slot.kind) {
-                                CandidatePageRules.RailSlot.Kind.DELETE -> Icons.AutoMirrored.Filled.Backspace
-                                CandidatePageRules.RailSlot.Kind.PAGE_UP -> Icons.Filled.KeyboardArrowUp
-                                CandidatePageRules.RailSlot.Kind.PAGE_DOWN -> Icons.Filled.KeyboardArrowDown
-                                CandidatePageRules.RailSlot.Kind.ENTER -> Icons.AutoMirrored.Filled.KeyboardReturn
-                            },
-                            contentDescription = tr(
-                                when (slot.kind) {
-                                    CandidatePageRules.RailSlot.Kind.DELETE -> R.string.s_tuige
-                                    CandidatePageRules.RailSlot.Kind.PAGE_UP -> R.string.s_shangyiye
-                                    CandidatePageRules.RailSlot.Kind.PAGE_DOWN -> R.string.s_xiayiye
-                                    CandidatePageRules.RailSlot.Kind.ENTER -> R.string.s_huiche
-                                }
-                            ),
-                            tint = state.textColor,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        if (slot.kind == CandidatePageRules.RailSlot.Kind.ENTER && state.enterIsSend) {
+                            Text(
+                                text = tr(R.string.s_fasong),
+                                color = state.textColor,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = when (slot.kind) {
+                                    CandidatePageRules.RailSlot.Kind.DELETE -> Icons.AutoMirrored.Filled.Backspace
+                                    CandidatePageRules.RailSlot.Kind.PAGE_UP -> Icons.Filled.KeyboardArrowUp
+                                    CandidatePageRules.RailSlot.Kind.PAGE_DOWN -> Icons.Filled.KeyboardArrowDown
+                                    CandidatePageRules.RailSlot.Kind.ENTER -> Icons.AutoMirrored.Filled.KeyboardReturn
+                                },
+                                contentDescription = tr(
+                                    when (slot.kind) {
+                                        CandidatePageRules.RailSlot.Kind.DELETE -> R.string.s_tuige
+                                        CandidatePageRules.RailSlot.Kind.PAGE_UP -> R.string.s_shangyiye
+                                        CandidatePageRules.RailSlot.Kind.PAGE_DOWN -> R.string.s_xiayiye
+                                        CandidatePageRules.RailSlot.Kind.ENTER -> R.string.s_huiche
+                                    }
+                                ),
+                                tint = state.textColor,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
             }

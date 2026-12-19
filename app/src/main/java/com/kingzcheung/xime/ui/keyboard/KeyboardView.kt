@@ -971,6 +971,8 @@ fun KeyboardView(
                         rightRailEqualSplit = CandidatePageRules.rightRailEqualSplit(state.isFloatingMode),
                         // 删除键与主键盘退格键同位置：用键盘渲染时实测的矩形
                         backspaceRectPx = KeyboardGeometry.deleteKeyBoundsPx,
+                        // 回车键此刻是「发送」时，候选展开页右栏回车键同样显示「发送」文字
+                        enterIsSend = state.enterKeyText == tr(R.string.s_fasong),
                     ),
                     callbacks = CandidatePageCallbacks(
                         onCandidateSelect = { entry ->

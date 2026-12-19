@@ -290,6 +290,37 @@ fun LayoutDisplaySettingsContent(
                             )
                         }
                     }
+
+                    var enterToSendInChat by remember {
+                        mutableStateOf(SettingsPreferences.isEnterToSendInChatEnabled(context))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tr(R.string.s_enter_to_send_in_chat),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = tr(R.string.s_enter_to_send_in_chat_fu),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = enterToSendInChat,
+                            onCheckedChange = { enabled ->
+                                enterToSendInChat = enabled
+                                SettingsPreferences.setEnterToSendInChatEnabled(context, enabled)
+                            }
+                        )
+                    }
                 }
             }
 

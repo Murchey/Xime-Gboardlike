@@ -1211,6 +1211,16 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
         getPrefs(context).edit().putString(KEY_DOUBLE_SPACE_PUNCTUATION, value).apply()
     }
 
+    /** 聊天会话时将回车替代为发送：识别 QQ/微信等聊天软件与常见 AI 对话应用。默认关闭。 */
+    private const val KEY_ENTER_TO_SEND_IN_CHAT = "enter_to_send_in_chat"
+
+    fun isEnterToSendInChatEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_ENTER_TO_SEND_IN_CHAT, false)
+
+    fun setEnterToSendInChatEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_ENTER_TO_SEND_IN_CHAT, enabled).apply()
+    }
+
     /** 空格上屏联想候选：有联想候选时按空格键直接上屏第一个联想词（而非空格字符） */
     fun isSpaceCommitAssociationEnabled(context: Context): Boolean {
         return getPrefs(context).getBoolean(KEY_SPACE_COMMIT_ASSOCIATION, false)

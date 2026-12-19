@@ -447,10 +447,18 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     } else {
                         service.rimeEngine.clearComposition()
                         withContext(Dispatchers.Main) {
-                            val imeOptions = service.currentInputEditorInfo?.imeOptions ?: 0
+                            val editorInfo = service.currentInputEditorInfo
+                            val imeOptions = editorInfo?.imeOptions ?: 0
                             val action = imeOptions and EditorInfo.IME_MASK_ACTION
                             val noEnterAction = imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0
+                            // 聊天会话时将回车替代为发送：仅在已知聊天/AI 应用且编辑器没声明回车动作时接管
+                            val sendOnEnter = EnterToSendRules.shouldSendOnEnter(
+                                SettingsPreferences.isEnterToSendInChatEnabled(service),
+                                editorInfo,
+                            )
                             when {
+                                sendOnEnter ->
+                                    service.currentInputConnection?.performEditorAction(EditorInfo.IME_ACTION_SEND)
                                 noEnterAction -> service.sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
                                 action == EditorInfo.IME_ACTION_GO ||
                                 action == EditorInfo.IME_ACTION_SEARCH ||

@@ -202,7 +202,7 @@ object RimeConfigHelper {
             if (gramFailures > 0) FileLogger.w(TAG, "Grammar patch sync failed for $gramFailures schema(s)")
             val currentHash = computeDeploymentHash(context)
             // 产物也要齐全才算部署完成：只看 hash 会把「部分方案没编译出来」当成已部署永久跳过
-            val missingBefore = missingCompiledSchemas(context)
+            val missingBefore = missingDeploymentArtifacts(context)
             if (!alwaysMaintain &&
                 currentHash.isNotEmpty() &&
                 currentHash == SettingsPreferences.getDeploymentHash(context) &&
@@ -242,7 +242,7 @@ object RimeConfigHelper {
             if (!deployed) return false
             // 部署完成但仍有方案没产物（YAML 错误、依赖缺失等）：强制清空重建一次，
             // 否则「部署成功」会把导入的方案永久停在不可用状态。
-            var stillMissing = missingCompiledSchemas(context)
+            var stillMissing = missingDeploymentArtifacts(context)
             if (stillMissing.isNotEmpty()) {
                 FileLogger.w(
                     TAG,
@@ -251,7 +251,7 @@ object RimeConfigHelper {
                 buildDir.deleteRecursively()
                 buildDir.mkdirs()
                 engine.deploy()
-                stillMissing = missingCompiledSchemas(context)
+                stillMissing = missingDeploymentArtifacts(context)
             }
             pruneUnusedSchemaArtifacts(context)
             storeDeploymentHash(context)
@@ -377,6 +377,125 @@ object RimeConfigHelper {
             !File(buildDir, "$schemaId.prism.bin").isFile &&
                 !File(buildDir, "$schemaId.schema.yaml").isFile
         }
+
+    /** 方案主翻译器（顶层 `translator:` 段）引用的词典名 / prism 名 / 是否脚本翻译器。 */
+    internal data class SchemaArtifactNeeds(
+        val dictionary: String? = null,
+        val prism: String? = null,
+        val scriptTranslator: Boolean = false,
+    )
+
+    /**
+     * 读方案文本的顶层 `translator:` 段，取 dictionary 与 prism 名。
+     * 只看主翻译器，不把 melt_eng / cn_en 等次翻译器的词典当成主词典。
+     */
+    internal fun mainTranslatorNames(schemaText: String): Pair<String?, String?> {
+        var dictionary: String? = null
+        var prism: String? = null
+        var inTranslator = false
+        var childIndent = -1
+        for (raw in schemaText.lines()) {
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+            val indent = raw.takeWhile { it == ' ' }.length
+            if (indent == 0) {
+                inTranslator = line == "translator:" || line.startsWith("translator:")
+                childIndent = -1
+                continue
+            }
+            if (!inTranslator) continue
+            if (childIndent < 0) childIndent = indent
+            if (indent != childIndent) continue
+            when {
+                line.startsWith("dictionary:") -> dictionary = yamlScalar(line.substringAfter(":"))
+                line.startsWith("prism:") -> prism = yamlScalar(line.substringAfter(":"))
+            }
+        }
+        return dictionary to prism
+    }
+
+    /** 取 YAML 单行标量：去掉行尾注释与引号；空值返回 null。 */
+    private fun yamlScalar(raw: String): String? {
+        val v = raw.trim()
+        if (v.isEmpty()) return null
+        val noComment = if (v.startsWith("\"") || v.startsWith("'")) {
+            val quote = v[0]
+            v.substring(1).substringBefore(quote)
+        } else {
+            v.substringBefore(" #").substringBefore("\t#").trim()
+        }
+        return noComment.trim().takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * 方案需要哪些真正编译出来的产物：
+     * - 主词典的 `<dictionary>.table.bin`（所有带主词典的方案）；
+     * - 脚本翻译器（script_translator）的 `<prism>.prism.bin`，prism 缺省取词典名。
+     * 解析 `__include: base.schema.yaml:/` 继承（如 t9 继承 rime_ice 的 dictionary）。
+     */
+    internal fun schemaArtifactNeeds(rimeDir: File, schemaId: String): SchemaArtifactNeeds {
+        val visited = HashSet<String>()
+        var dictionary: String? = null
+        var prism: String? = null
+        var script = false
+        fun visit(id: String, depth: Int) {
+            if (depth > 4 || !visited.add(id)) return
+            val file = File(rimeDir, "$id.schema.yaml")
+            if (!file.isFile) return
+            val text = runCatching { file.readText() }.getOrDefault("")
+            val (d, p) = mainTranslatorNames(text)
+            if (dictionary == null) dictionary = d
+            if (prism == null) prism = p
+            if (SCRIPT_TRANSLATOR_LINE.containsMatchIn(text)) script = true
+            for (line in text.lines()) {
+                val trimmed = line.trim()
+                if (!trimmed.startsWith("__include:")) continue
+                val ref = trimmed.substringAfter(":").trim().trim('\'', '"')
+                val base = ref.substringBefore(":").removeSuffix(".schema.yaml")
+                if (base.isNotEmpty() && base != id) visit(base, depth + 1)
+            }
+        }
+        visit(schemaId, 0)
+        return SchemaArtifactNeeds(dictionary, prism, script)
+    }
+
+    private val SCRIPT_TRANSLATOR_LINE = Regex("(?m)^\\s*-\\s*script_translator\\b")
+
+    /**
+     * 已启用方案里「主词典/脚本 prism 产物缺失」的 schema id。
+     *
+     * 旧校验只看 `<schemaId>.prism.bin` 或 `<schemaId>.schema.yaml`：prism 在、主词典
+     * `<dictionary>.table.bin` 没编译出来（或只残留了 schema 副本）也会被判成功并写入
+     * 部署 hash，之后不再补编——用户表现为只出词组、单字缺候选，只能手动重部署。
+     * 词典源文件不存在的（依赖缺失）不在此列，交给依赖检查。
+     */
+    internal fun missingDictionaryArtifacts(rimeDir: File, buildDir: File, enabled: List<String>): List<String> =
+        enabled.filter { schemaId ->
+            if (!File(rimeDir, "$schemaId.schema.yaml").isFile) return@filter false
+            val needs = schemaArtifactNeeds(rimeDir, schemaId)
+            fun nonEmpty(name: String) = File(buildDir, name).let { it.isFile && it.length() > 0L }
+            val dictMissing = needs.dictionary?.let { d ->
+                File(rimeDir, "$d.dict.yaml").isFile && !nonEmpty("$d.table.bin")
+            } ?: false
+            // 只有脚本翻译器一定生成 prism；表翻译器的 prism 是可选缓存，不作硬性要求
+            val prismName = when {
+                !needs.scriptTranslator -> null
+                needs.prism != null -> needs.prism
+                else -> needs.dictionary
+            }
+            val prismMissing = prismName != null && !nonEmpty("$prismName.prism.bin")
+            dictMissing || prismMissing
+        }
+
+    /** 部署产物完整性总检查（方案产物 + 主词典/prism）：返回仍缺产物的启用方案。 */
+    private fun missingDeploymentArtifacts(context: Context): List<String> {
+        val rimeDir = SchemaManager.getRimeDir(context)
+        val buildDir = File(rimeDir, "build")
+        val enabled = SchemaManager.getEnabledSchemas(context)
+            .filter { File(rimeDir, "$it.schema.yaml").isFile }
+        return (missingCompiledSchemas(enabled, buildDir) +
+            missingDictionaryArtifacts(rimeDir, buildDir, enabled)).distinct()
+    }
 
     fun pruneUnusedSchemaArtifacts(context: Context) {
         val rimeDir = SchemaManager.getRimeDir(context)
@@ -527,6 +646,7 @@ object RimeConfigHelper {
         }
 
         if (missingCompiledSchemas(enabledSchemas, buildDir).isNotEmpty()) return false
+        if (missingDictionaryArtifacts(rimeDir, buildDir, enabledSchemas).isNotEmpty()) return false
 
         val currentHash = computeDeploymentHash(context)
         if (currentHash.isEmpty()) return false

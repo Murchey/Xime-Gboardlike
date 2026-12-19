@@ -1623,11 +1623,14 @@ private fun EnterCell(env: QwertyRowEnv, modifier: Modifier, fontSize: TextUnit?
     val enterLongPressConfig = enterBinding?.longPress
     val enterLongPressItems = enterLongPressConfig?.let { KeysConfigHelper.longPressDisplayItems(it) }?.ifEmpty { null }
     val enterLongPressMap = enterLongPressConfig?.let { KeysConfigHelper.longPressActionMap(it) }
+    // 回车键此刻承担「发送」动作时（聊天回车发送 / 应用声明 IME_ACTION_SEND），
+    // 键面显示「发送」文字而不是回车图标。
+    val showSendLabel = env.enterKeyText == tr(R.string.s_fasong)
     SwipeableKeyButton(
-        text = "",
-        // 键面改为回车图标；无障碍仍朗读配置的文字/「回车」
-        icon = rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardReturn),
-        pressText = null,
+        text = if (showSendLabel) env.enterKeyText else "",
+        // 其余情况键面保持回车图标；无障碍仍朗读配置的文字/「回车」
+        icon = if (showSendLabel) null else rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardReturn),
+        pressText = if (showSendLabel) env.enterKeyText else null,
         a11yDescription = enterAction.label.ifEmpty { env.enterKeyText },
         onClick = { invokeKeyAction(enterAction, env.onKeyPress, env.onCommitText, env.onGestureAction) },
         backgroundColor = env.accentKeyBackgroundColor,

@@ -204,9 +204,11 @@ data class T9PartialSegment(val text: String, val pinyin: String)
 class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner, ActionExecutor {
 
     override fun attachBaseContext(newBase: Context) {
-        // 键盘与设置页共用同一语言（zh-MO 归一化到 zh-HK）
+        // 键盘与设置页共用同一语言（zh-MO 归一化到 zh-HK）。
+        // 不能包装 service 的 base context：框架 IME 底部导航的 KeyButtonView 依赖 decor 的
+        // Context 是 InputMethodService 实例，包装后系统返回键回调会静默失效（ColorOS 收起键）。
         localeBaseContext = newBase
-        super.attachBaseContext(AppLocale.wrap(newBase))
+        super.attachBaseContext(newBase)
     }
 
     /** 语言覆盖前的原始 Context，用于切换语言后重建 Compose 资源。 */
@@ -4103,7 +4105,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val imeOptions = editorInfo.imeOptions
         val action = imeOptions and EditorInfo.IME_MASK_ACTION
         val noEnterAction = imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0
+        val sendOnEnter = EnterToSendRules.shouldSendOnEnter(
+            SettingsPreferences.isEnterToSendInChatEnabled(this),
+            editorInfo,
+        )
         val enterText = when {
+            sendOnEnter -> tr(R.string.s_fasong)
             noEnterAction -> tr(R.string.s_huanxing)
             action == EditorInfo.IME_ACTION_GO -> tr(R.string.s_qianwang)
             action == EditorInfo.IME_ACTION_SEARCH -> tr(R.string.s_sousuo)
