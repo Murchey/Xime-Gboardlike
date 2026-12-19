@@ -21,14 +21,17 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.twotone.Straighten
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -52,6 +55,9 @@ import kotlinx.coroutines.launch
 import com.kingzcheung.xime.settings.DoublePinyinFinals
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.declarative.SettingValue
+
+/** 标点选择弹窗里「自定义…」这一项的伪 id（不会作为真实标点保存）。 */
+private const val CUSTOM_PUNCTUATION_OPTION_ID = "__custom_punctuation__"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -244,6 +250,7 @@ fun LayoutDisplaySettingsContent(
                             mutableStateOf(SettingsPreferences.getDoubleSpacePunctuation(context))
                         }
                         var showPunctuationPicker by remember { mutableStateOf(false) }
+                        var showCustomPunctuationDialog by remember { mutableStateOf(false) }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -279,14 +286,62 @@ fun LayoutDisplaySettingsContent(
                             SettingsSingleChoiceDialog(
                                 title = tr(R.string.s_xuanzebiaodian),
                                 options = listOf("。", "，", "、", "？", "！", "；", "：", ".", ",", "?", "!")
-                                    .map { SettingsChoiceOption(id = it, title = it) },
+                                    .map { SettingsChoiceOption(id = it, title = it) } +
+                                    SettingsChoiceOption(
+                                        id = CUSTOM_PUNCTUATION_OPTION_ID,
+                                        title = tr(R.string.s_zidingyi_biaodian),
+                                    ),
                                 selectedId = punctuation,
                                 onSelect = { selected ->
-                                    punctuation = selected
-                                    SettingsPreferences.setDoubleSpacePunctuation(context, selected)
-                                    showPunctuationPicker = false
+                                    if (selected == CUSTOM_PUNCTUATION_OPTION_ID) {
+                                        showPunctuationPicker = false
+                                        showCustomPunctuationDialog = true
+                                    } else {
+                                        punctuation = selected
+                                        SettingsPreferences.setDoubleSpacePunctuation(context, selected)
+                                        showPunctuationPicker = false
+                                    }
                                 },
                                 onDismiss = { showPunctuationPicker = false }
+                            )
+                        }
+                        if (showCustomPunctuationDialog) {
+                            var customText by remember { mutableStateOf(punctuation) }
+                            AlertDialog(
+                                onDismissRequest = { showCustomPunctuationDialog = false },
+                                title = { Text(tr(R.string.s_zidingyi_biaodian)) },
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = tr(R.string.s_zidingyi_biaodian_fu),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        OutlinedTextField(
+                                            value = customText,
+                                            onValueChange = {
+                                                if (it.length <= SettingsPreferences.MAX_DOUBLE_SPACE_PUNCTUATION_LENGTH) {
+                                                    customText = it
+                                                }
+                                            },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        SettingsPreferences.setDoubleSpacePunctuation(context, customText)
+                                        punctuation = SettingsPreferences.getDoubleSpacePunctuation(context)
+                                        showCustomPunctuationDialog = false
+                                    }) { Text(tr(R.string.s_queding)) }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showCustomPunctuationDialog = false }) {
+                                        Text(tr(R.string.s_quxiao))
+                                    }
+                                },
                             )
                         }
                     }

@@ -498,6 +498,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     val now = SystemClock.uptimeMillis()
                     val lastSpaceAt = service.lastSpaceCommitAt
                     val doubleSpaceEnabled = SettingsPreferences.isDoubleSpacePunctuationEnabled(service)
+                    val doubleSpacePunctuation = SettingsPreferences.getDoubleSpacePunctuation(service)
                     val withinDoubleSpaceWindow = doubleSpaceEnabled &&
                         pendingEnglish.isEmpty() && !candState.isComposing &&
                         lastSpaceAt > 0L && now >= lastSpaceAt &&
@@ -508,16 +509,19 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     val previousText = if (withinDoubleSpaceWindow) {
                         withContext(Dispatchers.Main) {
                             runCatching {
-                                service.currentInputConnection?.getTextBeforeCursor(2, 0)?.toString()
+                                // 前缀要能容纳自定义标点字符串（长度 + 1 的空格）
+                                service.currentInputConnection?.getTextBeforeCursor(
+                                    maxOf(2, doubleSpacePunctuation.length + 1), 0
+                                )?.toString()
                             }.getOrNull()
                         }
                     } else null
 
                     if (DoubleSpacePunctuation.shouldReplace(
-                            doubleSpaceEnabled, previousText, lastSpaceAt, now
+                            doubleSpaceEnabled, previousText, lastSpaceAt, now, doubleSpacePunctuation
                         )
                     ) {
-                        val punctuation = SettingsPreferences.getDoubleSpacePunctuation(service)
+                        val punctuation = doubleSpacePunctuation
                         withContext(Dispatchers.Main) {
                             val ic = service.currentInputConnection
                             // 删掉第一次空格再上屏标点，避免出现「 。」；删除失败则退回普通空格。

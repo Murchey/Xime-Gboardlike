@@ -1376,6 +1376,8 @@
     <string name="s_charubiaodian">插入的标点</string>
     <string name="s_dangqianbiaodian">当前：%1$s</string>
     <string name="s_xuanzebiaodian">选择标点</string>
+    <string name="s_zidingyi_biaodian">自定义标点</string>
+    <string name="s_zidingyi_biaodian_fu">输入要插入的标点或字符串，最多 16 个字符。</string>
     <string name="s_enter_to_send_in_chat">聊天会话时将回车替代为发送</string>
     <string name="s_enter_to_send_in_chat_fu">在 QQ、微信及常见 AI 对话应用里，按回车直接发送消息；搜索框等仍保持原行为。</string>
     <string name="s_xuanzemoban">选择配色模板</string>

@@ -56,4 +56,27 @@ class DoubleSpacePunctuationTest {
     fun `没有上一次空格记录时不触发`() {
         assertFalse(DoubleSpacePunctuation.shouldReplace(true, "a ", 0L, 200L))
     }
+
+    @Test
+    fun `光标前已有目标标点时不再插入`() {
+        // 刚连按两次空格插入过「。」后再连按两次空格，不应再追加「。」
+        assertFalse(should("。 "))
+        assertFalse(should("字。 "))
+        // 自定义成半角句点时同样排除
+        assertFalse(
+            DoubleSpacePunctuation.shouldReplace(true, "a. ", 100L, 200L, punctuation = ".")
+        )
+    }
+
+    @Test
+    fun `自定义标点字符串也按光标前缀判断`() {
+        assertFalse(
+            DoubleSpacePunctuation.shouldReplace(true, "字？！ ", 100L, 200L, punctuation = "？！")
+        )
+        // 光标前是别的标点（「。」）时仍可按自定义目标「？！」触发
+        assertTrue(
+            DoubleSpacePunctuation.shouldReplace(true, "字。 ", 100L, 200L, punctuation = "？！")
+        )
+    }
+
 }

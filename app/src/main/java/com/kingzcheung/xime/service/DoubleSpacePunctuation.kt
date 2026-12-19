@@ -17,6 +17,7 @@ internal object DoubleSpacePunctuation {
         previousText: String?,
         lastSpaceAt: Long,
         now: Long,
+        punctuation: String = "。",
     ): Boolean {
         if (!enabled) return false
         if (lastSpaceAt <= 0L || now < lastSpaceAt) return false
@@ -25,6 +26,11 @@ internal object DoubleSpacePunctuation {
         val text = previousText.orEmpty()
         if (text.length < 2) return false
         if (!text.endsWith(" ")) return false
-        return !text[text.length - 2].isWhitespace()
+        if (text[text.length - 2].isWhitespace()) return false
+        // 空格前面如果已经是目标标点（例如刚连按两次空格插入过标点），
+        // 不再重复插入，避免出现「。。」「，。」或连续追加同一字符串。
+        val beforeSpace = text.dropLast(1)
+        if (punctuation.isNotEmpty() && beforeSpace.endsWith(punctuation)) return false
+        return true
     }
 }

@@ -1194,6 +1194,9 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
     private const val KEY_DOUBLE_SPACE_PUNCTUATION = "double_space_punctuation"
     const val DEFAULT_DOUBLE_SPACE_PUNCTUATION = "。"
 
+    /** 自定义双空格标点（可为字符串）的最大长度。 */
+    const val MAX_DOUBLE_SPACE_PUNCTUATION_LENGTH = 16
+
     fun isDoubleSpacePunctuationEnabled(context: Context): Boolean =
         getPrefs(context).getBoolean(KEY_DOUBLE_SPACE_PUNCTUATION_ENABLED, true)
 
@@ -1203,11 +1206,14 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
 
     fun getDoubleSpacePunctuation(context: Context): String {
         val raw = getPrefs(context).getString(KEY_DOUBLE_SPACE_PUNCTUATION, null)?.trim()
-        return raw?.takeIf { it.isNotEmpty() && it.length <= 8 } ?: DEFAULT_DOUBLE_SPACE_PUNCTUATION
+        return raw?.takeIf {
+            it.isNotEmpty() && it.length <= MAX_DOUBLE_SPACE_PUNCTUATION_LENGTH
+        } ?: DEFAULT_DOUBLE_SPACE_PUNCTUATION
     }
 
     fun setDoubleSpacePunctuation(context: Context, punctuation: String) {
-        val value = punctuation.trim().take(8).ifEmpty { DEFAULT_DOUBLE_SPACE_PUNCTUATION }
+        val value = punctuation.trim().take(MAX_DOUBLE_SPACE_PUNCTUATION_LENGTH)
+            .ifEmpty { DEFAULT_DOUBLE_SPACE_PUNCTUATION }
         getPrefs(context).edit().putString(KEY_DOUBLE_SPACE_PUNCTUATION, value).apply()
     }
 
