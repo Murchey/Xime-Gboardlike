@@ -50,3 +50,16 @@
 - 上游 CI/依赖更新（`529a4692`、`9b39d79f`、`c279419e`、`9fae9135`）不属于功能修复，未单独追踪。
 - 上表「已整合」以本分支实际代码为准，非逐行 cherry-pick。
 - 本仓库与上游**没有共同祖先**（历史重写），因此只能按内容比对，不能 merge/cherry-pick。
+
+## 2026-12-20 跟进上游联想候选适配（v2 / v3 模型）
+
+用户转述上游新模型为 v3；对齐的上游 e8ff70f5 仓库中还没有 v3 专属代码，本轮按上游最新联想代码约定跟进 app 候选联想层：
+
+| 上游提交 | 内容 | 本分支落地 |
+| --- | --- | --- |
+| `8c2f7f8b` | 联想候选后处理：过滤特殊 token / 纯标点，前缀去重，RAW_CANDIDATE_MULTIPLIER=4，空 inputIds 直接返回 | `MnnPredictionEngine.selectCandidates` / `isUsableCandidate`；`predict` 按 topK*4 取原始候选再截回 topK；`mnn_jni.cc` 编码改为 OOV 字符跳过（与训练侧 PrunedVocabTokenizer 一致） |
+| `5c3294c0`（v2 上下文适配） | 上下文 96 字，优先读输入框光标前文本 | `PredictionManager.MAX_CONTEXT_LENGTH` 25→96；`MnnPredictionEngine.MAX_CONTEXT_LENGTH` 64→96；`XimeInputMethodService.predictionContext()` + `PREDICTION_CONTEXT_CHARS=96`，密码框或读不到时回退 lastCommittedText |
+
+- v3 沿用 v2 的 [BOS] 约定：只有 `PredictionModelProfile.BOS_PREFIX_MODELS` 白名单内的旧模型前置 BOS，未知模型 id（含 v3）默认不前置。
+- 跳过 `8c2f7f8b` 顺带的 librime 子模块更新（`42a346ee`：词典缓存衰减词丢弃，与联想无关）。
+- 验证：联想相关单测与 `assembleDebug` 通过，全量单测 2300 项（3 项既有基线失败）。

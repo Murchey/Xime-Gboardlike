@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.service
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -72,5 +73,10 @@ class PredictionContextTest {
         // 标点只是句断，用户继续打字后上下文重新有效
         assertFalse(PredictionManager.isValidPredictionContext("你好。"))
         assertTrue(PredictionManager.isValidPredictionContext("你好。世界"))
+    }
+
+    @Test
+    fun `联想上下文窗口为 96 字`() {
+        assertEquals(96, XimeInputMethodService.PREDICTION_CONTEXT_CHARS)
     }
 }
