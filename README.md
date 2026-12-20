@@ -65,19 +65,7 @@ None of this has a right answer. **If something feels off, the most direct fix i
 - A public signing key and `scripts/build-apk.bat` for signed, ABI-split personal builds.
 - A redesigned application icon: an original SVG mark (blue tile, white keyboard, turquoise X key) in the clean, rounded spirit of Gboard — not a copy of it. Source at [docs/branding/app-icon.svg](docs/branding/app-icon.svg); regenerate Android assets with `python scripts/generate-icons.py`.
 
-**Recent updates (V1.1.3, 14 commits since V1.1.2):**
-
-- **Wanxiang Pinyin made usable**: three stacked defects fixed — a schema referencing a missing grammar model hung the engine on load; the schema's bundled `custom/` patches were never initialized, so shorthand-algebra rules did not apply and long codes produced no candidates; the `.gram` import cap was raised from 128MB to 2GB (Wanxiang LTS ships 418MB). Verified on device: `nihaoshijie` yields candidates at every step with a properly segmented preedit, and nothing lingers after picking a candidate; the T9 schema works too.
-- **Keyboard now spans the full width**: some ROMs report non-zero horizontal insets in portrait, and we previously applied them unconditionally, leaving a strip on each side. Insets are now honored in landscape only (where cutouts and 3-button navigation genuinely need clearance).
-- **Half-width symbols**: full-width `＠` → `@` (only half-width triggers the @-mention in chat apps) and `＿` → `_` (full-width underscores are unusable in code and email addresses).
-- **More reliable schema imports**: a UTF-8 BOM at the head of user YAML (common when saved by Notepad) is stripped before deploy, and every enabled schema is now verified to have produced build artifacts — previously "deploy succeeded" could be a lie while the schema was actually unusable.
-- **Keyboard height and width settable per orientation**: previously a single stored value, so narrowing in portrait also narrowed landscape.
-- **Theme preview matches the keyboard**: `?123` and Enter use the real 24dp corner radius in the preview, and the "highlight first candidate" switch now updates the preview immediately.
-- **Gboard themes are more faithful**: Gboard Gray/Black no longer highlight the first candidate, and candidate text is pure black (light) / pure white (dark) instead of gray.
-- **New customization options**: Enter key background, Enter key icon color (can follow the accent color), and the highlight-first-candidate switch.
-- **Upstream features adopted**: voice recognition results scroll instead of truncating at 4 lines, a `cycle_schema` action for rotating input schemas, and OpenCC data for simplified/traditional conversion.
-- **Long-press bubble has a proper hide animation**: it shrinks and fades out on release instead of vanishing.
-- **Plugins**: the backup extension timeout was raised from 180s to 300s and a timeout no longer disables the plugin (slow uploads are not infinite loops).
+**See [Recent updates](#recent-updates) below for the latest changes in v1.3.5.**
 
 **Respect for the original work.** The Rime engine integration, plugin system, architecture, documentation, and the vast majority of the code are the work of **Kingz Cheung and the Xime contributors**. This fork only adds changes on top of their work and is released under the same **GPLv3** license. All credit for the original project remains with its authors. Upstream is the source of truth: if you want the original behavior, official releases, or official support, please use [ximeiorg/Xime](https://github.com/ximeiorg/Xime).
 
@@ -91,7 +79,7 @@ None of this has a right answer. **If something feels off, the most direct fix i
 
 ## Screenshots
 
-Captured on a real device (Android 13) via ADB from this build:
+Captured on a real device (Android 13) via ADB from the v1.3.5 build:
 
 <table align="center">
   <tr>
@@ -115,15 +103,17 @@ Merged-key layouts (14 / 17 / 18 keys), same build:
 
 ## Recent updates
 
-Current state, **v1.3.1**:
+Current state, **v1.3.5**:
 
-- **Setup wizard rewritten** — the second step now asks how you actually type (Pinyin / Wubi / pick it myself) and expands an advanced drawer: 26-key, Chinese 9-key or other key counts, seven Shuangpin schemes, Wubi 86/98 with mixed-input and Traditional variants tucked under "more". Confirming enables the chosen schemas and deploys automatically — no more detour to the schema manager.
-- **Deployment runs in the background** — compiling dictionaries no longer blocks the wizard: switch apps while it runs, and the keyboard shows a loading overlay until it finishes.
-- **Updates redeploy by themselves** — a new APK version forces one deployment check on first launch, so an upgrade never leaves you with an un-deployed schema.
-- **Typing statistics** — voice input now counts toward your totals and gets its own daily figure; daily characters and daily voice are GitHub-style heatmaps you can tap for per-day numbers, and the export/import entries moved into a "Data" tab.
-- **Share fixes** — the share card and text are branded XimeGboard instead of the inherited name, and "share image" actually produces an image again (the FileProvider path was missing).
-- **Delete key stays put** — the candidate page's delete key now sits exactly where the main keyboard's backspace is, for 26/14/17/18-key layouts alike.
-- **Toolchain refresh** — Gradle 9.9.3, AGP 9.4.1, Kotlin 2.5.0, Compose BOM 2026.12.00; SDK levels unchanged (compileSdk 37.2 / targetSdk 35 / minSdk 28).
+- **Upstream predictive-text v2/v3 support** — the MNN association model reads up to 96 characters of context from the input field, filters special tokens and punctuation-only candidates, and de-duplicates prefixes; legacy models keep the `[BOS]` prefix while v2/v3 models omit it.
+- **Typing options** — "Enter to send in chat apps" (off by default; only for whitelisted chat/AI apps whose editors have no enter action) and a custom double-space punctuation string of up to 16 characters that no longer inserts a second mark after an existing one.
+- **Wubi Z-key pinyin lookup restored** — type `z` + pinyin in Wubi schemas to search by pinyin, with optional Wubi-code comments.
+- **Local import/export categories** — dictionaries, settings, models, plugins (including layouts) and full backups are five separate tabs; full backups now include host settings, custom themes and background images, and the setup wizard can restore them.
+- **Xunfei user-dictionary import** — pick the `user_dict.txt` from Xunfei's export and merge the parsed words into the current user dictionary.
+- **Merged-key syllable filter** — on the expanded candidate page of the 14/17/18-key layouts, filter candidates by the first syllable of the current code.
+- **Theme pass** — Gboard Black follows the new palette; WeChat/GitHub candidate text matches key text with 12:1+ contrast; recommended themes come first, and several dark key surfaces got more contrast.
+- **Deployment validation** — a deploy now verifies dictionary table and prism artifacts, so partially built schemas are no longer reported as complete.
+- **Toolchain** — Gradle 9.9.4; upstream fixes for the voice keyboard layout, plugin form dropdown and language-context callback.
 
 ## Features
 
@@ -132,7 +122,7 @@ Current state, **v1.3.1**:
 - **Rime Engine** — Powered by the mature and reliable Rime input method engine for accurate Chinese input
 - **Floating Keyboard** — Floating card style with drag support, semi-transparent rounded design
 - **Voice-to-Text** — Built-in offline models plus **plugin-free built-in online recognition** (Alibaba Bailian / MiMo / MiniMax / OpenAI — just add a key, endpoint editable), with online ASR plugins (FunAsr, Volc, etc.) still supported
-- **AI Enhancement** — Optional predictive text for faster input
+- **AI Enhancement** — Predictive text with the bundled word-level model by default, or switch to an MNN neural model (v2/v3 compatible) in Smart prediction
 - **Contextual Grammar Model (gram)** — a bundled octagram language model re-ranks candidates against the full context; models are user-managed local files
 - **Clean UI** — Material Design 3, light/dark themes with multiple color schemes and independent light/dark selection
 - **Keyboard Adjustment** — Adjustable keyboard height and position
@@ -149,11 +139,11 @@ Current state, **v1.3.1**:
 
 ## Grammar model (gram)
 
-**Upstream Xime does not include this design.** Its intelligent prediction works at the **application layer**: an ONNX association model plus a self-learned bigram/trigram cache of your own typing (persisted as JSON), fused to re-rank association candidates — a `.gram` file there is only treated as a generic binary in its file manager. This fork adds a complete **Rime engine-layer** grammar model (librime-octagram `*.gram`) pipeline on top of that:
+**Upstream Xime does not include this design.** Its intelligent prediction works at the **application layer**: an MNN association model plus a self-learned bigram/trigram cache of your own typing (persisted as JSON), fused to re-rank association candidates — a `.gram` file there is only treated as a generic binary in its file manager. This fork adds a complete **Rime engine-layer** grammar model (librime-octagram `*.gram`) pipeline on top of that:
 
 | | Upstream Xime | This fork |
 | --- | --- | --- |
-| Prediction layer | Application layer (ONNX association + user n-gram cache) | The same, plus a Rime engine-layer octagram grammar model |
+| Prediction layer | Application layer (MNN association + user n-gram cache) | The same, plus a Rime engine-layer octagram grammar model |
 | Grammar model | — | Bundled `XimeGboard.gram` (character n-gram, ~26 MB), shipped inside the APK |
 | Scope | Association candidates | Candidate ranking of every enabled schema (global activation) |
 | Model management | — | Import / export / delete / disable in-app, with file-format validation |
@@ -190,6 +180,7 @@ Current state, **v1.3.1**:
    - **arm64-v8a**: Modern phones (recommended for most users)
    - **armeabi-v7a**: Older 32-bit phones
    - **x86_64**: Emulators
+    - **x86**: Older 32-bit emulators
 
    > Universal APKs are no longer shipped: with native libraries kept uncompressed in the APK, a universal package would be more than twice the size of a per-ABI one. The four ABIs above cover real devices and emulators.
 
@@ -279,7 +270,7 @@ and plain-language explanations (written in Chinese):
 - Kotlin 2.5.0
 - Jetpack Compose (BOM 2026.12.00)
 - Material Design 3
-- Gradle 9.9.3 · AGP 9.4.1
+- Gradle 9.9.4 · AGP 9.4.1
 - Rime (librime)
 - JNI (Native C++)
 
@@ -305,7 +296,7 @@ Core rules:
 - [Rime](https://rime.im/) - Input method engine
 - [Trime](https://github.com/osfans/trime) - Configuration reference
 - [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android) - Keyboard layout reference
-- [onnxruntime](https://github.com/microsoft/onnxruntime) - ONNX inference runtime for predictive text and speech recognition models
+- [MNN](https://github.com/alibaba/MNN) - on-device inference runtime for predictive text, handwriting and speech recognition models
 
 ## Object storage sync (built-in)
 

@@ -63,19 +63,7 @@
 - 提供公開打包金鑰與 `scripts/build-apk.bat`，便於產生依 ABI 分開的已簽章個人安裝包。
 
 
-**近期更新（V1.1.3，距 V1.1.2 共 14 個提交）：**
-
-- **萬象拼音可用性修復**：三個疊加的缺陷一併解決——方案引用的語法模型檔案不存在，導致載入卡死/無回應；方案自帶的 `custom/` 補丁未被初始化，導致簡拼等規則失效、長編碼不出候選；`gram` 匯入上限從 128MB 放寬到 2GB（萬象 LTS 的模型有 418MB）。實測全拼 `nihaoshijie` 每步都有候選、編碼氣泡正常分段，選詞後不殘留；九鍵同樣正常。
-- **鍵盤真正鋪滿螢幕寬度**：豎屏時部分 ROM 會報出非 0 的左右 inset，此前照單全收，導致鍵盤兩側各留一條邊。現在只在橫屏避讓（橫屏的挖孔/瀏海/三鍵導覽確實需要讓開）。
-- **符號面板符號半角化**：全形 `＠` → `@`（半角才能觸發微信等聊天工具的 @ 提醒）、全形 `＿` → `_`（全形底線在程式碼、郵件裡不可用）。
-- **匯入方案更可靠**：部署前自動清理 YAML 檔案開頭的 UTF-8 BOM（記事本另存常帶，會讓 librime 解析整份設定失敗），並檢查每個啟用方案是否真的編譯出產物——以前「部署成功」可能是假的，方案實際不可用。
-- **鍵盤高度與寬度支援橫豎屏分別設定**：此前是單一儲存鍵，豎屏調窄後橫屏也跟著變窄。
-- **主題預覽與實機對齊**：`?123` 與 Enter 鍵在預覽裡也使用實機的 24dp 大圓角；「強調第一個候選」開關現在會即時反映到預覽。
-- **Gboard 主題更還原**：Gboard 灰/黑不再強調第一個候選詞，候選文字改為純黑（淺色底）/純白（深色底），不再是灰色。
-- **新增自訂配色項目**：Enter 鍵背景、Enter 鍵圖示色（可「跟隨強調色」）、強調候選開關。
-- **跟進上游功能**：語音辨識長文字可捲動檢視（不再截斷 4 行）、新增 `cycle_schema` 方案輪換動作、補齊 OpenCC 簡繁轉換資料。
-- **長按氣泡補齊消失動畫**：放開時氣泡會縮回並淡出（此前是瞬間消失）。
-- **外掛**：備份擴充點逾時從 180s 放寬到 300s，且逾時不再把外掛標記為停用（慢速上傳不再被誤判成無限迴圈）。
+**最新變化見下方[最近更新](#最近更新)（v1.3.5）。**
 
 **尊重原作者的程式碼與勞動。** Rime 引擎整合、外掛體系、整體架構、文件以及絕大部分程式碼，均來自 **Kingz Cheung 與 Xime 貢獻者**。本分支只在其成果之上做增量修改，並沿用 **GPLv3** 授權條款；原專案的全部榮譽歸原作者與貢獻者所有。上游才是專案的源頭：如果你希望使用原始行為、官方發布或官方支援，請使用 [ximeiorg/Xime](https://github.com/ximeiorg/Xime)。
 
@@ -87,44 +75,43 @@
 
 > 本地輸入法內建霧凇拼音的所有方案，本人以小鶴雙拼為主，全拼為輔，因此資源注重全拼和雙拼。如果你是五筆使用者，建議使用上游專案，或者匯入基於 RIME 打造的更好五筆方案使用。
 
+## 介面截圖
+
+以下截圖取自本版本在真機（Android 13）上透過 ADB 實拍：
+
 <table align="center">
   <tr>
-    <td><img src="docs/Screenshot/full_keyboard_light.jpg" width="180"><br><p align="center">全鍵盤（亮色）</p></td>
-    <td><img src="docs/Screenshot/full_keyboard_dark.jpg" width="180"><br><p align="center">全鍵盤（暗色）</p></td>
-    <td><img src="docs/Screenshot/全键盘_下滑_light.jpg" width="180"><br><p align="center">字根下滑</p></td>
-    <td><img src="docs/Screenshot/shotcut_light.jpg" width="180"><br><p align="center">快捷操作</p></td>
+    <td><img src="docs/screenshots/keyboard-light.png" width="180"><br><p align="center">鍵盤（亮色）</p></td>
+    <td><img src="docs/screenshots/keyboard-dark.png" width="180"><br><p align="center">鍵盤（暗色）</p></td>
+    <td><img src="docs/screenshots/settings-main.png" width="180"><br><p align="center">設定主頁</p></td>
+    <td><img src="docs/screenshots/theme-settings.png" width="180"><br><p align="center">主題與定制</p></td>
   </tr>
+</table>
+
+合併鍵佈局（14 / 17 / 18 鍵），同一版本：
+
+<table align="center">
   <tr>
-    <td><img src="docs/Screenshot/floating.jpg" width="180"><br><p align="center">懸浮鍵盤</p></td>
-    <td><img src="docs/Screenshot/t9_pinyin.jpg" width="180"><br><p align="center">T9 九宮格拼音</p></td>
-    <td><img src="docs/Screenshot/number.jpg" width="180"><br><p align="center">數字鍵盤</p></td>
-    <td><img src="docs/Screenshot/symbol.jpg" width="180"><br><p align="center">符號鍵盤</p></td>
-  </tr>
-  <tr>
-    <td><img src="docs/Screenshot/hw.png" width="180"><br><p align="center">手寫輸入</p></td>
-    <td><img src="docs/Screenshot/hw2.png" width="180"><br><p align="center">手寫找字（候選）</p></td>
-    <td><img src="docs/Screenshot/voice.jpg" width="180"><br><p align="center">語音輸入</p></td>
-    <td><img src="docs/Screenshot/emoji.jpg" width="180"><br><p align="center">Emoji 鍵盤</p></td>
-  </tr>
-  <tr>
-    <td><img src="docs/Screenshot/theme_light.jpg" width="180"><br><p align="center">主題設定（亮色）</p></td>
-    <td><img src="docs/Screenshot/theme_dark.jpg" width="180"><br><p align="center">主題設定（暗色）</p></td>
-    <td><img src="docs/Screenshot/plugin_light.jpg" width="180"><br><p align="center">外掛管理</p></td>
-    <td><img src="docs/Screenshot/扩展商店.png" width="180"><br><p align="center">擴充商店</p></td>
+    <td><img src="docs/screenshots/keyboard-14-qwerty.png" width="180"><br><p align="center">14 鍵（QWERTY）</p></td>
+    <td><img src="docs/screenshots/keyboard-17-qwerty.png" width="180"><br><p align="center">17 鍵（QWERTY）</p></td>
+    <td><img src="docs/screenshots/keyboard-18-qwerty.png" width="180"><br><p align="center">18 鍵（QWERTY）</p></td>
+    <td><img src="docs/screenshots/keyboard-14-abcde.png" width="180"><br><p align="center">14 鍵（ABCDE）</p></td>
   </tr>
 </table>
 
 ## 最近更新
 
-目前狀態，**v1.3.1**：
+目前狀態，**v1.3.5**：
 
-- **安裝引導重做** — 第二步直接問「你主要用哪種方式輸入」：拼音展開鍵位佈局（26 鍵 / 中文九鍵 / 其他鍵位）與七種雙拼方案；五筆展開 86 / 98，混輸與繁體收在「展開更多」裡。按下確定即啟用對應方案並自動部署，不必再跳到方案管理手動操作。
-- **部署改為背景執行** — 編譯詞庫時不再卡住引導頁，可以切換畫面離開；編譯期間拉起鍵盤會顯示 loading 提示，完成後自動消失。
-- **升級後自動補部署** — APK 版本變更後首次啟動會強制校驗一次產物，缺少就自動重建，升級完不需要手動部署。
-- **輸入統計** — 語音上屏字數計入總字數並單獨按日統計；每日字數與每日語音改為 GitHub 風格熱力圖，可點擊查看單日資料；匯出與載入入口移到「資料」分頁。
-- **分享修正** — 分享卡片與文案改用 XimeGboard 品牌名（不再沿用舊名），「分享圖片」恢復正常出圖（先前缺少 FileProvider 路徑宣告）。
-- **刪除鍵位置統一** — 候選展開頁的刪除鍵與主鍵盤退格鍵同位置，26 / 14 / 17 / 18 鍵佈局均生效。
-- **工具鏈升級** — Gradle 9.9.3、AGP 9.4.1、Kotlin 2.5.0、Compose BOM 2026.12.00；SDK 檔位不變（compileSdk 37.2 / targetSdk 35 / minSdk 28）。
+- **上游聯想模型 v2 / v3 適配** — MNN 聯想支援從輸入框游標前讀取 96 字上下文；過濾特殊 token 與純標點、按前綴去重；舊模型保留 [BOS] 前綴，v2/v3 新模型不加。
+- **打字選項** — 「聊天時將 Enter 作為傳送」（預設關閉，僅白名單聊天/AI 應用且輸入框沒有 Enter 動作時生效）；雙空格標點支援最多 16 字元的自訂字串，且不會再重複插入標點。
+- **五筆 Z 鍵拼音反查恢復** — 五筆方案下輸入 `z` + 拼音可按拼音查候選，並可顯示五筆編碼註解。
+- **本機匯入匯出分類** — 詞庫 / 設定 / 模型 / 外掛（含佈局）/ 全量分為五個分頁；完整備份包含宿主設定、自訂主題和底圖，設定精靈可直接還原。
+- **訊飛使用者詞庫匯入** — 選擇訊飛匯出的 `user_dict.txt`，解析並併入目前使用者詞庫。
+- **合併鍵音節篩選** — 14 / 17 / 18 鍵合併佈局的候選展開頁可按目前編碼的句首音節篩選。
+- **配色更新** — Gboard 黑採用新配色；微信/GitHub 候選字與按鍵文字同色、對比度 12:1 以上；推薦主題前置，多套深色鍵面提亮。
+- **部署校驗** — 部署時校驗詞典 table 與 prism 產物，缺產物不再誤報部署成功。
+- **工具鏈** — Gradle 9.9.4；跟進上游語音鍵盤佈局、外掛表單下拉與語言上下文修復。
 
 ## 功能特點
 
@@ -133,7 +120,7 @@
 - **豐富鍵盤佈局** - QWERTY 全鍵盤、**14 / 17 / 18 鍵合併佈局**（QWERTY 或 ABCDE）、T9 九宮格拼音、九宮格筆畫、手寫、數字（含計算機）
 - **懸浮鍵盤** - 懸浮卡片樣式，支援拖拽移動、半透明圓角設計
 - **語音轉文字** - 本地離線語音辨識（內建串流 zipformer2 引擎），以及**免外掛的內建線上識別**（阿里百煉 / MiMo / MiniMax / OpenAI，填 Key 即用，位址可自訂）；也可繼續使用線上 ASR 外掛（FunAsr、Volc 等）
-- **AI 智能增強** - 基於 Transformer 的聯想詞預測，輸入更高效；聯想 ONNX 模型不再隨包（體積更小），首次使用在 設定 → 智能 → 智能聯想 裡下載或匯入
+- **AI 智能增強** - 聯想詞預測預設使用隨包的內建詞級模型，也可在「智能聯想」裡切換到 MNN 神經模型（相容 v2/v3）
 - **上下文語法模型（gram）** - 內建八元語法模型，候選隨上文整句重排；模型為使用者可控的本地檔案
 - **簡潔介面** - Material Design 3 風格，支援淺色/深色主題及多種配色方案
 - **鍵盤調節** - 支援鍵盤高度調整和位置移動
@@ -146,15 +133,15 @@
 - **字根顯示** - 下滑按鈕顯示五筆字根，方便健忘用戶
 - **實體鍵盤支援** - 連接實體/藍牙鍵盤時顯示浮動候選欄
 - **WebDAV 同步** - 透過 WebDAV 備份和還原方案與設定
-- **外掛市場** - 透過內建擴充商店安裝可擴充 Lua 外掛（表情、剪貼簿同步、線上 ASR 等）
+- **外掛市場** - 透過內建擴充商店安裝可擴充 TypeScript 外掛（表情、剪貼簿同步、線上 ASR 等）
 
 ## 語法模型（gram）
 
-**上游 Xime 沒有這套設計。** 上游的智慧預測運作在**應用層**：ONNX 聯想模型 + 使用者輸入自學習的二元/三元組快取（JSON 持久化），融合後對聯想詞排序——`.gram` 在上游只是檔案管理器裡的一般二進位檔案。本分支在其之上增加了一條完整的 **Rime 引擎層**語法模型（librime-octagram `*.gram`）鏈路：
+**上游 Xime 沒有這套設計。** 上游的智慧預測運作在**應用層**：MNN 聯想模型 + 使用者輸入自學習的二元/三元組快取（JSON 持久化），融合後對聯想詞排序——`.gram` 在上游只是檔案管理器裡的一般二進位檔案。本分支在其之上增加了一條完整的 **Rime 引擎層**語法模型（librime-octagram `*.gram`）鏈路：
 
 | | 上游 Xime | 本分支 |
 | --- | --- | --- |
-| 預測層次 | 應用層（ONNX 聯想 + 使用者 n-gram 快取） | 同上游，另加 Rime 引擎層八元語法模型 |
+| 預測層次 | 應用層（MNN 聯想 + 使用者 n-gram 快取） | 同上游，另加 Rime 引擎層八元語法模型 |
 | 語法模型 | — | 內建 `XimeGboard.gram`（字元 n-gram，約 26MB），隨 APK 分發 |
 | 生效範圍 | 聯想候選 | 全部已啟用方案的候選排序（一鍵全域啟用） |
 | 模型管理 | — | App 內匯入 / 匯出 / 刪除 / 停用，帶檔案格式校驗 |
@@ -190,21 +177,23 @@
 - **arm64-v8a**: 適用於大多數現代手機（**絕大部分人的手機都是這個**）
 - **armeabi-v7a**: 適用於舊款32位元手機
 - **x86_64**: 適用於模擬器
+    - **x86**: 舊款 32 位元模擬器
 
 > 不再提供 universal 包：原生庫改為安裝時不再解壓後，universal 會比單架構包大出一倍多；四個 ABI 已覆蓋真機與模擬器。
 
 ### 外掛下載（選用）
 
-外掛為 Lua 指令碼外掛（.xipk 格式），可在主應用程式「設定 > 擴充商店」中安裝和啟用：
-- **kaomoji**: 顏文字外掛（提供精選顏文字）
-- **meme-bunny**: 惡搞兔表情包外掛（提供8個表情）
-- **xime-fluent-emoji**: Fluent UI 3D 風格表情外掛（222 個精選 3D 表情，9 大分類）
-- **funasr-asr**: 阿里百煉 FunAsr 線上語音辨識
-- **volc-asr**: 火山引擎線上語音辨識
-- **webdav-clipboard-sync**: 基於 WebDAV 的剪貼簿同步
-- **ximed-clipboard-sync**: 基於 ximed 服務的剪貼簿同步
+外掛為 TypeScript 模組打包的 `.xipk` 歸檔，可在主應用程式的「設定 > 擴充商店」中安裝和啟用。本倉庫維護的部分外掛：
 
-更多外掛請查看 [外掛中心列表](https://ime.ximei.me/plugin-list.html)，或直接到手機應用程式「設定 > 擴充商店」中瀏覽安裝。
+- **kaomoji**: 顏文字外掛
+- **meme-bunny**: 惡搞兔表情包外掛
+- **funasr-asr** / **volc-asr** / **tencent-asr**: 在線語音辨識服務
+- **webdav-clipboard-sync** / **ximed-clipboard-sync** / **s3-clipboard-sync**: 剪貼簿同步服務
+- **webdav-backup**: WebDAV 備份與還原
+- **ai-reply** / **ai-write** / **qwen-translate**: AI 輔助外掛
+- **quick-phrase** / **typing-stats**: 輸入效率工具
+
+更多外掛請查看 [外掛中心列表](https://ime.ximei.me/plugin-list.html)，或直接到手機應用程式「設定 > 擴充商店」中瀏覽安裝。部分外掛僅託管於遠端外掛中心，不隨本倉庫附帶。
 
 ### 從 Release 下載
 
@@ -218,7 +207,7 @@
 本分支在 Gitee 同步分發安裝包，國內存取更快、更穩定：
 
 - 儲存庫：[https://gitee.com/Murchey/Xime-Gboardlike](https://gitee.com/Murchey/Xime-Gboardlike)
-- 安裝包：到該儲存庫的 **發行版（Releases）** 頁面下載與裝置架構相符的最新 APK，選擇方式同上（arm64-v8a / armeabi-v7a / x86_64 / universal）。
+- 安裝包：到該儲存庫的 **發行版（Releases）** 頁面下載與裝置架構相符的最新 APK，選擇方式同上（arm64-v8a / armeabi-v7a / x86_64）。
 
 GitHub 與 Gitee 的 Release 內容一致，任選其一即可；若兩邊下載都不穩定，也可以[從原始碼構建](#手動構建安裝)後自行安裝。
 
@@ -258,7 +247,7 @@ git submodule update --init --recursive
 Windows 下在儲存庫根目錄執行 `scripts\build-apk.bat`，會產生依 ABI 分開的已簽章 release APK，並複製到 `dist/`：
 
 ```bat
-build_apk.bat
+scripts\build-apk.bat
 ```
 
 如需對外正式發布，請替換為你自己的金鑰。
@@ -270,7 +259,7 @@ build_apk.bat
 - Kotlin 2.5.0
 - Jetpack Compose（BOM 2026.12.00）
 - Material Design 3
-- Gradle 9.9.3 · AGP 9.4.1
+- Gradle 9.9.4 · AGP 9.4.1
 - Rime (librime)
 - JNI (Native C++)
 
@@ -290,7 +279,7 @@ SDK 檔位：compileSdk 37.2 · targetSdk 35 · minSdk 28。
 - [Rime](https://rime.im/) - 中州韻輸入法引擎
 - [Trime](https://github.com/osfans/trime) - 同文輸入法，設定參考
 - [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android) - 鍵盤佈局參考
-- [onnxruntime](https://github.com/microsoft/onnxruntime) - 聯想詞預測與語音辨識的 ONNX 推論引擎
+- [MNN](https://github.com/alibaba/MNN) - 聯想詞預測、手寫與語音辨識的端側推論引擎
 
 ## 內建物件儲存同步與備份
 
