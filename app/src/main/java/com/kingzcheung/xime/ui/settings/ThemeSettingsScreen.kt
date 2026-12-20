@@ -54,7 +54,17 @@ fun ThemeSettingsContent(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // 合并掉高度相似的历史主题：仍可被已选用户解析，但不再出现在选择器里
-    val colorThemes = KeyboardThemes.themes.filter { !it.hidden }
+    // 推荐主题前置，其余按 defaultThemes 原顺序跟在后面
+    val recommendedIds = listOf(
+        "gboard_black", "wechat", "github", "nord",
+        "material_you", "fcitx5_classic", "mist_blue", "indigo", "amoled",
+    )
+    val colorThemes = KeyboardThemes.themes
+        .filter { !it.hidden }
+        .sortedWith(compareBy {
+            val idx = recommendedIds.indexOf(it.id)
+            if (idx < 0) recommendedIds.size + KeyboardThemes.themes.indexOf(it) else idx
+        })
 
     // 直接读实际选择：从调色面板返回后能立即刷新；两套主题互不影响。
     val lightThemeId = SettingsPreferences.getKeyboardThemeForMode(context, isDark = false)

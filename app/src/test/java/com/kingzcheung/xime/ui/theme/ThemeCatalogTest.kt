@@ -21,6 +21,35 @@ class ThemeCatalogTest {
     }
 
     @Test
+    fun `Gboard 黑使用导入配色且置于列表首位`() {
+        val theme = KeyboardThemes.themes.first()
+        assertEquals("gboard_black", theme.id)
+        assertEquals(Color(0xFFE0E2E6), theme.keyboardBgLight)
+        assertEquals(Color(0xFFCFD4DF), theme.functionKeyBackgroundLight)
+        assertEquals(Color(0xFF161616), theme.keyboardBgDark)
+        assertEquals(Color(0xFF4E4E50), theme.keyBgDark)
+    }
+
+    @Test
+    fun `微信和 GitHub 候选字与按键文字同色以保证可读`() {
+        listOf("wechat", "github").forEach { id ->
+            val theme = KeyboardThemes.getThemeById(id)
+            assertEquals(theme.keyTextColorLight, theme.candidateTextColorLight)
+            assertEquals(theme.keyTextColorDark, theme.candidateTextColorDark)
+            assertTrue(KeyboardThemes.contrastRatio(theme.candidateTextColorLight, theme.keyboardBgLight) >= 10f)
+            assertTrue(KeyboardThemes.contrastRatio(theme.candidateTextColorDark, theme.keyboardBgDark) >= 10f)
+        }
+    }
+
+    @Test
+    fun `深色键面和背景保持明显层次`() {
+        listOf("nord", "material_you", "fcitx5_classic", "amoled", "mist_blue", "indigo").forEach { id ->
+            val theme = KeyboardThemes.getThemeById(id)
+            assertTrue("$id 深色键面层次不足", KeyboardThemes.contrastRatio(theme.keyBgDark, theme.keyboardBgDark) >= 1.25f)
+        }
+    }
+
+    @Test
     fun `每套主题都提供不同的明暗背景`() {
         KeyboardThemes.themes
             .filterNot { it.isDynamic }

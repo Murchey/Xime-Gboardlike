@@ -274,6 +274,27 @@ object KeyboardThemes {
     }
 
     private val defaultThemes = listOf(
+        // Gboard 黑：按用户提供的配色文件覆盖内置默认方案，浅色压暗底色、深色沿用
+        buildTheme(
+            id = "gboard_black", name = "Gboard 黑",
+            highlightFirstCandidate = false,
+            light = ThemePalette(
+                background = Color(0xFFE0E2E6), key = Color(0xFFFFFFFF),
+                keyText = Color(0xFF202124), candidateText = Color(0xFF000000),
+                accent = Color(0xFF1A73E8), selectedText = Color(0xFF1A73E8), container = Color(0xFFCFD4DF),
+                specialKey = Color(0xFFCFD4DF),
+                functionKey = Color(0xFFCFD4DF),
+                accentKeyBg = Color(0xFF1A73E8), accentKeyText = Color(0xFFFFFFFF),
+            ),
+            dark = ThemePalette(
+                background = Color(0xFF161616), key = Color(0xFF4E4E50),
+                keyText = Color(0xFFF2F2F2), candidateText = Color(0xFFFFFFFF),
+                accent = Color(0xFF8AB4F8), selectedText = Color(0xFF8AB4F8), container = Color(0xFF282828),
+                specialKey = Color(0xFF282828),
+                functionKey = Color(0xFF282828),
+                accentKeyBg = Color(0xFF282828), accentKeyText = Color(0xFFF2F2F2),
+            ),
+        ),
         // 参照 Gboard 实机配色（浅：白键 + 蓝灰功能键；深：深灰键 + 蓝灰功能键）
         buildTheme(
             id = "gboard_gray", name = "Gboard 灰",
@@ -308,7 +329,7 @@ object KeyboardThemes {
                 accentKeyBg = Color(0xFF4C6EF5), accentKeyText = Color(0xFFFFFFFF),
             ),
             dark = ThemePalette(
-                background = Color(0xFF1B1F26), key = Color(0xFF2C333D),
+                background = Color(0xFF1B1F26), key = Color(0xFF343B47),
                 keyText = Color(0xFFE6EAF0), candidateText = Color(0xFFFFFFFF),
                 accent = Color(0xFF8CA8F5), selectedText = Color(0xFFB9CCFF), container = Color(0xFF232A33),
                 specialKey = Color(0xFF232A33),
@@ -328,7 +349,7 @@ object KeyboardThemes {
                 accentKeyBg = Color(0xFF3D4CD1), accentKeyText = Color(0xFFFFFFFF),
             ),
             dark = ThemePalette(
-                background = Color(0xFF14161C), key = Color(0xFF2A2E38),
+                background = Color(0xFF14161C), key = Color(0xFF323642),
                 keyText = Color(0xFFEDEFF4), candidateText = Color(0xFFFFFFFF),
                 accent = Color(0xFF9AA8F7), selectedText = Color(0xFFBFC8FF), container = Color(0xFF21252F),
                 specialKey = Color(0xFF21252F),
@@ -439,39 +460,17 @@ object KeyboardThemes {
         tonalTheme("lavender_purple", "薰衣草紫",
             longArrayOf(0xEEE8F4L, 0xFFFBF5L, 0xD9CCF2L, 0x2A2438L, 0x8F73E2L, 0x6E50C8L, 0x4A4358L, 0xD9D2E6L, 0xE4D9F7L),
             longArrayOf(0x211E28L, 0x38333FL, 0x40394EL, 0xEDE9F5L, 0xC7B8FFL, 0xC7B8FFL, 0xB7B1C4L, 0x2C2836L, 0x3A3450L)),
-        // 参照 Gboard 黑（浅：白键 + 灰功能键 + Google 蓝回车；深：纯黑底 + 浅灰键）
-        buildTheme(
-            id = "gboard_black", name = "Gboard 黑",
-            // 同上：Gboard 风格不强调首候选，候选文字纯黑/纯白
-            highlightFirstCandidate = false,
-            light = ThemePalette(
-                background = Color(0xFFF1F3F7), key = Color(0xFFFFFFFF),
-                keyText = Color(0xFF202124), candidateText = Color(0xFF000000),
-                accent = Color(0xFF1A73E8), selectedText = Color(0xFF0B57D0), container = Color(0xFFE1E3E2),
-                specialKey = Color(0xFFE1E3E2),
-                functionKey = Color(0xFFE1E3E2),
-                accentKeyBg = Color(0xFF1A73E8), accentKeyText = Color(0xFFFFFFFF),
-            ),
-            dark = ThemePalette(
-                background = Color(0xFF161616), key = Color(0xFF4E4E50),
-                keyText = Color(0xFFF2F2F2), candidateText = Color(0xFFFFFFFF),
-                accent = Color(0xFF8AB4F8), selectedText = Color(0xFFA8C7FA), container = Color(0xFF282828),
-                specialKey = Color(0xFF282828),
-                functionKey = Color(0xFF282828),
-                accentKeyBg = Color(0xFF282828), accentKeyText = Color(0xFFF2F2F2),
-            ),
-        ),
         buildTheme(
             id = "wechat", name = "微信",
             light = ThemePalette(
                 background = Color(0xFFDCDCDC), key = Color(0xFFFFFFFF),
-                keyText = Color(0xFF17191A), candidateText = Color(0xFF5A6167),
+                keyText = Color(0xFF17191A), candidateText = Color(0xFF17191A),
                 accent = Color(0xFF059048), selectedText = Color(0xFF06703E), container = Color(0xFFD4F2E1),
                 specialKey = Color(0xFFD4F2E1),
             ),
             dark = ThemePalette(
                 background = Color(0xFF0A0A0A), key = Color(0xFF2E2E2E),
-                keyText = Color(0xFFE7EAE8), candidateText = Color(0xFF9AA39D),
+                keyText = Color(0xFFE7EAE8), candidateText = Color(0xFFE7EAE8),
                 accent = Color(0xFF2BD96B), selectedText = Color(0xFF8BF0B6), container = Color(0xFF1A3B29),
                 specialKey = Color(0xFF1A3B29),
             ),
@@ -532,13 +531,13 @@ object KeyboardThemes {
             id = "github", name = "GitHub",
             light = ThemePalette(
                 background = Color(0xFFDCE2E8), key = Color(0xFFFFFFFF),
-                keyText = Color(0xFF1F2328), candidateText = Color(0xFF525C66),
+                keyText = Color(0xFF1F2328), candidateText = Color(0xFF1F2328),
                 accent = Color(0xFF1A7F37), selectedText = Color(0xFF116329), container = Color(0xFFDCFCE7),
                 specialKey = Color(0xFFDCFCE7),
             ),
             dark = ThemePalette(
                 background = Color(0xFF0A0E12), key = Color(0xFF242A31),
-                keyText = Color(0xFFE6EDF3), candidateText = Color(0xFF98A1AB),
+                keyText = Color(0xFFE6EDF3), candidateText = Color(0xFFE6EDF3),
                 accent = Color(0xFF3FB950), selectedText = Color(0xFF56D364), container = Color(0xFF1B3A26),
                 specialKey = Color(0xFF1B3A26),
             ),
@@ -599,7 +598,7 @@ object KeyboardThemes {
                 commentText = Color(0xFF444444),
             ),
             dark = ThemePalette(
-                background = Color(0xFF000000), key = Color(0xFF1A1A1A),
+                background = Color(0xFF000000), key = Color(0xFF242424),
                 keyText = Color(0xFFF5F5F5), candidateText = Color(0xFFD0D0D0),
                 accent = Color(0xFF8AB4F8), selectedText = Color(0xFF8AB4F8), container = Color(0xFF202020),
                 specialKey = Color(0xFF202020),
@@ -638,7 +637,7 @@ object KeyboardThemes {
                 commentText = Color(0xFF79747E),
             ),
             dark = ThemePalette(
-                background = Color(0xFF1C1B1F), key = Color(0xFF2B2930),
+                background = Color(0xFF1C1B1F), key = Color(0xFF33313A),
                 keyText = Color(0xFFE6E1E5), candidateText = Color(0xFFCAC4D0),
                 accent = Color(0xFFD0BCFF), selectedText = Color(0xFFEADDFF), container = Color(0xFF4F378B),
                 specialKey = Color(0xFF4F378B),
@@ -662,7 +661,7 @@ object KeyboardThemes {
                 commentText = Color(0xFF4C566A),
             ),
             dark = ThemePalette(
-                background = Color(0xFF2E3440), key = Color(0xFF343B4A),
+                background = Color(0xFF2E3440), key = Color(0xFF3C4454),
                 keyText = Color(0xFFECEFF4), candidateText = Color(0xFFA3ABB8),
                 accent = Color(0xFF88C0D0), selectedText = Color(0xFF8FBCBB), container = Color(0xFF434C5E),
                 specialKey = Color(0xFF434C5E),
@@ -686,7 +685,7 @@ object KeyboardThemes {
                 commentText = Color(0xFF5B6570),
             ),
             dark = ThemePalette(
-                background = Color(0xFF1F2226), key = Color(0xFF2B2F36),
+                background = Color(0xFF1F2226), key = Color(0xFF33373E),
                 keyText = Color(0xFFE6E9ED), candidateText = Color(0xFF9BA6B2),
                 accent = Color(0xFF5B9BE8), selectedText = Color(0xFF8FC0F0), container = Color(0xFF34404E),
                 specialKey = Color(0xFF34404E),
