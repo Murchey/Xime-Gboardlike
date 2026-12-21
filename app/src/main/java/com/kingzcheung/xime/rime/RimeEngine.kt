@@ -473,6 +473,17 @@ class RimeEngine {
         }
     }
 
+    /**
+     * 提交当前组合：由 Rime 生成已选候选与未识别原始尾串的混合文本并清空组合。
+     * 无组合或引擎不可用时返回空串。
+     */
+    fun commitComposition(): String {
+        if (!isInitialized) return ""
+        return tryLocked("") {
+            nativeCommitComposition() ?: ""
+        }
+    }
+
     fun clearComposition() {
         if (!nativeHasSession()) return
         tryLocked(Unit) {
@@ -923,6 +934,7 @@ class RimeEngine {
     private external fun nativeHasNextPage(): Boolean
     private external fun nativeHasPrevPage(): Boolean
     private external fun nativeCommit(): String?
+    private external fun nativeCommitComposition(): String?
     private external fun nativeClearComposition()
     private external fun nativeSetInput(input: String): Boolean
     private external fun nativeToggleAsciiMode(): Boolean

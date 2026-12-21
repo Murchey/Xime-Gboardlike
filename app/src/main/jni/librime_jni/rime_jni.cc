@@ -734,6 +734,15 @@ public:
         return result;
     }
 
+    // 提交当前组合：Rime 用 GetCommitText 合成（已选候选 + 未识别原始尾串）后清空组合。
+    std::string commitComposition()
+    {
+        if (!rime || !session_id_)
+            return "";
+        rime->commit_composition(session_id_);
+        return commit();
+    }
+
     void clearComposition()
     {
         if (!rime || !session_id_)
@@ -2137,6 +2146,16 @@ extern "C"
         jobject thiz)
     {
         std::string text = Rime::Instance().commit();
+        return env->NewStringUTF(text.c_str());
+    }
+
+    // 提交当前组合（含部分已选候选文本与无法识别尾串）
+    JNIEXPORT jstring JNICALL
+    Java_com_kingzcheung_xime_rime_RimeEngine_nativeCommitComposition(
+        JNIEnv *env,
+        jobject thiz)
+    {
+        std::string text = Rime::Instance().commitComposition();
         return env->NewStringUTF(text.c_str());
     }
 

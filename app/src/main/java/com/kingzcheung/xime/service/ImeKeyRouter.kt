@@ -552,10 +552,18 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         if (candState.candidates.isNotEmpty()) {
                             selectCandidateAsync(0)
                         } else {
-                            val input = candState.inputText
-                            if (input.isNotEmpty()) {
+                            // 长串部分确认后可能只剩无法识别的原始尾串、候选为空。
+                            // 由 Rime 提交当前组合（已选中文候选 + 未识别尾串），不再用原始全串覆盖。
+                            val t9Schema = isT9Schema(state.currentSchemaId)
+                            val rawInput = candState.inputText
+                            val commitText = preferredCompositionCommitText(
+                                engineCommittedText = if (t9Schema) "" else service.rimeEngine.commitComposition(),
+                                rawInput = rawInput,
+                                isT9 = t9Schema,
+                            )
+                            if (commitText.isNotEmpty()) {
                                 withContext(Dispatchers.Main) {
-                                    service.commitText(input)
+                                    service.commitText(commitText)
                                     service.candidateState.value = service.candidateState.value.copy(
                                         inputText = "",
                                         preeditText = "",
@@ -570,7 +578,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                 service.rimeEngine.clearComposition()
                                 // T9模式：清空partialCommit累积文本，避免下一轮输入
                                 // preedit中残留上一轮的提交内容（如"看"→下一轮"看jihua"）
-                                if (isT9Schema(state.currentSchemaId)) {
+                                if (t9Schema) {
                                     withContext(Dispatchers.Main) {
                                         service.t9PartialSegments.clear()
                                         service.uiState.value = service.uiState.value.copy(
@@ -1092,7 +1100,13 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             val currentCode = candState.preeditText.takeUnless { it.any { c -> c.isDigit() } }.orEmpty()
             T9CommitText.commitText(service.t9PartialSegments.map { it.text }, currentCode)
         } else {
-            service.rimeEngine.getInput()
+            // 与空格兜底一致：先锁住原始编码再提交当前组合，取不到才回退原始编码。
+            val rawInput = service.rimeEngine.getInput()
+            preferredCompositionCommitText(
+                engineCommittedText = service.rimeEngine.commitComposition(),
+                rawInput = rawInput,
+                isT9 = false,
+            )
         }
         if (input.isNotEmpty()) {
             withContext(Dispatchers.Main) { service.commitText(input) }
