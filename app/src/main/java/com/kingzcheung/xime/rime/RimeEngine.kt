@@ -263,7 +263,7 @@ class RimeEngine {
             waited = 0L
             while (waited < timeoutMs) {
                 if (!nativeHasSession()) {
-                    nativeCreateSession()
+                    createSessionWithOptions()
                 }
                 if (getAvailableSchemas().isNotEmpty()) {
                     return true
@@ -299,7 +299,7 @@ class RimeEngine {
     fun processKey(keycode: Int, mask: Int): Boolean {
         if (!isInitialized) return false
         return tryLocked(false) {
-            if (!nativeHasSession() && !nativeCreateSession()) return@tryLocked false
+            if (!nativeHasSession() && !createSessionWithOptions()) return@tryLocked false
             nativeProcessKey(keycode, mask)
         }
     }
@@ -307,7 +307,7 @@ class RimeEngine {
     fun processKeyAndGetResult(keycode: Int, mask: Int): RimeProcessResult {
         if (!isInitialized) return RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)
         return tryLocked(RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)) {
-            if (!nativeHasSession() && !nativeCreateSession())
+            if (!nativeHasSession() && !createSessionWithOptions())
                 return@tryLocked RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)
             nativeProcessKeyAndGetResult(keycode, mask)
         }
@@ -493,7 +493,7 @@ class RimeEngine {
     fun setInput(input: String): Boolean {
         if (!isInitialized) return false
         return tryLocked(false) {
-            if (!nativeHasSession() && !nativeCreateSession()) return@tryLocked false
+            if (!nativeHasSession() && !createSessionWithOptions()) return@tryLocked false
             nativeSetInput(input)
         }
     }
@@ -502,14 +502,14 @@ class RimeEngine {
         // 用户显式切换操作：阻塞等待锁（部署/维护持锁时排队，完成后自动切换），
         // 不静默失败；调用方保证不在主线程执行（ImeKeyRouter 的 key-process 线程）。
         return locked {
-            if (!nativeHasSession() && !nativeCreateSession()) return@locked false
+            if (!nativeHasSession() && !createSessionWithOptions()) return@locked false
             nativeToggleAsciiMode()
         }
     }
 
     fun isAsciiMode(): Boolean {
         return tryLocked(false) {
-            if (!nativeHasSession() && !nativeCreateSession()) return@tryLocked false
+            if (!nativeHasSession() && !createSessionWithOptions()) return@tryLocked false
             nativeIsAsciiMode()
         }
     }
@@ -520,14 +520,18 @@ class RimeEngine {
      */
     fun recreateSession(): Boolean {
         if (!isInitialized) return false
-        return locked { nativeRecreateSession() }
+        return locked {
+            val recreated = nativeRecreateSession()
+            if (recreated) applyEnglishAutoCapOption()
+            recreated
+        }
     }
 
     /** 确保存在 Rime 会话；方案开关在用户首次打字前点击时也能立刻生效。 */
     fun ensureSession(): Boolean {
         if (!isInitialized) return false
         return tryLocked(false) {
-            nativeHasSession() || nativeCreateSession()
+            nativeHasSession() || createSessionWithOptions()
         }
     }
 
@@ -561,6 +565,26 @@ class RimeEngine {
         }
     }
 
+    /** 更新英文首字母自动大写开关；会话存在时立即同步到 Rime option。 */
+    fun setEnglishAutoCapitalization(enabled: Boolean) {
+        EnglishAutoCapState.enabled = enabled
+        if (!isInitialized) return
+        tryLocked(Unit) {
+            if (nativeHasSession()) nativeSetOption(EnglishAutoCapState.OPTION, enabled)
+        }
+    }
+
+    /** 新建会话后补设全局 option；Rime 的会话级选项不会自己从 App 偏好恢复。 */
+    private fun createSessionWithOptions(): Boolean {
+        val created = nativeCreateSession()
+        if (created) applyEnglishAutoCapOption()
+        return created
+    }
+
+    private fun applyEnglishAutoCapOption() {
+        nativeSetOption(EnglishAutoCapState.OPTION, EnglishAutoCapState.enabled)
+    }
+
     fun setPageSize(schemaId: String, pageSize: Int) {
         if (!isInitialized) return
         // 会写方案配置并 session->ApplySchema 重建组件（重），必须独占引擎；
@@ -583,7 +607,7 @@ class RimeEngine {
             // 部署/维护结束时 librime 会销毁会话，而重建与后续调度之间存在窗口：
             // 这里先补建会话，否则切换被静默丢弃，引擎会停留在旧方案上
             // （症状：设置里已切到新方案，键盘却仍按旧方案出词）。
-            if (!nativeHasSession() && !nativeCreateSession()) {
+            if (!nativeHasSession() && !createSessionWithOptions()) {
                 FileLogger.w(TAG, "switchSchema($schemaId) failed: no rime session (create failed)")
                 return false
             }
@@ -592,6 +616,7 @@ class RimeEngine {
             // RIME 引擎加载方案时会自动应用 custom.yaml 中的 patch 补丁
             nativeEnsureT9SchemaPatches(schemaId)
             val switched = nativeSwitchSchema(schemaId)
+            if (switched) applyEnglishAutoCapOption()
             if (!switched) {
                 // 常见于方案未部署（不在 schema_list，如老版本升级残留）：
                 // 留证便于反馈日志定位（用户症状：键盘已切换但按键无候选）
@@ -847,7 +872,7 @@ class RimeEngine {
     fun t9SelectCandidate(pinyin: String, text: String?, textLength: Int): Boolean {
         if (!isInitialized) return false
         return tryLocked(false) {
-            if (!nativeHasSession() && !nativeCreateSession()) return@tryLocked false
+            if (!nativeHasSession() && !createSessionWithOptions()) return@tryLocked false
             nativeT9SelectCandidate(pinyin, text, textLength)
         }
     }
@@ -856,7 +881,7 @@ class RimeEngine {
     private fun t9DictOp(text: String, pinyin: String, memorize: Boolean): Boolean {
         if (!isInitialized || text.isEmpty() || pinyin.isEmpty()) return false
         return tryLocked(false) {
-            if (!nativeHasSession() && !nativeCreateSession()) return@tryLocked false
+            if (!nativeHasSession() && !createSessionWithOptions()) return@tryLocked false
             if (memorize) nativeT9Memorize(text, pinyin) else nativeT9Forget(text, pinyin)
         }
     }
@@ -986,7 +1011,7 @@ class RimeEngine {
     fun t9SelectPinyinDirect(pinyin: String, digitLength: Int): Boolean {
         if (!isInitialized) return false
         return tryLocked(false) {
-            if (!nativeHasSession() && !nativeCreateSession()) return@tryLocked false
+            if (!nativeHasSession() && !createSessionWithOptions()) return@tryLocked false
             nativeT9SelectPinyinDirect(pinyin, digitLength)
         }
     }

@@ -376,6 +376,38 @@ fun LayoutDisplaySettingsContent(
                             }
                         )
                     }
+
+                    var englishAutoCapitalize by remember {
+                        mutableStateOf(SettingsPreferences.isEnglishAutoCapitalizeEnabled(context))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tr(R.string.s_english_auto_capitalize),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = tr(R.string.s_english_auto_capitalize_fu),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = englishAutoCapitalize,
+                            onCheckedChange = { enabled ->
+                                englishAutoCapitalize = enabled
+                                SettingsPreferences.setEnglishAutoCapitalizeEnabled(context, enabled)
+                                RimeEngine.getInstance().setEnglishAutoCapitalization(enabled)
+                            }
+                        )
+                    }
                 }
             }
 

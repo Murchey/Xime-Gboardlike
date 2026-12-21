@@ -114,6 +114,9 @@ class XimeApplication : Application(), ImageLoaderFactory {
         // 邻键误触纠错（librime 插件版）：初始化先验推送器
         CorrectionPriors.init(this)
         CorrectionPriors.enabled = SettingsPreferences.isCorrectorEnabled(this)
+        // 英文首字母自动大写的运行时开关（会话创建/方案切换时由 RimeEngine 同步为 option）
+        com.kingzcheung.xime.rime.EnglishAutoCapState.enabled =
+            SettingsPreferences.isEnglishAutoCapitalizeEnabled(this)
         // 引擎选择也要在冷启动恢复：此前只有进入设置页才会写入运行时，重启后总是回落到原版
         CorrectionPriors.engine = SettingsPreferences.getCorrectionEngine(this)
         // 启动自检：确认生效 schema 里挂上了 correction_translator（写文件日志）

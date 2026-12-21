@@ -125,4 +125,14 @@ class DefaultPreferencesTest {
         assertFalse(SettingsPreferences.isCorrectorEnabled(context))
         assertEquals(0, SettingsPreferences.getCorrectionEngine(context))
     }
+
+    @Test
+    fun `英文首字母自动大写默认开启且可关闭`() {
+        val prefs = FakePrefs()
+        val context = context(prefs)
+        assertTrue(SettingsPreferences.isEnglishAutoCapitalizeEnabled(context))
+
+        SettingsPreferences.setEnglishAutoCapitalizeEnabled(context, false)
+        assertFalse(SettingsPreferences.isEnglishAutoCapitalizeEnabled(context))
+    }
 }

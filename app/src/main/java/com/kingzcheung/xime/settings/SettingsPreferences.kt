@@ -1227,6 +1227,16 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
         getPrefs(context).edit().putBoolean(KEY_ENTER_TO_SEND_IN_CHAT, enabled).apply()
     }
 
+    /** 英文首字母自动大写：输入小写英文时自动把候选词首字母大写（默认开启）。 */
+    private const val KEY_ENGLISH_AUTO_CAPITALIZE = "english_auto_capitalize"
+
+    fun isEnglishAutoCapitalizeEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_ENGLISH_AUTO_CAPITALIZE, true)
+
+    fun setEnglishAutoCapitalizeEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_ENGLISH_AUTO_CAPITALIZE, enabled).apply()
+    }
+
     /** 空格上屏联想候选：有联想候选时按空格键直接上屏第一个联想词（而非空格字符） */
     fun isSpaceCommitAssociationEnabled(context: Context): Boolean {
         return getPrefs(context).getBoolean(KEY_SPACE_COMMIT_ASSOCIATION, false)

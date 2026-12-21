@@ -1380,6 +1380,8 @@
     <string name="s_zidingyi_biaodian_fu">输入要插入的标点或字符串，最多 16 个字符。</string>
     <string name="s_enter_to_send_in_chat">聊天会话时将回车替代为发送</string>
     <string name="s_enter_to_send_in_chat_fu">在 QQ、微信及常见 AI 对话应用里，按回车直接发送消息；搜索框等仍保持原行为。</string>
+    <string name="s_english_auto_capitalize">英文首字母自动大写</string>
+    <string name="s_english_auto_capitalize_fu">开启后，输入小写英文时自动把候选词首字母大写；输入两个及以上大写字母时仍全部大写。关闭后仍可手动按 Shift 输入大写。</string>
     <string name="s_xuanzemoban">选择配色模板</string>
     <string name="s_xuanzemoban_shuoming">选择一套内置主题作为起点，再调整颜色。</string>
     <!-- 语音识别：引擎选择与内置在线配置 -->
