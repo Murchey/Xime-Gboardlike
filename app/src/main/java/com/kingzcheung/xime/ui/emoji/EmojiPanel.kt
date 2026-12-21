@@ -4,14 +4,18 @@ import com.kingzcheung.xime.R
 import com.kingzcheung.xime.data.EmojiCategory
 import com.kingzcheung.xime.data.EmojiData
 import com.kingzcheung.xime.data.EmojiSearch
+import com.kingzcheung.xime.data.EmojiSkinToneData
 import com.kingzcheung.xime.data.RecentUsageStore
 import com.kingzcheung.xime.i18n.tr
 import com.kingzcheung.xime.plugin.ExtensionManager
 import com.kingzcheung.xime.ui.keyboard.EmojiCategoryTab
 import com.kingzcheung.xime.ui.keyboard.PluginEmojiButton
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -43,6 +48,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
@@ -65,8 +72,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -326,7 +340,7 @@ fun EmojiPanelArea(
                     }
                 }
                 items(results, key = { "s:" + it }, contentType = { "emoji" }) { emoji ->
-                    PickerEmoji(emoji, textColor) { selectEmoji(emoji) }
+                    PickerEmoji(emoji, textColor) { selectEmoji(it) }
                 }
             } else if (activePlugin == null) {
                 item(span = { GridItemSpan(maxLineSpan) }, contentType = "heading") {
@@ -336,7 +350,7 @@ fun EmojiPanelArea(
                     PickerEmpty(tr(R.string.s_zanwuzuijinshiyong))
                 }
                 items(recent, key = { "r:" + it }, contentType = { "emoji" }) { emoji ->
-                    PickerEmoji(emoji, textColor) { selectEmoji(emoji) }
+                    PickerEmoji(emoji, textColor) { selectEmoji(it) }
                 }
                 pageCategories.forEachIndexed { index, category ->
                     item(span = { GridItemSpan(maxLineSpan) }, contentType = "heading") {
@@ -347,7 +361,7 @@ fun EmojiPanelArea(
                         key = { "b:$index:$it" },
                         contentType = { "emoji" },
                     ) { emoji ->
-                        PickerEmoji(emoji, textColor) { selectEmoji(emoji) }
+                        PickerEmoji(emoji, textColor) { selectEmoji(it) }
                     }
                 }
             } else {
@@ -496,9 +510,16 @@ private fun PickerEmpty(message: String) {
 /** 表情格子的最小高度。 */
 private val EmojiCellHeight = 40.dp
 
+/** 多肤色表情右下角的小三角标注色。 */
+private val SkinToneMarkerColor = Color(0xFF9E9E9E)
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PickerEmoji(emoji: String, textColor: Color, onClick: () -> Unit) {
+private fun PickerEmoji(emoji: String, textColor: Color, onSelect: (String) -> Unit) {
     val density = LocalDensity.current
+    val family = remember(emoji) { EmojiSkinToneData.familyFor(emoji) }
+    val hasVariants = family != null && family.size > 1
+    var showTonePicker by remember(emoji) { mutableStateOf(false) }
     val textSizePx = with(density) { 24.sp.toPx() }
     val paint = remember(textSizePx, textColor) {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -513,16 +534,131 @@ private fun PickerEmoji(emoji: String, textColor: Color, onClick: () -> Unit) {
     val cellHeight = with(density) {
         (fontMetrics.bottom - fontMetrics.top).toDp().coerceAtLeast(EmojiCellHeight)
     }
-    // 固定格子内直接绘制，省去每个表情的段落排版。
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(cellHeight)
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = emoji },
-    ) {
-        drawContext.canvas.nativeCanvas.drawText(
-            emoji, size.width / 2f, size.height / 2f + baselineOffset, paint,
+    val tapModifier = if (hasVariants) {
+        Modifier.combinedClickable(
+            onClick = { onSelect(emoji) },
+            onLongClick = { showTonePicker = true },
         )
+    } else {
+        Modifier.clickable { onSelect(emoji) }
+    }
+    // 固定格子内直接绘制，省去每个表情的段落排版。
+    Box(modifier = Modifier.fillMaxWidth().height(cellHeight)) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(tapModifier)
+                .semantics { contentDescription = emoji },
+        ) {
+            drawContext.canvas.nativeCanvas.drawText(
+                emoji, size.width / 2f, size.height / 2f + baselineOffset, paint,
+            )
+            if (hasVariants) {
+                val marker = 7.dp.toPx()
+                val edge = 2.dp.toPx()
+                val markerPath = Path().apply {
+                    moveTo(size.width - marker - edge, size.height - edge)
+                    lineTo(size.width - edge, size.height - marker - edge)
+                    lineTo(size.width - edge, size.height - edge)
+                    close()
+                }
+                drawPath(markerPath, SkinToneMarkerColor)
+            }
+        }
+        if (showTonePicker && family != null) {
+            EmojiSkinTonePopup(
+                emoji = emoji,
+                family = family,
+                onSelect = { chosen ->
+                    showTonePicker = false
+                    onSelect(chosen)
+                },
+                onDismiss = { showTonePicker = false },
+            )
+        }
+    }
+}
+
+/** 长按多肤色表情后，在它上方（放不下则下方）悬浮的肤色选择面板。 */
+@Composable
+private fun EmojiSkinTonePopup(
+    emoji: String,
+    family: List<String>,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val gapPx = with(density) { 6.dp.roundToPx() }
+    val marginPx = with(density) { 8.dp.roundToPx() }
+    val positionProvider = remember(gapPx, marginPx) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize,
+            ): IntOffset {
+                val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx)
+                val centeredX = anchorBounds.left + anchorBounds.width / 2 - popupContentSize.width / 2
+                val x = centeredX.coerceIn(marginPx, maxX)
+                var y = anchorBounds.top - popupContentSize.height - gapPx
+                if (y < marginPx) y = anchorBounds.bottom + gapPx
+                val maxY = (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(marginPx)
+                if (y > maxY) y = maxY
+                return IntOffset(x, y)
+            }
+        }
+    }
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(
+            focusable = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            shadowElevation = 10.dp,
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Text(
+                    text = tr(R.string.s_xuanze_fuse),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+                )
+                family.chunked(6).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        row.forEach { option ->
+                            val selected = option == emoji
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                                        CircleShape,
+                                    )
+                                    .clickable { onSelect(option) }
+                                    .semantics { contentDescription = option },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = option,
+                                    fontSize = 24.sp,
+                                    lineHeight = 28.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
