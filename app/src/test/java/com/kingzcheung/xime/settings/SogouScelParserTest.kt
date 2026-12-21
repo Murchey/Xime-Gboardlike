@@ -30,9 +30,37 @@ class SogouScelParserTest {
     }
 
     @Test
+    fun `解析 ECS 词库并保留同音词组`() {
+        val result = SogouScelParser.parse(fixture("sogou-network-neologisms-ecs-subset.scel"))
+        assertTrue("标题应含「网络流行新词」：${result.dictionaryName}", result.dictionaryName.contains("网络流行新词"))
+        assertEquals(64, result.entries.size)
+        val first = result.entries.first()
+        assertEquals("阿斌", first.word)
+        assertEquals("abin", first.code)
+        assertEquals("qingqing", result.entries.first { it.word == "轻轻" }.code)
+        val qingqing = result.entries.filter { it.code == "qingqing" }.map { it.word }
+        assertTrue("同音词组的每个词都应保留：$qingqing", qingqing.containsAll(listOf("晴晴", "清清", "轻轻")))
+    }
+
+    @Test
+    fun `解析多词同音组的 DCS 词库`() {
+        val result = SogouScelParser.parse(fixture("sogou-errenzhuan.scel"))
+        assertEquals(2615, result.entries.size)
+        assertEquals("矮子步", result.entries.first().word)
+        assertEquals("aizibu", result.entries.first().code)
+        assertEquals("坐中央", result.entries.last().word)
+        assertEquals("zuozhongyang", result.entries.last().code)
+    }
+
+    @Test
     fun `每个词条的拼音音节数与字数一致`() {
-        // 结构错位的唯一可靠判据：解析对了，音节数必然等于汉字数
-        for (name in listOf("sogou-university-subset.scel", "sogou-government-subset.scel")) {
+        // 结构错位的可靠判据：解析对了，音节数必然等于汉字数
+        for (name in listOf(
+            "sogou-university-subset.scel",
+            "sogou-government-subset.scel",
+            "sogou-network-neologisms-ecs-subset.scel",
+            "sogou-errenzhuan.scel",
+        )) {
             val result = SogouScelParser.parse(fixture(name))
             assertTrue("$name 词条数应大于 0", result.entries.isNotEmpty())
             val mismatched = result.entries.filter { it.word.length != it.syllables.size }
@@ -63,6 +91,12 @@ class SogouScelParserTest {
         val first = dictEntries.first { it.word == "阿巴嘎旗委党校" }
         assertEquals("abagaqiweidangxiao", first.code)
         assertTrue("编码不能含空格", dictEntries.none { it.code.contains(' ') })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `截断的 ECS 词库被拒绝`() {
+        val bytes = fixture("sogou-network-neologisms-ecs-subset.scel")
+        SogouScelParser.parse(bytes.copyOf(bytes.size - 10))
     }
 
     @Test(expected = IllegalArgumentException::class)

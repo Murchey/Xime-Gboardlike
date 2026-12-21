@@ -7,17 +7,18 @@ import java.io.ByteArrayOutputStream
  *
  * 文件结构（全部小端）：
  * ```
- * 0x00  u32  头部长度（恒为 0x1540，拼音表起始偏移）
- * 0x04  "DCS\x01"  魔数
+ * 0x00  u32  头部长度（恒为 0x1540）
+ * 0x04  "DCS\x01" 或 "ECS\x01"  魔数
+ * 0x120 u32  同音词组数
  * ...   标题/分类/描述等 UTF-16LE 字符串（仅取用标题）
- * 0x1540 u32 拼音表条目数 N，随后 2 字节填充
- *        重复 N 次：[u16 字节长度][UTF-16LE 拼音][u16 序号]
- * 之后   词条记录，重复到文件末尾：
- *        [u16 音节字节长][u16 拼音下标 × k][u16 词字节长][UTF-16LE 词][u16 附加块长=10][10 字节附加块]
+ * 0x1540 u32 拼音表条目数 N
+ *        重复 N 次：[u16 序号][u16 字节长度][UTF-16LE 拼音]
+ * 之后   重复「同音词组数」次：
+ *        [u16 同音词数][u16 拼音索引字节长][u16 拼音索引…]
+ *        [u16 词字节长][UTF-16LE 词][u16 附加块长][附加块]…
  * ```
  *
- * 词条区的结束位置没有显式声明，且附加块之外可能有零散填充，因此按记录逐条前进，
- * 遇到不合格的字节就 2 字节对齐地重同步——解析结果以"恰好走到文件尾"为自校验条件。
+ * 词条区之后可能有辅助数据，因此只按词组数读取，不把文件尾当作词条。
  */
 object SogouScelParser {
 
@@ -44,14 +45,23 @@ object SogouScelParser {
     /** 头部长度字段的固定值（拼音表从该偏移开始）。 */
     private const val HEADER_LENGTH = 0x1540
 
-    /** 单条音节序列的字节上限（正常音节 2~12 字节，留余量）。 */
-    private const val MAX_SYLLABLE_BYTES = 256
+    /** 0x120 处的同音词组数。 */
+    private const val GROUP_COUNT_OFFSET = 0x120
 
-    /** 单个词条的字节上限（最长机构名也不过几十字）。 */
-    private const val MAX_WORD_BYTES = 400
+    /** 0x1540 处的拼音表条数。 */
+    private const val PINYIN_TABLE_OFFSET = 0x1540
 
-    /** 附加块固定 10 字节；不为此值时不认为该记录有效。 */
-    private const val EXTRA_BLOCK_BYTES = 10
+    /** 至少包含头部长度字段、拼音表条数与空拼音表。 */
+    private const val MIN_FILE_BYTES = PINYIN_TABLE_OFFSET + 8
+
+    private const val MAX_GROUPS = 1_000_000
+    private const val MAX_PINYIN_COUNT = 200_000
+    private const val MAX_PINYIN_BYTES = 1024
+    private const val MAX_GROUP_PINYIN_BYTES = 1024
+    private const val MAX_HOMOPHONES = 1000
+    private const val MAX_WORD_BYTES = 1024
+    private const val MAX_EXTRA_BYTES = 1024
+    private const val MAX_ENTRIES = 1_000_000
 
     /**
      * 解析整个 `.scel`。
@@ -59,13 +69,18 @@ object SogouScelParser {
      * @throws IllegalArgumentException 文件头不是搜狗细胞词库或结构损坏
      */
     fun parse(bytes: ByteArray): Result {
-        require(bytes.size > HEADER_LENGTH) { "文件太小，不是搜狗细胞词库" }
-        require(bytes[4] == 'D'.code.toByte() && bytes[5] == 'C'.code.toByte() &&
-            bytes[6] == 'S'.code.toByte()) { "文件头不是 DCS，不是搜狗细胞词库" }
+        require(bytes.size >= MIN_FILE_BYTES) { "文件太小，不是搜狗细胞词库" }
+        require(u32(bytes, 0) == HEADER_LENGTH) { "头部长度字段异常：${u32(bytes, 0)}" }
+        require(
+            (bytes[4] == 'D'.code.toByte() || bytes[4] == 'E'.code.toByte()) &&
+                bytes[5] == 'C'.code.toByte() && bytes[6] == 'S'.code.toByte()
+        ) { "文件头不是 DCS/ECS，不是搜狗细胞词库" }
 
         val title = readTitle(bytes)
+        val groupCount = u32(bytes, GROUP_COUNT_OFFSET)
+        require(groupCount in 0..MAX_GROUPS) { "词条分组数异常：$groupCount" }
         val (syllables, wordAreaStart) = readSyllableTable(bytes)
-        val entries = readEntries(bytes, wordAreaStart, syllables)
+        val entries = readEntries(bytes, wordAreaStart, groupCount, syllables)
         return Result(title, entries)
     }
 
@@ -74,8 +89,7 @@ object SogouScelParser {
      *
      * 必须连写，不能写成空格分词的音节串。这条通道是
      * `table_translator` + `dictionary: ""` + `db_class: stabledb`（与 custom_phrase 同款），
-     * 翻译器把**原始键入串**直接当查表键（table_translator.cc: `user_dict_->LookupWords(&uter, code)`，
-     * 其中 code 就是 input）。表里的键则是 `编码 + " \t" + 词`：
+     * 翻译器把**原始键入串**直接当查表键，表里的键是 `编码 + " \t" + 词`：
      *   - 连写 `abagaqiweidangxiao` → 与 input 逐字符相同，命中 ✓
      *   - 分词 `a ba ga qi ...` → input 第 2 个字符起就对不上，一条也查不到 ✗
      *
@@ -112,75 +126,84 @@ object SogouScelParser {
         c in '\u4e00'..'\u9fff' || c.code in 0x20..0x7e ||
             c in "（）【】、·—…《》〈〉“”‘’"
 
-    /** 拼音表：返回 (拼音列表, 词条区起始偏移)。 */
-    private fun readSyllableTable(bytes: ByteArray): Pair<List<String>, Int> {
-        val start = u32(bytes, 0x00)
-        require(start == HEADER_LENGTH) { "头部长度字段异常：$start" }
-        val count = u32(bytes, start)
-        require(count in 1..5000) { "拼音表条目数异常：$count" }
+    /** 拼音表：返回 (序号→拼音, 词条区起始偏移)。 */
+    private fun readSyllableTable(bytes: ByteArray): Pair<Map<Int, String>, Int> {
+        val count = u32(bytes, PINYIN_TABLE_OFFSET)
+        require(count in 1..MAX_PINYIN_COUNT) { "拼音表条目数异常：$count" }
 
-        val syllables = ArrayList<String>(count)
-        var i = start + 6 // u32 条目数 + u16 填充
-        repeat(count) {
-            require(i + 2 <= bytes.size) { "拼音表被截断" }
-            val len = u16(bytes, i)
-            require(len % 2 == 0 && i + 2 + len + 2 <= bytes.size) { "拼音条目长度异常：$len" }
-            syllables += decodeUtf16(bytes, i + 2, len)
-            i += 2 + len + 2
+        val syllables = HashMap<Int, String>(count * 2)
+        var i = PINYIN_TABLE_OFFSET + 4
+        repeat(count) { n ->
+            require(i + 4 <= bytes.size) { "拼音表被截断（第 ${n + 1} 条）" }
+            val index = u16(bytes, i)
+            val len = u16(bytes, i + 2)
+            require(len in 2..MAX_PINYIN_BYTES && len % 2 == 0 && i + 4 + len <= bytes.size) {
+                "拼音条目长度异常：$len（第 ${n + 1} 条）"
+            }
+            val pinyin = decodeUtf16(bytes, i + 4, len)
+            require(pinyin.isNotEmpty()) { "拼音条目为空（第 ${n + 1} 条）" }
+            syllables[index] = pinyin
+            i += 4 + len
         }
         return syllables to i
     }
 
-    /** 逐条读取词条；不合格的字节按 2 字节对齐跳过。 */
-    private fun readEntries(bytes: ByteArray, start: Int, syllables: List<String>): List<Entry> {
+    /** 逐组读取词条；每组先读同音词数与拼音索引，再读该组的全部词。 */
+    private fun readEntries(
+        bytes: ByteArray,
+        start: Int,
+        groupCount: Int,
+        syllables: Map<Int, String>,
+    ): List<Entry> {
         val out = ArrayList<Entry>()
         var i = start
-        while (i + 4 <= bytes.size) {
-            val parsed = tryRecord(bytes, i, syllables)
-            if (parsed != null) {
-                out += parsed.first
-                i = parsed.second
-            } else {
+        repeat(groupCount) { groupIndex ->
+            val group = groupIndex + 1
+            require(i + 4 <= bytes.size) { "第 $group 组被截断" }
+            val homophones = u16(bytes, i)
+            val pinyinBytes = u16(bytes, i + 2)
+            i += 4
+            require(homophones in 1..MAX_HOMOPHONES) { "第 $group 组同音词数异常：$homophones" }
+            require(
+                pinyinBytes > 0 && pinyinBytes % 2 == 0 && pinyinBytes <= MAX_GROUP_PINYIN_BYTES &&
+                    i + pinyinBytes <= bytes.size
+            ) { "第 $group 组拼音索引损坏：$pinyinBytes 字节" }
+
+            val groupSyllables = ArrayList<String>(pinyinBytes / 2)
+            repeat(pinyinBytes / 2) {
+                val index = u16(bytes, i)
                 i += 2
+                val syllable = syllables[index]
+                    ?: throw IllegalArgumentException("第 $group 组拼音索引越界：$index")
+                groupSyllables += syllable
+            }
+
+            repeat(homophones) { wordIndex ->
+                require(i + 2 <= bytes.size) { "第 $group 组第 ${wordIndex + 1} 个词被截断" }
+                val wordBytes = u16(bytes, i)
+                i += 2
+                require(
+                    wordBytes > 0 && wordBytes % 2 == 0 && wordBytes <= MAX_WORD_BYTES &&
+                        i + wordBytes <= bytes.size
+                ) { "第 $group 组第 ${wordIndex + 1} 个词长度异常：$wordBytes 字节" }
+                val word = decodeUtf16(bytes, i, wordBytes)
+                i += wordBytes
+
+                require(i + 2 <= bytes.size) { "第 $group 组第 ${wordIndex + 1} 个词缺少附加块长度" }
+                val extraBytes = u16(bytes, i)
+                i += 2
+                require(extraBytes <= MAX_EXTRA_BYTES && i + extraBytes <= bytes.size) {
+                    "第 $group 组第 ${wordIndex + 1} 个词附加块损坏：$extraBytes 字节"
+                }
+                i += extraBytes
+
+                if (word.isNotBlank()) {
+                    out += Entry(word, groupSyllables)
+                    require(out.size <= MAX_ENTRIES) { "词条数量超过上限" }
+                }
             }
         }
         return out
-    }
-
-    /** 尝试在 [at] 处解析一条记录；成功返回 (词条, 下一条起始偏移)，失败返回 null。 */
-    private fun tryRecord(bytes: ByteArray, at: Int, syllables: List<String>): Pair<Entry, Int>? {
-        val syllableBytes = u16(bytes, at)
-        if (syllableBytes == 0 || syllableBytes % 2 != 0 || syllableBytes > MAX_SYLLABLE_BYTES) return null
-
-        val wordOffset = at + 2 + syllableBytes
-        if (wordOffset + 2 > bytes.size) return null
-
-        val indexes = IntArray(syllableBytes / 2) { u16(bytes, at + 2 + it * 2) }
-        if (indexes.any { it >= syllables.size }) return null
-
-        val wordBytes = u16(bytes, wordOffset)
-        if (wordBytes == 0 || wordBytes % 2 != 0 || wordBytes > MAX_WORD_BYTES) return null
-        val wordEnd = wordOffset + 2 + wordBytes
-        if (wordEnd > bytes.size) return null
-
-        val word = decodeUtf16(bytes, wordOffset + 2, wordBytes)
-        if (!isPlausibleWord(word)) return null
-
-        // 附加块：固定 10 字节（首 2 字节是其长度字段）
-        if (wordEnd + 2 > bytes.size) return null
-        if (u16(bytes, wordEnd) != EXTRA_BLOCK_BYTES) return null
-        val next = wordEnd + 2 + EXTRA_BLOCK_BYTES
-        if (next > bytes.size) return null
-
-        return Entry(word, indexes.map { syllables[it] }) to next
-    }
-
-    /** 词语只由汉字/假名/ASCII 可打印字符构成，且不含控制字符。 */
-    private fun isPlausibleWord(word: String): Boolean {
-        if (word.isEmpty()) return false
-        return word.all { c ->
-            c in '\u4e00'..'\u9fff' || c in '\u3400'..'\u4dbf' || (c.code in 0x20..0x7e)
-        }
     }
 
     private fun u16(b: ByteArray, at: Int): Int =

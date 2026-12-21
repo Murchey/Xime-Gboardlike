@@ -936,6 +936,13 @@ class RimeEngine {
                 }
             } catch (_: Throwable) {
             }
+            // rime_ice 额外启用 Rime 原生拼写纠错（translator/enable_correction，邻键替换后重新组句）；只写该方案的 custom。
+            if (schemaId == com.kingzcheung.xime.correction.SpellingCorrectionPatch.SCHEMA_ID) {
+                try {
+                    com.kingzcheung.xime.correction.SpellingCorrectionPatch.ensure(userDataDir)
+                } catch (_: Throwable) {
+                }
+            }
         }
     }
     private external fun nativeStartMaintenance(full: Boolean): Boolean
