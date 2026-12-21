@@ -1,0 +1,34 @@
+name: 子模块提交检查
+
+# 主仓库的 gitlink 可能指向只在本地存在的子模块提交。
+# 提前检查所有子模块（含嵌套）能否检出，避免等到手动发布构建时才失败。
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-submodule-commits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: false
+
+      - name: 校验子模块提交均可拉取
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule sync --recursive
+          if ! git submodule update --init --recursive --depth 1 --jobs 4; then
+            echo "::error::存在远端不可达的子模块提交：请先把对应子模块的提交推送到它的远程分支，再推送主仓库。"
+            exit 1
+          fi
+          echo "所有子模块提交均可从远端拉取。"
