@@ -118,7 +118,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         editorSession: Long = service.editorUndoSession,
         afterUpdate: (suspend () -> Unit)? = null,
     ) {
-        val transformed = service.candidateTransform.transformFor(result)
+        var transformed = service.candidateTransform.transformFor(result)
+        // 插件不干预时，整句 n-best 重排只替换候选顺序并带原页动作映射；禁用/模型缺失自动原序。
+        if (transformed == null && !result.isAsciiMode && result.inputText.isNotEmpty()) {
+            transformed = service.candidateRerank.rerank(result.candidates.toList(), result.inputText)
+        }
         // 调试用组合快照不记录候选、预编辑和上屏原文。
         if (KeyTapLogger.enabled) {
             KeyTapLogger.recordComposition(
@@ -923,12 +927,15 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     val capturedHasPrev = service.rimeEngine.hasPrevPage()
                     // 候选词变换（hotPath 插件能力）：内联刷新路径（无 RimeProcessResult），
                     // key-processing 线程同步调用；ascii 场景不变换（调用点语义与 transformFor 一致）
-                    val transformed = if (capturedInputText.isNotEmpty() && !capturedIsAscii) {
+                    var transformed = if (capturedInputText.isNotEmpty() && !capturedIsAscii) {
                         service.candidateTransform.transform(
                             capturedInputText, "", capturedCandidates.toList(), capturedIsAscii
                         )
                     } else {
                         null
+                    }
+                    if (transformed == null && capturedInputText.isNotEmpty() && !capturedIsAscii) {
+                        transformed = service.candidateRerank.rerank(capturedCandidates.toList(), capturedInputText)
                     }
                     val displayCandidates: List<com.kingzcheung.xime.rime.RimeCandidate> =
                         transformed?.candidates ?: capturedCandidates.toList()

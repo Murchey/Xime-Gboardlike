@@ -362,6 +362,15 @@ class RimeEngine {
         }
     }
 
+    /** 整句重排只读快照（当前页）：Rime 基础分 + 整句分词/词路径 JSON；无会话/不适用返回空串。 */
+    fun getRerankPageJson(): String {
+        if (!isInitialized) return ""
+        return tryLocked("") {
+            if (!nativeHasSession()) return@tryLocked ""
+            nativeGetRerankPageJson() ?: ""
+        }
+    }
+
     /**
      * 跨页获取整个候选列表（与引擎分页无关），供候选展开页本地分页使用。
      * @param maxCount 收集上限，防御超大列表
@@ -921,6 +930,7 @@ class RimeEngine {
     private external fun nativeGetProcessResult(processed: Boolean): RimeProcessResult
     private external fun nativeGetCandidates(): Array<String>?
     private external fun nativeGetCandidatesWithComments(): Array<Array<String>>?
+    private external fun nativeGetRerankPageJson(): String?
     private external fun nativeGetAllCandidates(maxCount: Int): Array<Array<String>>?
     private external fun nativeBypassLookup(input: String, maxCount: Int): Array<Array<String>>?
     private external fun nativeGetInput(): String?
@@ -959,6 +969,16 @@ class RimeEngine {
         val schemas = File(userDataDir).listFiles { f ->
             f.isFile && f.name.endsWith(".schema.yaml")
         }?.map { it.name.removeSuffix(".schema.yaml") } ?: return
+        // 实验候选重排：sync native n-best 预算；关闭时只撤本工具标记，用户自写 max_sentences 不动。
+        try {
+            com.kingzcheung.xime.XimeApplication.instance?.let { app ->
+                val enabled = com.kingzcheung.xime.rerank.CandidateRerankActivation.isEnabled(app)
+                com.kingzcheung.xime.rerank.CandidateRerankSchemaPatch.ensureAll(userDataDir, enabled) { id ->
+                    !com.kingzcheung.xime.ui.keyboard.isT9Schema(id)
+                }
+            }
+        } catch (_: Throwable) {
+        }
         for (schemaId in schemas) {
             try {
                 nativeEnsureT9SchemaPatches(schemaId)

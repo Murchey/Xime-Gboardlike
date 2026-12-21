@@ -4362,7 +4362,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 候选词变换（hotPath 插件能力）：仅 key-processing 线程同步等插件（至多 15ms），
         // 主线程调用点（联想上屏/光标移动/剪贴板点选后的刷新）一律跳过——主线程永不等待插件；
         // 这些调用点组合态已清空（input 为空），正常不触发，Looper 判定仅为防御
-        val transformed = if (composition.input.isNotEmpty() &&
+        var transformed = if (composition.input.isNotEmpty() &&
             android.os.Looper.myLooper() != android.os.Looper.getMainLooper()
         ) {
             candidateTransform.transform(
@@ -4373,6 +4373,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             )
         } else {
             null
+        }
+        if (transformed == null && composition.input.isNotEmpty() && !composition.isAsciiMode) {
+            transformed = candidateRerank.rerank(composition.candidates.toList(), composition.input)
         }
         if (transformed != null) {
             sessionController.applyComposition(
@@ -4516,6 +4519,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** 候选词变换协调器（插件 candidate_transform 能力，hotPath：key-processing 线程同步调用）。 */
     internal val candidateTransform = CandidateTransformCoordinator(this)
+    internal val candidateRerank = CandidateRerankCoordinator(this)
 
     /** 五笔连打的累积缓冲：满码不逐字上屏，先攒在这里（见 [commitText]）。 */
     internal val chainedCommit = ChainedCommitBuffer()

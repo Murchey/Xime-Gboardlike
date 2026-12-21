@@ -1237,6 +1237,16 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
         getPrefs(context).edit().putBoolean(KEY_ENGLISH_AUTO_CAPITALIZE, enabled).apply()
     }
 
+    /** 整句候选重排实验开关；默认关闭，MNN 模型接入与真机验证后再开启。 */
+    private const val KEY_CANDIDATE_RERANK_ENABLED = "candidate_rerank_enabled"
+
+    fun isCandidateRerankEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_CANDIDATE_RERANK_ENABLED, false)
+
+    fun setCandidateRerankEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_CANDIDATE_RERANK_ENABLED, enabled).apply()
+    }
+
     /** 空格上屏联想候选：有联想候选时按空格键直接上屏第一个联想词（而非空格字符） */
     fun isSpaceCommitAssociationEnabled(context: Context): Boolean {
         return getPrefs(context).getBoolean(KEY_SPACE_COMMIT_ASSOCIATION, false)

@@ -8,6 +8,11 @@
 #include <rime/schema.h>
 #include <rime/algo/algebra.h>
 #include <rime/gear/grammar.h>
+#include <rime/engine.h>
+#include <rime/context.h>
+#include <rime/menu.h>
+#include <rime/gear/translator_commons.h>
+#include <rime/dict/vocabulary.h>
 #include <rime/config.h>
 #include <algorithm>
 #include <rime/dict/db_utils.h>
@@ -25,6 +30,8 @@
 #include <map>
 #include <string>
 #include <vector>
+#include <cmath>
+#include <cstdio>
 #include <unistd.h> // for usleep
 #include <cstring>  // for strcmp
 #include <utility>  // for std::pair
@@ -37,6 +44,37 @@
 // gram 打分不可用时的返回值（与 Grammar::Evaluate 的 kPenalty 同源：
 // log(1e-6) ≈ -13.8155。调用方据此判断"没有 gram 信号"，不要当成真实分数）。
 static const jdouble kGramUnavailable = -13.815510557964274;
+
+// 整句重排：只读导出当前菜单页候选的词路径/分词信息（JSON）。不参与任何选词/提交。
+static std::string JsonEscape(const std::string& in) {
+    std::string out;
+    out.reserve(in.size() + 8);
+    for (unsigned char c : in) {
+        switch (c) {
+            case '\\': out += "\\\\"; break;
+            case '"': out += "\\\""; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+        }
+    }
+    return out;
+}
+
+static std::string JsonNumber(double v) {
+    if (!std::isfinite(v)) return "0";
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%.6f", v);
+    return buf;
+}
 
 // 用户词库学习开关（实现在 librime 的 gear/memory.cc；这里只前向声明，
 // 避免 memory.h 对 Segment 等类型的依赖要求特定 include 顺序）。
@@ -420,6 +458,72 @@ public:
                 result.preeditText = rime::T9BuildFallbackPreedit(result.inputText);
             }
         }
+    }
+
+    // 整句重排只读快照：当前页每个候选的 Rime 基础分，以及整句候选的分词/词路径。
+    // 与 get_context 的当前页候选顺序一致；数据只用于本地打分，不做持久化。
+    std::string getRerankPageJson()
+    {
+        if (!rime || !session_id_) return {};
+        auto session = rime::Service::instance().GetSession(session_id_);
+        if (!session) return {};
+        rime::Context* ctx = session->context();
+        if (!ctx || !ctx->HasMenu()) return {};
+        rime::Composition& composition = ctx->composition();
+        if (composition.empty()) return {};
+        rime::Segment& seg = composition.back();
+        if (!seg.menu) return {};
+        rime::Schema* schema = session->schema();
+        const int page_size = schema ? std::max(1, schema->page_size()) : 5;
+        const int page_no = seg.selected_index / page_size;
+        std::shared_ptr<rime::Page> page(seg.menu->CreatePage(page_size, page_no));
+        if (!page) return {};
+
+        std::string out = "{\"page\":";
+        out += std::to_string(page_no);
+        out += ",\"candidates\":[";
+        for (size_t i = 0; i < page->candidates.size(); ++i) {
+            const auto& cand = page->candidates[i];
+            if (!cand) continue;
+            if (i) out += ",";
+            out += "{\"index\":" + std::to_string(i);
+            out += ",\"text\":\"" + JsonEscape(cand->text()) + "\"";
+            out += ",\"comment\":\"" + JsonEscape(cand->comment()) + "\"";
+            out += ",\"type\":\"" + JsonEscape(cand->type()) + "\"";
+            out += ",\"quality\":" + JsonNumber(cand->quality());
+            auto genuine = rime::Candidate::GetGenuineCandidate(cand);
+            rime::Sentence* sentence = genuine ? dynamic_cast<rime::Sentence*>(genuine.get()) : nullptr;
+            out += ",\"isSentence\":";
+            out += sentence ? "true" : "false";
+            if (sentence) {
+                out += ",\"sentenceWeight\":" + JsonNumber(sentence->weight());
+                out += ",\"sentenceStart\":" + std::to_string(sentence->start());
+                out += ",\"sentenceEnd\":" + std::to_string(sentence->end());
+                out += ",\"words\":[";
+                const auto& components = sentence->components();
+                const auto& lengths = sentence->word_lengths();
+                size_t code_pos = sentence->start();
+                for (size_t w = 0; w < components.size(); ++w) {
+                    if (w) out += ",";
+                    const auto& e = components[w];
+                    const size_t code_len = w < lengths.size() ? lengths[w] : 0;
+                    out += "{\"text\":\"" + JsonEscape(e.text) + "\"";
+                    out += ",\"weight\":" + JsonNumber(e.weight);
+                    out += ",\"codeSize\":" + std::to_string(e.code.size());
+                    out += ",\"matchingCodeSize\":" + std::to_string(e.matching_code_size);
+                    out += ",\"commitCount\":" + std::to_string(e.commit_count);
+                    out += ",\"qualityLen\":" + JsonNumber(e.quality_len);
+                    out += ",\"codeStart\":" + std::to_string(code_pos);
+                    code_pos += code_len;
+                    out += ",\"codeEnd\":" + std::to_string(code_pos);
+                    out += "}";
+                }
+                out += "],\"wordLengthTotal\":" + std::to_string(code_pos > sentence->start() ? code_pos - sentence->start() : 0);
+            }
+            out += "}";
+        }
+        out += "]}";
+        return out;
     }
 
     bool setInput(const char *input)
@@ -1936,6 +2040,16 @@ extern "C"
     }
 
     // 获取候选词列表
+    // 整句重排只读快照（当前页，JSON）：候选基础字段 + 整句分词/词路径。
+    JNIEXPORT jstring JNICALL
+    Java_com_kingzcheung_xime_rime_RimeEngine_nativeGetRerankPageJson(
+        JNIEnv *env,
+        jobject thiz)
+    {
+        std::string json = Rime::Instance().getRerankPageJson();
+        return env->NewStringUTF(json.c_str());
+    }
+
     JNIEXPORT jobjectArray JNICALL
     Java_com_kingzcheung_xime_rime_RimeEngine_nativeGetCandidates(
         JNIEnv *env,
