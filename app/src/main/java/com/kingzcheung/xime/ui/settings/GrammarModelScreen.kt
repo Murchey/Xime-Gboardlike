@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.R
 import com.kingzcheung.xime.i18n.tr
+import com.kingzcheung.xime.personalngram.PersonalNgramRepository
 import com.kingzcheung.xime.rime.RimeConfigHelper
 import com.kingzcheung.xime.settings.GramActivation
 import com.kingzcheung.xime.settings.GramImporter
@@ -77,6 +78,9 @@ fun GrammarModelSettingsContent(
     var saving by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<GramImporter.GramFile?>(null) }
     var exportTarget by remember { mutableStateOf<GramImporter.GramFile?>(null) }
+    var personalModelBytes by remember {
+        mutableStateOf(PersonalNgramRepository.modelFile(context).let { if (it.isFile) it.length() else 0L })
+    }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -235,6 +239,33 @@ fun GrammarModelSettingsContent(
                 }
             }
 
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Spacer(Modifier.width(36.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            tr(R.string.s_personal_ngram_model_list_label),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            if (personalModelBytes > 0L) {
+                                tr(R.string.s_personal_ngram_model_list_size, GramImporter.formatSize(personalModelBytes))
+                            } else {
+                                tr(R.string.s_personal_ngram_model_list_none)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
             if (selected.isNotEmpty()) {
                 item {
                     val summary = remember(selected) {
@@ -322,6 +353,38 @@ fun GrammarModelSettingsContent(
                     }
                     Text(tr(R.string.s_baocunbingbushu))
                 }
+            }
+
+            item {
+                PersonalNgramSettingsSection(onModelChanged = { personalModelBytes = it })
+            }
+
+            item {
+                HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 12.dp))
+                Text(
+                    tr(R.string.s_personal_ngram_doc_what_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    tr(R.string.s_personal_ngram_doc_what),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    tr(R.string.s_personal_ngram_doc_enabled_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    tr(R.string.s_personal_ngram_doc_enabled),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(24.dp))
             }
         }
     }

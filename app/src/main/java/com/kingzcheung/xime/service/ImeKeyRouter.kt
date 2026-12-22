@@ -1107,13 +1107,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             val currentCode = candState.preeditText.takeUnless { it.any { c -> c.isDigit() } }.orEmpty()
             T9CommitText.commitText(service.t9PartialSegments.map { it.text }, currentCode)
         } else {
-            // 与空格兜底一致：先锁住原始编码再提交当前组合，取不到才回退原始编码。
+            // 回车/换行只提交原始编码（英文）；半中半英混合序列仅由空格提交。
             val rawInput = service.rimeEngine.getInput()
-            preferredCompositionCommitText(
-                engineCommittedText = service.rimeEngine.commitComposition(),
-                rawInput = rawInput,
-                isT9 = false,
-            )
+            preferredRawCommitText(rawInput, candState.inputText)
         }
         if (input.isNotEmpty()) {
             withContext(Dispatchers.Main) { service.commitText(input) }

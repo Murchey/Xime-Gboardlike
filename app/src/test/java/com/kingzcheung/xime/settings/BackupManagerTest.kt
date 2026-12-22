@@ -165,11 +165,15 @@ class BackupManagerTest {
         File(filesDir, "themes/custom_color_schemes.json").writeText("""{"format":"xime-color-scheme"}""")
         File(filesDir, "themes/backgrounds/custom_abc_1.png").writeText("png-bytes")
         File(filesDir, "custom_prediction_models.json").writeText("""{"models":[]}""")
+        File(filesDir, "personal-ngram").mkdirs()
+        val personalModel = """{"version":1,"sentences":1,"chars":2,"trainedAt":1,"uni":{"你":1,"好":1,"<s>":2,"</s>":1},"bi":{},"tri":{}}"""
+        File(filesDir, "personal-ngram/model.json").writeText(personalModel)
 
         val prefsByFile = mapOf(
             "kime_settings" to mapOf("typing_stats_enabled" to true),
             "font_settings" to mapOf("font_key" to "fonts/xime_kai.ttf"),
-            "builtin_seed" to mapOf("disabled_packages" to setOf("pinyin"))
+            "builtin_seed" to mapOf("disabled_packages" to setOf("pinyin")),
+            "personal_ngram_prefs" to mapOf("rerank_enabled" to true, "user_dicts" to "[\"rime_ice\"]")
         )
         val context = mock<Context>()
         whenever(context.applicationContext).thenReturn(context)
@@ -213,6 +217,15 @@ class BackupManagerTest {
             entries["${BackupManager.META_PREFIX}files/custom_prediction_models.json"]
                 ?.toString(Charsets.UTF_8)
         )
+        assertEquals(
+            personalModel,
+            entries["${BackupManager.META_PREFIX}files/personal-ngram/model.json"]
+                ?.toString(Charsets.UTF_8)
+        )
+        val personalPrefs = entries["${BackupManager.META_PREFIX}prefs/personal_ngram_prefs.json"]
+            ?.toString(Charsets.UTF_8)
+        assertTrue(personalPrefs?.contains("rerank_enabled") == true)
+        assertTrue(personalPrefs?.contains("rime_ice") == true)
     }
 
     @Test
@@ -220,7 +233,8 @@ class BackupManagerTest {
         assertEquals(
             setOf(
                 "font_settings", "fuzzy_pinyin", "gram_model",
-                "prediction_source_prefs", "builtin_seed", "asr_model"
+                "prediction_source_prefs", "builtin_seed", "asr_model",
+                "personal_ngram_prefs"
             ),
             BackupManager.BACKUP_PREFS_NAMES.toSet()
         )
@@ -234,7 +248,39 @@ class BackupManagerTest {
         }
     }
 
-    // ---- 文件类用户配置（自定义主题/底图、自定义模型清单） ----
+    // ---- 文件类用户配置（自定义主题/底图、自定义模型清单、个人微调模型） ----
+
+    @Test
+    fun `restore personal fine-tuned model and prefs and reject malformed model`() {
+        val filesDir = tempDir.newFolder("personal-files")
+        val existing = """{"version":1,"sentences":9,"chars":9,"trainedAt":9,"uni":{"旧":9},"bi":{},"tri":{}}"""
+        File(filesDir, "personal-ngram").mkdirs()
+        File(filesDir, "personal-ngram/model.json").writeText(existing)
+        val invalid = zipOfText(
+            mapOf(
+                "${BackupManager.META_PREFIX}files/personal-ngram/model.json" to "not-a-model",
+                "${BackupManager.META_PREFIX}prefs/personal_ngram_prefs.json" to
+                    """{"rerank_enabled":{"t":"b","v":true}}"""
+            )
+        )
+        assertTrue(restore(filesDir, invalid).isSuccess)
+        assertEquals("非法个人模型不得覆盖原模型", existing, File(filesDir, "personal-ngram/model.json").readText())
+        assertEquals(setOf("personal_ngram_prefs"), restoredPrefs.keys)
+
+        restoredPrefs.clear()
+        val validModel = """{"version":1,"sentences":1,"chars":2,"trainedAt":1,"uni":{"你":1,"好":1,"<s>":2,"</s>":1},"bi":{},"tri":{}}"""
+        val valid = zipOfText(
+            mapOf(
+                "${BackupManager.META_PREFIX}files/personal-ngram/model.json" to validModel,
+                "${BackupManager.META_PREFIX}prefs/personal_ngram_prefs.json" to
+                    "{\"rerank_enabled\":{\"t\":\"b\",\"v\":true},\"user_dicts\":{\"t\":\"s\",\"v\":\"[\\\"rime_ice\\\"]\"}}"
+            )
+        )
+        assertTrue(restore(filesDir, valid).isSuccess)
+        assertEquals(validModel, File(filesDir, "personal-ngram/model.json").readText())
+        assertEquals(setOf("personal_ngram_prefs"), restoredPrefs.keys)
+        assertTrue(restoredPrefs["personal_ngram_prefs"]!!.contains("rime_ice"))
+    }
 
     @Test
     fun `restore writes whitelisted theme and custom model files under filesDir`() {

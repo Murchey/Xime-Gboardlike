@@ -5,6 +5,8 @@ import android.provider.Settings
 import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.association.MnnPredictionEngine
 import com.kingzcheung.xime.model.ModelStorage
+import com.kingzcheung.xime.personalngram.PersonalNgramPreferences
+import com.kingzcheung.xime.personalngram.PersonalNgramRepository
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.util.FileLogger
 import java.io.File
@@ -26,6 +28,7 @@ object CandidateRerankConfig {
 object CandidateRerankActivation {
     fun isEnabled(context: Context): Boolean {
         if (SettingsPreferences.isCandidateRerankEnabled(context)) return true
+        if (PersonalNgramPreferences.isRerankEnabled(context) && PersonalNgramRepository.hasModel(context)) return true
         if (!BuildConfig.DEBUG) return false
         return runCatching {
             Settings.Global.getInt(context.contentResolver, CandidateRerankConfig.DEBUG_OVERRIDE_KEY, 0) == 1

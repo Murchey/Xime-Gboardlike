@@ -13,6 +13,7 @@ private val modelPrefs = setOf(
     "prefs/gram_model.json",
     "prefs/prediction_source_prefs.json",
     "prefs/asr_model.json",
+    "prefs/personal_ngram_prefs.json",
 )
 
 /** rime 目录下的条目是否属于该分类（路径已由 includeRimeEntry 过滤）。 */
@@ -53,6 +54,7 @@ internal fun BackupCategory.includesMetaEntry(entryName: String): Boolean {
                 rel.startsWith("files/themes/")
         BackupCategory.MODELS ->
             rel == "files/custom_prediction_models.json" ||
+                rel == "files/personal-ngram/model.json" ||
                 rel.startsWith("files/models/") ||
                 rel in modelPrefs
         BackupCategory.PLUGINS_LAYOUTS ->

@@ -7,6 +7,8 @@ import com.kingzcheung.xime.i18n.tr
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.kingzcheung.xime.personalngram.PersonalNgramModel
+import com.kingzcheung.xime.personalngram.PersonalNgramRepository
 import com.kingzcheung.xime.plugin.core.api.BackupPlugin
 import com.kingzcheung.xime.plugin.core.api.RemoteBackupEntry
 import com.kingzcheung.xime.stats.TypingStats
@@ -81,6 +83,7 @@ object BackupManager {
         "prediction_source_prefs",
         "builtin_seed",
         "asr_model",
+        "personal_ngram_prefs",
     )
 
     /** 明确不随完整备份迁移的偏好（缓存可重建 / 设备绑定 / 隐私或凭据）。 */
@@ -99,12 +102,14 @@ object BackupManager {
     private const val THEME_CONFIG_ENTRY = "themes/custom_color_schemes.json"
     private const val THEME_BACKGROUNDS_PREFIX = "themes/backgrounds/"
     private const val CUSTOM_PREDICTION_MODELS_ENTRY = "custom_prediction_models.json"
+    private const val PERSONAL_NGRAM_MODEL_ENTRY = "personal-ngram/model.json"
 
     internal fun isBackupPrefName(name: String): Boolean = name in BACKUP_PREFS_NAMES
 
     /** 恢复侧只接受白名单内的文件配置，避免旧/恶意包往 filesDir 任意写文件。 */
     internal fun isRestorableFilesEntry(relativePath: String): Boolean {
         if (relativePath == THEME_CONFIG_ENTRY || relativePath == CUSTOM_PREDICTION_MODELS_ENTRY) return true
+        if (relativePath == PERSONAL_NGRAM_MODEL_ENTRY) return true
         if (relativePath.startsWith("models/")) {
             return RimeExportManager.isSafeRelativePath(relativePath.removePrefix("models/"))
         }
@@ -232,6 +237,7 @@ object BackupManager {
             category,
         ).onSuccess {
             TypingStats.reloadEnabled(context)
+            PersonalNgramRepository.invalidateModelCache()
             Log.i(TAG, "Restore done -> ${context.filesDir.path}")
         }.onFailure { e ->
             Log.e(TAG, "restoreArchive failed", e)
@@ -292,6 +298,7 @@ object BackupManager {
             restorePrefsJson(context.getSharedPreferences(prefsName, Context.MODE_PRIVATE), json)
         }, archive).onSuccess {
             TypingStats.reloadEnabled(context)
+            PersonalNgramRepository.invalidateModelCache()
             Log.i(TAG, "Restore done -> ${filesDir.path}")
         }.onFailure { e ->
             Log.e(TAG, "restoreArchive failed", e)
@@ -305,6 +312,7 @@ object BackupManager {
             restorePrefsJson(context.getSharedPreferences(prefsName, Context.MODE_PRIVATE), json)
         }, bytes).onSuccess {
             TypingStats.reloadEnabled(context)
+            PersonalNgramRepository.invalidateModelCache()
         }
     }
 
@@ -407,7 +415,13 @@ object BackupManager {
                                     } else {
                                         filesDir
                                     }
-                                    writeChecked(target, base, data)
+                                    if (fileRel == PERSONAL_NGRAM_MODEL_ENTRY &&
+                                        PersonalNgramModel.fromJson(data.toString(Charsets.UTF_8)) == null
+                                    ) {
+                                        Log.w(TAG, "Restore: 个人微调模型格式无效，跳过")
+                                    } else {
+                                        writeChecked(target, base, data)
+                                    }
                                 }
                             }
                             // 方案清单（文件所有权/校验）：完整方案档随方案本体一起恢复
@@ -600,6 +614,11 @@ object BackupManager {
         if (customModels.isFile) {
             entries += (META_PREFIX + FILES_ENTRY_PREFIX + CUSTOM_PREDICTION_MODELS_ENTRY) to
                 customModels.readBytes()
+        }
+        val personalNgramModel = File(context.filesDir, PERSONAL_NGRAM_MODEL_ENTRY)
+        if (personalNgramModel.isFile) {
+            entries += (META_PREFIX + FILES_ENTRY_PREFIX + PERSONAL_NGRAM_MODEL_ENTRY) to
+                personalNgramModel.readBytes()
         }
 
         val sharedPrefsDir = File(context.filesDir.parentFile, "shared_prefs")

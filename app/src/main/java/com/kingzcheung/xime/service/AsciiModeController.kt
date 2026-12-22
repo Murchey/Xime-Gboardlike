@@ -6,7 +6,6 @@ import com.kingzcheung.xime.i18n.tr
 
 import android.view.inputmethod.EditorInfo
 import com.kingzcheung.xime.rime.RimeEngine
-import com.kingzcheung.xime.ui.keyboard.isT9Schema
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -62,12 +61,8 @@ internal class AsciiModeController(private val service: XimeInputMethodService) 
             if (candState.candidates.isNotEmpty()) {
                 service.keyRouter.selectCandidateAsync(0)
             } else {
-                val t9Schema = isT9Schema(service.uiState.value.currentSchemaId)
-                val input = preferredCompositionCommitText(
-                    engineCommittedText = if (t9Schema) "" else service.rimeEngine.commitComposition(),
-                    rawInput = candState.inputText,
-                    isT9 = t9Schema,
-                )
+                // 切换方案只提交原始编码，不把 Rime 混合提交文本带出。
+                val input = preferredRawCommitText(service.rimeEngine.getInput(), candState.inputText)
                 if (input.isNotEmpty()) {
                     withContext(Dispatchers.Main) {
                         service.commitText(input)

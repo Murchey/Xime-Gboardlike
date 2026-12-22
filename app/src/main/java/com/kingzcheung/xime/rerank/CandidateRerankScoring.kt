@@ -43,6 +43,8 @@ data class RerankFusionWeights(
     val baseWeight: Double = 0.50,
     /** 未来自训 MNN 模型分数的权重；无模型时此项不参与。 */
     val modelWeight: Double = 1.0,
+    /** 本机个人 N-gram 模型分数的权重；无个人模型时此项不参与。 */
+    val personalNgramWeight: Double = 1.0,
     /** 词条词典权重在句内的均值（页内标准化），偏好词典证据更强的分词。 */
     val wordQualityWeight: Double = 0.12,
     /** 更少词（更长词典词）方向，页内标准化。 */
@@ -84,10 +86,12 @@ object CandidateRerankEngine {
         context: RerankRequestContext,
         modelScores: Map<Int, Double>? = null,
         weights: RerankFusionWeights = DEFAULT_WEIGHTS,
+        personalScores: Map<Int, Double>? = null,
     ): List<Int>? {
         val sentenceCandidates = page.candidates.filter { it.isSentence && it.words.isNotEmpty() }
         if (sentenceCandidates.size < 2) return null
         val modelZ: DoubleArray = if (modelScores == null) DoubleArray(0) else modelStandardized(sentenceCandidates, modelScores) ?: return null
+        val personalZ: DoubleArray = if (personalScores == null) DoubleArray(0) else modelStandardized(sentenceCandidates, personalScores) ?: DoubleArray(0)
         val baseZ = standardize(sentenceCandidates.map { it.sentenceWeight })
         val wordQualityZ = standardize(sentenceCandidates.map { candidate ->
             candidate.words.sumOf { it.weight } / candidate.words.size
@@ -106,12 +110,14 @@ object CandidateRerankEngine {
                 contextOverlap = overlap,
             )
             val mz = if (modelZ.isNotEmpty()) modelZ[i] else null
+            val pz = if (personalZ.isNotEmpty()) personalZ[i] else null
             val score = weights.baseWeight * baseZ[i] +
                 weights.wordQualityWeight * wordQualityZ[i] +
                 weights.fewerWordsWeight * fewerWordsZ[i] +
                 weights.singleCharWeight * singleRatio +
                 weights.contextOverlapWeight * overlap +
-                (if (mz != null) weights.modelWeight * mz else 0.0)
+                (if (mz != null) weights.modelWeight * mz else 0.0) +
+                (if (pz != null) weights.personalNgramWeight * pz else 0.0)
             RerankScoredCandidate(candidate.index, score, baseZ[i], mz, features)
         }
         val originalBest = scored.minByOrNull { it.index } ?: return null

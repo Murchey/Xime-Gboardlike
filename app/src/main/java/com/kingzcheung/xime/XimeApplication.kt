@@ -217,6 +217,9 @@ class XimeApplication : Application(), ImageLoaderFactory {
         
         applicationScope.launch {
             try {
+                // 恢复每日个人 N-gram 微调闹钟（应用升级/进程重启后幂等重排）。
+                com.kingzcheung.xime.personalngram.PersonalNgramScheduler.rescheduleIfNeeded(this@XimeApplication)
+                com.kingzcheung.xime.personalngram.PersonalNgramRepository.purgeLegacyCollectedCorpus(this@XimeApplication)
                 // 旧版本切换数据目录后会留下整份私有副本（实测 69MB），链接有效时已无用途
                 com.kingzcheung.xime.settings.RimeStorage.cleanupDefaultBackups(this@XimeApplication)
                 val (userDataDir, sharedDataDir) = RimeConfigHelper.initializeRimeDataAsync(this@XimeApplication)

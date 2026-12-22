@@ -59,13 +59,17 @@ class BackupCategoryTest {
         val meta = "_xime_backup/"
         assertTrue(BackupCategory.SETTINGS.includesMetaEntry(meta + "settings.json"))
         assertTrue(BackupCategory.SETTINGS.includesMetaEntry(meta + "prefs/font_settings.json"))
+        assertTrue(BackupCategory.SETTINGS.includesMetaEntry(meta + "prefs/personal_ngram_prefs.json"))
         assertTrue(BackupCategory.SETTINGS.includesMetaEntry(meta + "files/themes/custom_color_schemes.json"))
         assertFalse(BackupCategory.SETTINGS.includesMetaEntry(meta + "plugins.json"))
 
         assertTrue(BackupCategory.MODELS.includesMetaEntry(meta + "files/models/asr/weight.bin"))
         assertTrue(BackupCategory.MODELS.includesMetaEntry(meta + "files/custom_prediction_models.json"))
+        assertTrue(BackupCategory.MODELS.includesMetaEntry(meta + "files/personal-ngram/model.json"))
         assertTrue(BackupCategory.MODELS.includesMetaEntry(meta + "prefs/gram_model.json"))
+        assertTrue(BackupCategory.MODELS.includesMetaEntry(meta + "prefs/personal_ngram_prefs.json"))
         assertFalse(BackupCategory.MODELS.includesMetaEntry(meta + "settings.json"))
+        assertFalse(BackupCategory.MODELS.includesMetaEntry(meta + "typing_stats.txt"))
 
         assertTrue(BackupCategory.PLUGINS_LAYOUTS.includesMetaEntry(meta + "plugins.json"))
         assertTrue(BackupCategory.PLUGINS_LAYOUTS.includesMetaEntry(meta + "plugins/demo/main.js"))
@@ -74,12 +78,16 @@ class BackupCategoryTest {
         assertFalse(BackupCategory.PLUGINS_LAYOUTS.includesMetaEntry(meta + "files/models/asr/weight.bin"))
 
         assertTrue(BackupCategory.FULL.includesMetaEntry(meta + "typing_stats.txt"))
+        assertTrue(BackupCategory.FULL.includesMetaEntry(meta + "files/personal-ngram/model.json"))
+        assertTrue(BackupCategory.FULL.includesMetaEntry(meta + "prefs/personal_ngram_prefs.json"))
     }
 
     @Test
     fun `model file paths must stay inside models dir`() {
         assertTrue(BackupManager.isRestorableFilesEntry("models/asr/weight.bin"))
         assertTrue(BackupManager.isRestorableFilesEntry("models/prediction/vocab.json"))
+        assertTrue(BackupManager.isRestorableFilesEntry("personal-ngram/model.json"))
+        assertFalse(BackupManager.isRestorableFilesEntry("personal-ngram/../evil.json"))
         assertFalse(BackupManager.isRestorableFilesEntry("models/../evil.bin"))
         assertFalse(BackupManager.isRestorableFilesEntry("models/"))
         assertFalse(BackupManager.isRestorableFilesEntry("models/a/../../evil.bin"))
@@ -119,14 +127,17 @@ class BackupCategoryTest {
     fun `model restore lands model files without touching settings`() {
         val filesDir = tempDir.newFolder("models-files")
         val prefs = mutableMapOf<String, String>()
+        val personalModel = """{"version":1,"sentences":1,"chars":2,"trainedAt":1,"uni":{"你":1,"好":1,"<s>":2,"</s>":1},"bi":{},"tri":{}}"""
         val bytes = zipOfText(
             mapOf(
                 "rime_ice.gram" to "gram",
                 "default.custom.yaml" to "patch:",
                 "_xime_backup/settings.json" to "{}",
                 "_xime_backup/prefs/gram_model.json" to "{\"language\":{\"t\":\"s\",\"v\":\"XimeGboard\"}}",
+                "_xime_backup/prefs/personal_ngram_prefs.json" to "{\"rerank_enabled\":{\"t\":\"b\",\"v\":true}}",
                 "_xime_backup/files/models/demo/weight.bin" to "model",
                 "_xime_backup/files/custom_prediction_models.json" to "[]",
+                "_xime_backup/files/personal-ngram/model.json" to personalModel,
                 "_xime_backup/scope.txt" to "models",
             )
         )
@@ -137,9 +148,10 @@ class BackupCategoryTest {
         assertTrue(File(filesDir, "rime/rime_ice.gram").isFile)
         assertTrue(File(filesDir, "models/demo/weight.bin").isFile)
         assertTrue(File(filesDir, "custom_prediction_models.json").isFile)
-        assertEquals(setOf("gram_model"), prefs.keys)
+        assertEquals(personalModel, File(filesDir, "personal-ngram/model.json").readText())
+        assertEquals(setOf("gram_model", "personal_ngram_prefs"), prefs.keys)
         assertFalse(File(filesDir, "rime/default.custom.yaml").exists())
-        assertEquals(4, outcome.entryCount)
+        assertEquals(6, outcome.entryCount)
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.kingzcheung.xime.service
 
 import android.os.Handler
 import android.os.Looper
+import com.kingzcheung.xime.personalngram.PersonalNgramRerank
 import com.kingzcheung.xime.rerank.CandidateRerankActivation
 import com.kingzcheung.xime.rerank.CandidateRerankConfig
 import com.kingzcheung.xime.rerank.CandidateRerankEngine
@@ -74,15 +75,21 @@ internal class CandidateRerankCoordinator(private val service: XimeInputMethodSe
             val preceding = runCatching { service.glidePrecedingText() }.getOrDefault("")
             val context = RerankContextFactory.build(preceding, input, schema, isPaused)
             val model = CandidateRerankModelSlot.open(service)
-            val modelStartNs = System.nanoTime()
             val sentenceCount = page.sentenceIndices.size
+            val personalScores = if (sentenceCount >= 2) {
+                PersonalNgramRerank.scores(
+                    service,
+                    page.candidates.filter { it.isSentence && it.words.isNotEmpty() }.map { it.index to it.text },
+                )
+            } else null
+            val modelStartNs = System.nanoTime()
             // MNN 词级 GRU 在热按键路径单次约 35–70ms：只在停顿重评时调用模型；
             // 热路径仍保留纯规则基线，避免拖慢按键。
             val useModel = model != null && sentenceCount >= 2 && isPaused
             val modelScores = if (useModel) loadModelScores(model, page, context) else null
             val modelElapsedMs = (System.nanoTime() - modelStartNs) / 1_000_000.0
             val modelFailed = useModel && modelScores == null
-            val order = if (modelFailed) null else CandidateRerankEngine.order(page, context, modelScores, RerankFusionWeights())
+            val order = if (modelFailed) null else CandidateRerankEngine.order(page, context, modelScores, RerankFusionWeights(), personalScores)
             val scoreText = modelScores?.let { scores ->
                 page.sentenceIndices.joinToString(",") { idx ->
                     "$idx:" + String.format(Locale.US, "%.4f", scores[idx])
@@ -92,13 +99,18 @@ internal class CandidateRerankCoordinator(private val service: XimeInputMethodSe
                 val head = indices.take(8).joinToString(",")
                 if (indices.size > 8) "$head,..." else head
             } ?: "none"
+            val personalText = personalScores?.let { scores ->
+                page.sentenceIndices.joinToString(",") { idx ->
+                    "$idx:" + String.format(Locale.US, "%.4f", scores[idx] ?: Double.NaN)
+                }
+            } ?: "none"
             FileLogger.d(
                 TAG,
                 "snapshot candidates=${page.candidates.size} sentences=${page.sentenceIndices.size} " +
                     "words=${page.candidates.sumOf { it.words.size }} start=${context.isSentenceStart} " +
                     "paused=$isPaused model=${model != null} modelUsed=$useModel modelFailed=$modelFailed changed=${order != null} " +
                     "modelMs=${String.format(Locale.US, "%.1f", modelElapsedMs)} " +
-                    "scores=[$scoreText] order=[$orderText]"
+                    "scores=[$scoreText] personal=[$personalText] order=[$orderText]"
             )
             val display = order?.let { CandidateRerankPresentation.apply(engineCandidates, it) }
             val result = display?.let {

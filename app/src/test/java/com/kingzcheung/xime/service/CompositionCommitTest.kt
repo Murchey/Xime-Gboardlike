@@ -40,4 +40,23 @@ class CompositionCommitTest {
             ),
         )
     }
+
+    @Test
+    fun `回车只提交原始英文编码而不提交混合序列`() {
+        assertEquals(
+            "uujukextyuzpzpzpzpzp",
+            preferredRawCommitText(
+                engineInput = "uujukextyuzpzpzpzpzp",
+                fallbackInput = "数据科学与zpzpzpzpzp",
+            ),
+        )
+    }
+
+    @Test
+    fun `引擎原始输入为空时回车回退到候选态输入`() {
+        assertEquals(
+            "hello",
+            preferredRawCommitText(engineInput = "", fallbackInput = "hello"),
+        )
+    }
 }
