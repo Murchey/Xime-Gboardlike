@@ -7,7 +7,7 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 
 /**
- * 随 APK 分发的资源（手写模型 ochwpro）的版本化落盘。
+ * 随 APK 分发的资源（内置旧版语法模型 .gram + 手写模型 ochwpro）的版本化落盘。
  *
  * 旧机制只看「文件在不在」，所以升级 APK 后用户仍用着上一版资源。这里改成按版本覆盖：
  * - 资产内容一变就把 [VERSION] 加 1；
@@ -21,7 +21,7 @@ object BundledResources {
     private const val KEY_HASH = "hash_"
 
     /** 资源版本。改动 [items] 里任何一个资产文件的内容时都必须 +1。 */
-    const val VERSION = 6
+    const val VERSION = 7
 
     /** 手写模型 id（与 HandwritingEngine / ModelImportCatalog 一致）。 */
     private const val HANDWRITING_MODEL_ID = "ochwpro"
@@ -29,10 +29,10 @@ object BundledResources {
     /**
      * 随包资源清单：资产路径 → 运行时目标文件。
      *
+     * - 语法模型：`assets/gram/XimeGboard.gram` → rime 目录；沿用旧版 gram，不随包神经重排权重。
      * - 手写模型：`assets/models/ochwpro/` → `files/models/ochwpro/`。MNN 权重只有 2.2MB，
      *   随包分发后首次安装即可用，不用再让用户自己去下载（否则手写方案点进去是空白画板）；
      * - 联想模型仍不随包（体积 23MB+），需自行下载/导入。
-     * - 语法模型不再随包；已有用户文件/启用状态保留，加载能力仍由 GramImporter/GramActivation 提供。
      *
      * 资产缺失时 [install] 会安静跳过（见 [assetExists]），不影响其它资源。
      */
@@ -40,6 +40,7 @@ object BundledResources {
         val rimeDir = SchemaManager.getRimeDir(context)
         val handwritingDir = com.kingzcheung.xime.model.ModelStorage.getModelDir(context, HANDWRITING_MODEL_ID)
         return listOf(
+            "gram/${GramBundledModel.FILE_NAME}" to File(rimeDir, GramBundledModel.FILE_NAME),
             "models/$HANDWRITING_MODEL_ID/ochwpro.mnn" to
                 File(handwritingDir, com.kingzcheung.xime.model.ModelStorage.HANDWRITING_MODEL_FILE),
             "models/$HANDWRITING_MODEL_ID/char_index.json" to File(handwritingDir, "char_index.json"),
@@ -138,6 +139,9 @@ object BundledResources {
             "bundled resources v$storedVersion -> v$VERSION: replaced=" + replaced +
                 " kept=" + kept + " absent=" + absent + " failed=" + failed
         )
+
+        // 内置旧版语法模型：用户从未配置过时默认落盘并启用，已有选择则尊重
+        GramBundledModel.ensureDefault(context)
 
         return Result(replaced, kept, absent, failed, VERSION)
     }

@@ -194,6 +194,7 @@ if(EXISTS "${MNN_SOURCE_DIR}/CMakeLists.txt")
         mnn_jni.cc
         mnn_handwriting_jni.cc
         mnn_channel_api.cc
+        rerank_mnn_jni.cc
     )
     target_include_directories(mnn_jni PRIVATE
         ${MNN_SOURCE_DIR}/include

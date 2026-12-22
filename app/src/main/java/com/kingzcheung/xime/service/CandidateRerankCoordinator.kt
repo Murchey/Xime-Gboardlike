@@ -20,6 +20,7 @@ import com.kingzcheung.xime.ui.keyboard.isHandwritingSchema
 import com.kingzcheung.xime.ui.keyboard.isStrokeSchema
 import com.kingzcheung.xime.ui.keyboard.isT9Schema
 import com.kingzcheung.xime.util.FileLogger
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -56,7 +57,16 @@ internal class CandidateRerankCoordinator(private val service: XimeInputMethodSe
         if (service.isSecretEditor()) return null
         if (SettingsPreferences.isPrivacyInputEnabled(service)) return null
         return try {
-            val page = RerankPageParser.parse(service.rimeEngine.getRerankPageJson()) ?: return null
+            val json = service.rimeEngine.getRerankPageJson()
+            if (json.isBlank()) {
+                FileLogger.d(TAG, "native snapshot empty inputLen=${input.length} engine=${engineCandidates.size} paused=$isPaused")
+                return null
+            }
+            val page = RerankPageParser.parse(json)
+            if (page == null) {
+                FileLogger.w(TAG, "snapshot parse failed jsonLen=${json.length} inputLen=${input.length} paused=$isPaused")
+                return null
+            }
             if (!matches(engineCandidates, page)) {
                 FileLogger.d(TAG, "snapshot mismatch: page=${page.candidates.size} engine=${engineCandidates.size}")
                 return null
@@ -64,20 +74,37 @@ internal class CandidateRerankCoordinator(private val service: XimeInputMethodSe
             val preceding = runCatching { service.glidePrecedingText() }.getOrDefault("")
             val context = RerankContextFactory.build(preceding, input, schema, isPaused)
             val model = CandidateRerankModelSlot.open(service)
-            val modelScores = loadModelScores(model, page, context)
-            if (model != null && modelScores == null) return null
-            val order = CandidateRerankEngine.order(page, context, modelScores, RerankFusionWeights())
+            val modelStartNs = System.nanoTime()
+            val sentenceCount = page.sentenceIndices.size
+            // MNN 词级 GRU 在热按键路径单次约 35–70ms：只在停顿重评时调用模型；
+            // 热路径仍保留纯规则基线，避免拖慢按键。
+            val useModel = model != null && sentenceCount >= 2 && isPaused
+            val modelScores = if (useModel) loadModelScores(model, page, context) else null
+            val modelElapsedMs = (System.nanoTime() - modelStartNs) / 1_000_000.0
+            val modelFailed = useModel && modelScores == null
+            val order = if (modelFailed) null else CandidateRerankEngine.order(page, context, modelScores, RerankFusionWeights())
+            val scoreText = modelScores?.let { scores ->
+                page.sentenceIndices.joinToString(",") { idx ->
+                    "$idx:" + String.format(Locale.US, "%.4f", scores[idx])
+                }
+            } ?: "none"
+            val orderText = order?.let { indices ->
+                val head = indices.take(8).joinToString(",")
+                if (indices.size > 8) "$head,..." else head
+            } ?: "none"
             FileLogger.d(
                 TAG,
                 "snapshot candidates=${page.candidates.size} sentences=${page.sentenceIndices.size} " +
                     "words=${page.candidates.sumOf { it.words.size }} start=${context.isSentenceStart} " +
-                    "paused=$isPaused model=${model != null} changed=${order != null}"
+                    "paused=$isPaused model=${model != null} modelUsed=$useModel modelFailed=$modelFailed changed=${order != null} " +
+                    "modelMs=${String.format(Locale.US, "%.1f", modelElapsedMs)} " +
+                    "scores=[$scoreText] order=[$orderText]"
             )
             val display = order?.let { CandidateRerankPresentation.apply(engineCandidates, it) }
             val result = display?.let {
                 CandidateTransformResult(it.candidates, it.engineIndices.map { index -> CandidateAction.engine(index) })
             }
-            if (allowPause && page.sentenceIndices.size >= 2) {
+            if (allowPause && sentenceCount >= 2) {
                 schedulePauseRefresh(
                     input = input,
                     schema = schema,
@@ -161,7 +188,11 @@ internal class CandidateRerankCoordinator(private val service: XimeInputMethodSe
     ): Map<Int, Double>? {
         if (model == null) return null
         return try {
-            val scores = model.score(CandidateRerankModelRequest(page, context)) ?: return null
+            val scores = model.score(CandidateRerankModelRequest(page, context))
+            if (scores == null) {
+                FileLogger.w(TAG, "rerank model returned null; fallback")
+                return null
+            }
             val valid = page.sentenceIndices.all { scores[it]?.isFinite() == true }
             if (valid) scores else {
                 FileLogger.w(TAG, "rerank model returned incomplete scores; fallback")
