@@ -1366,6 +1366,8 @@
     <string name="s_yincanganjianzifu_fu">隐藏字母/数字键面文字，功能键图标与候选栏不受影响。</string>
     <string name="s_xianshizimujianfushangfangdefuhao">显示字母按键上方的符号</string>
     <string name="s_xianshizimujianfushangfangdefuhao_fu">在字母键右上角显示长按/上滑的符号提示；关闭后键面更简洁。</string>
+    <string name="s_fuhaobuxianshi">符号不显示</string>
+    <string name="s_fuhaobuxianshi_fu">开启后仅保留顶排数字显示，隐藏其他按键上方的符号提示；手势与长按仍可用。</string>
     <string name="s_zimudaxiaoxie">字母大小写</string>
     <string name="s_zimudaxiaoxie_fu">关闭显示小写，开启显示大写。</string>
     <string name="s_gensuishiftjianqiehuan">跟随 Shift 键切换</string>

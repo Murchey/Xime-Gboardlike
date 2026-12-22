@@ -581,6 +581,9 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
     /** 在字母键右上角显示长按/上滑符号提示（默认显示）。 */
     const val KEY_SHOW_LETTER_HINT_SYMBOLS = "show_letter_hint_symbols"
 
+    /** 隐藏键位上方符号提示，仅保留顶排数字（默认关闭）。 */
+    const val KEY_HIDE_KEY_SYMBOLS = "hide_key_symbols"
+
     /** 双拼方案下用韵母替换字母键右上角符号（默认关闭）。 */
     const val KEY_SHOW_DOUBLE_PINYIN_FINALS = "show_double_pinyin_finals"
 
@@ -717,6 +720,13 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
 
     fun setShowLetterHintSymbols(context: Context, show: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_SHOW_LETTER_HINT_SYMBOLS, show).apply()
+    }
+
+    fun isKeySymbolsHidden(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_HIDE_KEY_SYMBOLS, false)
+
+    fun setKeySymbolsHidden(context: Context, hidden: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_HIDE_KEY_SYMBOLS, hidden).apply()
     }
 
     fun showDoublePinyinFinals(context: Context): Boolean =

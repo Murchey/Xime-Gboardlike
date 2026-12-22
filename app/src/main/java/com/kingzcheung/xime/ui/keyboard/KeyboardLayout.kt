@@ -134,6 +134,9 @@ import androidx.compose.ui.unit.TextUnit
 /** 字母键上方符号提示开关；由键盘根层订阅设置变化，切换后立即生效。 */
 internal val LocalShowLetterHintSymbols = staticCompositionLocalOf { true }
 
+/** 符号不显示：仅保留数字角标，其余键位上方提示隐藏。 */
+internal val LocalHideKeySymbols = staticCompositionLocalOf { false }
+
 /** 当前双拼方案键位韵母；空表示不替换符号。 */
 internal val LocalDoublePinyinFinals = staticCompositionLocalOf<Map<Char, String>> { emptyMap() }
 
@@ -173,6 +176,25 @@ internal fun letterCaseSourceText(
 ): String = if (isAsciiMode && isLetterKey) commitValue else displayLabel
 
 /** 按设置计算字母键的显示文本；非字母键原样返回。 */
+internal fun isTopNumberCornerHint(hint: String?): Boolean =
+    hint != null && hint.length == 1 && hint[0] in '0'..'9'
+
+/** 键面角标是否隐藏：兼容既有“显示字母上方符号”开关，新开关开启时仅保留数字。 */
+internal fun shouldHideCornerHint(
+    key: String,
+    cornerHint: String?,
+    hideMainLabel: Boolean,
+    hasDoublePinyinFinal: Boolean,
+    showLetterHintSymbols: Boolean,
+    hideKeySymbols: Boolean,
+): Boolean {
+    if (hideMainLabel) return true
+    if (hasDoublePinyinFinal) return false
+    if (hideKeySymbols) return !isTopNumberCornerHint(cornerHint)
+    val isLetterKey = key.length in 1..2 && key.all { it.isLetter() }
+    return isLetterKey && !showLetterHintSymbols
+}
+
 internal fun applyLetterDisplayCase(
     text: String,
     isLetterKey: Boolean,
@@ -257,6 +279,9 @@ fun KeyboardLayout(
     var showLetterHintSymbols by remember {
         mutableStateOf(SettingsPreferences.showLetterHintSymbols(context))
     }
+    var hideKeySymbols by remember {
+        mutableStateOf(SettingsPreferences.isKeySymbolsHidden(context))
+    }
     var showDoublePinyinFinals by remember {
         mutableStateOf(SettingsPreferences.showDoublePinyinFinals(context))
     }
@@ -291,6 +316,8 @@ fun KeyboardLayout(
                             SettingsPreferences.isLandscapeSplitKeyboardEnabled(context)
                     "show_letter_hint_symbols" ->
                         showLetterHintSymbols = SettingsPreferences.showLetterHintSymbols(context)
+                    SettingsPreferences.KEY_HIDE_KEY_SYMBOLS ->
+                        hideKeySymbols = SettingsPreferences.isKeySymbolsHidden(context)
                     "show_double_pinyin_finals" ->
                         showDoublePinyinFinals = SettingsPreferences.showDoublePinyinFinals(context)
                     SettingsPreferences.KEY_GLIDE_TYPING ->
@@ -429,6 +456,7 @@ fun KeyboardLayout(
 
     CompositionLocalProvider(
         LocalShowLetterHintSymbols provides showLetterHintSymbols,
+        LocalHideKeySymbols provides hideKeySymbols,
         LocalDoublePinyinFinals provides doublePinyinFinals,
         LocalSemicolonFinal provides semicolonFinal,
         LocalLetterCaseSetting provides letterCaseSetting,
@@ -1667,6 +1695,14 @@ private fun DeleteCell(env: QwertyRowEnv, modifier: Modifier) {
     val delDown = delBinding?.swipeDown ?: KeyAction(GestureAction.UNDO_CLEAR, label = tr(R.string.s_xiahuachehui))
     val delLeft = delBinding?.swipeLeft ?: KeyAction(GestureAction.COMMAND, "clear_composition")
     val delRight = delBinding?.swipeRight ?: KeyAction(GestureAction.COMMAND, "clear_composition")
+    val hideDeleteCornerHint = shouldHideCornerHint(
+        key = "delete",
+        cornerHint = delUp.label,
+        hideMainLabel = false,
+        hasDoublePinyinFinal = false,
+        showLetterHintSymbols = false,
+        hideKeySymbols = LocalHideKeySymbols.current,
+    )
     // 记录退格键的真实矩形：候选展开页要把删除键摆到同一位置（各布局行数不同，
     // 26 键在第 3 行、14/17/18 键在最底行，只能实测，不能按权重推算）
     val cellModifier = modifier.onGloballyPositioned {
@@ -1679,7 +1715,7 @@ private fun DeleteCell(env: QwertyRowEnv, modifier: Modifier) {
         iconColor = env.specialKeyTextColor,
         modifier = cellModifier,
         a11yDescription = tr(R.string.s_tuige),
-        swipeText = delRight.label.ifEmpty { tr(R.string.s_qingkong) },
+        swipeText = if (hideDeleteCornerHint) null else delRight.label.ifEmpty { tr(R.string.s_qingkong) },
         onSwipe = { invokeKeyAction(delRight, env.onKeyPress, env.onCommitText, env.onGestureAction) },
         onLongClick = { invokeKeyAction(delLong, env.onKeyPress, env.onCommitText, env.onGestureAction) },
         onPress = { env.onKeyPressDown?.invoke("delete") },
@@ -1759,7 +1795,15 @@ private fun CommaCell(env: QwertyRowEnv, modifier: Modifier) {
         ?: k2SwipeUpRaw?.label?.takeIf { it.isNotEmpty() }
     val k2SwipeUpDisplay = k2SwipeUpRaw?.display ?: DisplayMode.BOTH
     val k2SwipeUpBubble = k2SwipeUpRaw?.bubble ?: true
-    val k2SwipeUpKeyLabel = if (k2SwipeUpDisplay == DisplayMode.BUBBLE) "" else k2SwipeUpLabel
+    val hideKeySymbolsForComma = LocalHideKeySymbols.current
+    val k2SwipeUpKeyLabel = if (k2SwipeUpDisplay == DisplayMode.BUBBLE || shouldHideCornerHint(
+            key = "comma",
+            cornerHint = k2SwipeUpLabel,
+            hideMainLabel = false,
+            hasDoublePinyinFinal = false,
+            showLetterHintSymbols = false,
+            hideKeySymbols = hideKeySymbolsForComma,
+        )) "" else k2SwipeUpLabel
     val k2SwipeUpText = if (k2SwipeUpBubble) k2SwipeUpLabel else null
     val k2SwipeUpCommitValue = k2SwipeUpValue
     val k2SwipeDownRaw = k2KeyGesture?.swipeDown
@@ -1937,7 +1981,15 @@ private fun EarthCell(env: QwertyRowEnv, modifier: Modifier) {
         ?: k4SwipeUpRaw?.label?.takeIf { it.isNotEmpty() }
     val k4SwipeUpDisplay = k4SwipeUpRaw?.display ?: DisplayMode.BOTH
     val k4SwipeUpBubble = k4SwipeUpRaw?.bubble ?: true
-    val k4SwipeUpKeyLabel = if (k4SwipeUpDisplay == DisplayMode.BUBBLE) "" else k4SwipeUpLabel.takeIf { it.isNotEmpty() }
+    val hideKeySymbolsForEarth = LocalHideKeySymbols.current
+    val k4SwipeUpKeyLabel = if (k4SwipeUpDisplay == DisplayMode.BUBBLE || shouldHideCornerHint(
+            key = "earth",
+            cornerHint = k4SwipeUpLabel,
+            hideMainLabel = false,
+            hasDoublePinyinFinal = false,
+            showLetterHintSymbols = false,
+            hideKeySymbols = hideKeySymbolsForEarth,
+        )) "" else k4SwipeUpLabel.takeIf { it.isNotEmpty() }
     val k4SwipeUpText = if (k4SwipeUpBubble) k4SwipeUpLabel.takeIf { it.isNotEmpty() } else null
     val k4SwipeDownRaw = k4KeyGesture?.swipeDown
     val k4SwipeDownLabel = k4SwipeDownRaw?.label?.takeIf { it.isNotEmpty() }
@@ -2185,6 +2237,7 @@ fun KeyboardRowWithConfig(
     val localGboardHints = SettingsPreferences.getSymbolHintStyle(context) ==
         SettingsPreferences.SYMBOL_HINT_GBOARD
     val showLetterHintSymbols = LocalShowLetterHintSymbols.current
+    val hideKeySymbols = LocalHideKeySymbols.current
     val doublePinyinFinals = LocalDoublePinyinFinals.current
     val letterCase = LocalLetterCaseSetting.current
     keys.forEachIndexed { index, key ->
@@ -2283,14 +2336,19 @@ fun KeyboardRowWithConfig(
             }
             // 隐藏键面字符：只影响字符键主标签，功能键图标/回车图标不受影响。
             val hideMainLabel = hideKeyLabels && key.any { it.isLetterOrDigit() }
-            // 只隐藏字母键上方的符号角标；数字行、功能键不受这个开关影响。
+            // 「符号不显示」开启时只保留数字角标，其余提示隐藏；「字母上方符号」关闭时仅隐藏字母键角标。
             val finalHint = if (doublePinyinFinals.isNotEmpty() && key.length == 1 && key[0].isLetter()) {
                 doublePinyinFinals[key[0].lowercaseChar()].orEmpty()
             } else null
             val effectiveCornerHint = finalHint ?: cornerHintLabel
-            // 合并键（18键 "we"/"rt" 等，length=2）同样算字母键，受「字母上方符号」开关控制
-            val hideLetterCornerHint = finalHint == null && key.length in 1..2 && key.all { it.isLetter() } && !showLetterHintSymbols
-            val hideCornerHint = hideMainLabel || hideLetterCornerHint
+            val hideCornerHint = shouldHideCornerHint(
+                key = key,
+                cornerHint = cornerHintLabel,
+                hideMainLabel = hideMainLabel,
+                hasDoublePinyinFinal = finalHint != null,
+                showLetterHintSymbols = showLetterHintSymbols,
+                hideKeySymbols = hideKeySymbols,
+            )
             // 键面大小写：大写固定 / 小写固定 / 小写跟随 Shift（默认）。
             // 合并键（"qw"）同样算字母键：键面大小写设置要作用到它们身上
         val isLetterKey = key.length in 1..2 && key.all { it.isLetter() }

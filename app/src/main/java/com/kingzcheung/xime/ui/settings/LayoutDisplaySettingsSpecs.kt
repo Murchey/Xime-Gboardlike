@@ -133,6 +133,12 @@ object LayoutDisplaySettingsSpecs {
             default = true,
         ),
         SettingSpec.Switch(
+            key = SettingsPreferences.KEY_HIDE_KEY_SYMBOLS,
+            titleRes = R.string.s_fuhaobuxianshi,
+            descriptionRes = R.string.s_fuhaobuxianshi_fu,
+            default = false,
+        ),
+        SettingSpec.Switch(
             key = SettingsPreferences.KEY_WUBI_CHAINED_INPUT,
             titleRes = R.string.s_wubi_lianda,
             descriptionRes = R.string.s_wubi_lianda_fu,
