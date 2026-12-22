@@ -5,6 +5,7 @@ import android.content.Context
 import android.util.Log
 import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.settings.BuiltinPackages
+import com.kingzcheung.xime.settings.CompressedAssets
 import com.kingzcheung.xime.settings.GridSchemaGenerator
 import com.kingzcheung.xime.settings.GridSchemaInstaller
 import com.kingzcheung.xime.settings.BuiltinSeedState
@@ -623,6 +624,23 @@ object RimeConfigHelper {
         }
     }
 
+    /** 当前 APK 的 versionCode；取不到时返回 0。 */
+    internal fun appVersionCode(context: Context): Int = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
+    }.getOrDefault(0)
+
+    /**
+     * 启动初始化是否需要自动执行部署：未部署、产物不完整，或 APK 版本已升级。
+     * 升级后不能因为旧版 deploymentDone/hash 仍有效就跳过，否则用户需手动点「重新部署」。
+     */
+    internal fun needsDeploymentOnInit(
+        deploymentDone: Boolean,
+        deploymentComplete: Boolean,
+        appVersionCode: Int,
+        deployedVersionCode: Int,
+    ): Boolean = !deploymentDone || !deploymentComplete ||
+        (appVersionCode > 0 && deployedVersionCode != appVersionCode)
+
     fun isDeploymentComplete(context: Context): Boolean {
         val rimeDir = SchemaManager.getRimeDir(context)
         val buildDir = File(rimeDir, "build")
@@ -670,11 +688,6 @@ object RimeConfigHelper {
             }
         }
     }
-
-    /** 当前 APK 的 versionCode；取不到时返回 0（不参与升级判定）。 */
-    private fun appVersionCode(context: Context): Int = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
-    }.getOrDefault(0)
 
     private fun computeDeploymentHash(context: Context): String {
         val rimeDir = SchemaManager.getRimeDir(context)
@@ -748,7 +761,7 @@ object RimeConfigHelper {
      * 不会触发全量资产复制，因此这里单独补齐。
      *
      * 只补缺失文件，不覆盖用户自有数据（方案包可能自带更新的词典）；
-     * 我们的资产是文本词典（`*.txt` + `*.json`），因此按扩展名白名单放行而非只认 ocd2。
+     * 资产包含 json、ocd2 与 emoji.txt，按扩展名白名单放行。
      *
      * @return 本次补齐的文件数。
      */
@@ -966,24 +979,26 @@ object RimeConfigHelper {
             val assetPath = if (assetSub.isEmpty()) ASSETS_RIME_DIR else "$ASSETS_RIME_DIR/$assetSub"
             for (fileName in context.assets.list(assetPath) ?: return) {
                 val childAsset = if (assetSub.isEmpty()) fileName else "$assetSub/$fileName"
-                val childTarget = File(targetSub, fileName)
+                val logicalName = CompressedAssets.logicalName(fileName)
+                val childTarget = File(targetSub, logicalName)
                 val subFiles = context.assets.list("$ASSETS_RIME_DIR/$childAsset")
                 if (!subFiles.isNullOrEmpty()) {
                     childTarget.mkdirs()
                     sync(childAsset, childTarget)
                 } else if (
-                    fileName.endsWith(".yaml") || fileName.endsWith(".lua") ||
-                    fileName.endsWith(".txt") || fileName.endsWith(".json") ||
-                    fileName.endsWith(".db")
+                    logicalName.endsWith(".yaml") || logicalName.endsWith(".lua") ||
+                    logicalName.endsWith(".txt") || logicalName.endsWith(".json") ||
+                    logicalName.endsWith(".db")
                 ) {
-                    if (BuiltinPackages.packageFor(childAsset) in disabled) continue
+                    val logicalAsset = CompressedAssets.logicalName(childAsset)
+                    if (BuiltinPackages.packageFor(logicalAsset) in disabled) continue
                     // *.custom.yaml 是补丁层文件（用户定制 + app 运行时写入：
                     // setEnabledSchemas 的启用列表、DoEnsureT9SchemaPatches 的
                     // T9 注入与个人词库 packs），覆盖会抹掉用户配置与第三方方案——
                     // 一律排除出默认覆盖范围
-                    if (fileName.endsWith(".custom.yaml")) continue
+                    if (logicalName.endsWith(".custom.yaml")) continue
                     // 共享预设正被方案包覆盖：保留第三方内容
-                    if (assetSub.isEmpty() && SharedPresetOverrides.hasActiveOverride(context, fileName)) continue
+                    if (assetSub.isEmpty() && SharedPresetOverrides.hasActiveOverride(context, logicalName)) continue
                     if (!childTarget.exists() || !assetContentEquals(context, "$ASSETS_RIME_DIR/$childAsset", childTarget)) {
                         copyAssetFile(context, "$ASSETS_RIME_DIR/$childAsset", childTarget)
                         updated++
@@ -1295,10 +1310,10 @@ object RimeConfigHelper {
         return missing
     }
 
-    /** assets 文件与本地文件内容逐块比对（流式，避免大词典整读进内存）。 */
+    /** assets 文件（.xz 透明解压）与本地文件内容逐块比对（流式，避免大词典整读进内存）。 */
     private fun assetContentEquals(context: Context, assetPath: String, target: File): Boolean {
         return try {
-            context.assets.open(assetPath).use { assetStream ->
+            CompressedAssets.open(context, assetPath).use { assetStream ->
                 java.io.FileInputStream(target).use { fileStream ->
                     val assetBuf = ByteArray(BUFFER_SIZE)
                     val fileBuf = ByteArray(BUFFER_SIZE)
@@ -1337,8 +1352,10 @@ object RimeConfigHelper {
         
         for (fileName in files) {
             val fullAssetPath = "$assetPath/$fileName"
-            val targetFile = File(targetDir, fileName)
-            val relPath = if (relativePath.isEmpty()) fileName else "$relativePath/$fileName"
+            // .xz 资产写入 rime 目录时使用逻辑文件名（去掉 .xz）并透明解压。
+            val logicalName = CompressedAssets.logicalName(fileName)
+            val targetFile = File(targetDir, logicalName)
+            val relPath = if (relativePath.isEmpty()) logicalName else "$relativePath/$logicalName"
             
             try {
                 val subFiles = context.assets.list(fullAssetPath)
@@ -1350,11 +1367,11 @@ object RimeConfigHelper {
                         copiedAny = true
                     }
                 } else if (
-                    fileName.endsWith(".yaml") || fileName.endsWith(".lua") ||
-                    fileName.endsWith(".txt") || fileName.endsWith(".json") ||
-                    fileName.endsWith(".db")
+                    logicalName.endsWith(".yaml") || logicalName.endsWith(".lua") ||
+                    logicalName.endsWith(".txt") || logicalName.endsWith(".json") ||
+                    logicalName.endsWith(".db")
                 ) {
-                    // 除 yaml/lua 外，OpenCC 词典（.txt/.json）与 lua 数据（.db）也必须随
+                    // 除 yaml/lua 外，OpenCC 词典（.txt/.json/.ocd2）与 lua 数据（.db）也必须随
                     // assets 同步到用户 rime 目录，否则 simplifier 找不到 s2t.json/词典，
                     // 简繁切换会静默失效。
                     if (BuiltinPackages.packageFor(relPath) in disabled) continue
@@ -1380,7 +1397,7 @@ object RimeConfigHelper {
             }
 
             targetFile.parentFile?.mkdirs()
-            context.assets.open(assetPath).use { input ->
+            CompressedAssets.open(context, assetPath).use { input ->
                 FileOutputStream(targetFile).use { output ->
                     input.copyTo(output)
                 }

@@ -29,7 +29,7 @@ object BundledResources {
     /**
      * 随包资源清单：资产路径 → 运行时目标文件。
      *
-     * - 语法模型：`assets/gram/XimeGboard.gram` → rime 目录；沿用旧版 gram，不随包神经重排权重。
+     * - 语法模型：`assets/gram/XimeGboard.gram.xz` → rime 目录（透明解压）；沿用旧版 gram，不随包神经重排权重。
      * - 手写模型：`assets/models/ochwpro/` → `files/models/ochwpro/`。MNN 权重只有 2.2MB，
      *   随包分发后首次安装即可用，不用再让用户自己去下载（否则手写方案点进去是空白画板）；
      * - 联想模型仍不随包（体积 23MB+），需自行下载/导入。
@@ -40,7 +40,7 @@ object BundledResources {
         val rimeDir = SchemaManager.getRimeDir(context)
         val handwritingDir = com.kingzcheung.xime.model.ModelStorage.getModelDir(context, HANDWRITING_MODEL_ID)
         return listOf(
-            "gram/${GramBundledModel.FILE_NAME}" to File(rimeDir, GramBundledModel.FILE_NAME),
+            GramBundledModel.ASSET_PATH to File(rimeDir, GramBundledModel.FILE_NAME),
             "models/$HANDWRITING_MODEL_ID/ochwpro.mnn" to
                 File(handwritingDir, com.kingzcheung.xime.model.ModelStorage.HANDWRITING_MODEL_FILE),
             "models/$HANDWRITING_MODEL_ID/char_index.json" to File(handwritingDir, "char_index.json"),
@@ -156,7 +156,7 @@ object BundledResources {
         if (parent != null && !parent.exists()) parent.mkdirs()
         val tmp = File(target.parentFile, target.name + ".tmp")
         val digest = MessageDigest.getInstance("SHA-256")
-        context.assets.open(asset).use { input ->
+        CompressedAssets.open(context, asset).use { input ->
             FileOutputStream(tmp).use { output ->
                 val buf = ByteArray(64 * 1024)
                 while (true) {

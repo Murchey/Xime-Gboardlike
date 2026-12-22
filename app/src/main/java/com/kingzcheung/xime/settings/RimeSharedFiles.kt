@@ -14,8 +14,8 @@ object RimeSharedFiles {
         val entries = context.assets.list(ASSETS_RIME_DIR) ?: return emptySet()
         return entries.filter { entry ->
             val isDir = (context.assets.list("$ASSETS_RIME_DIR/$entry") ?: emptyArray()).isNotEmpty()
-            isSharedEntry(entry, isDir)
-        }.toSet()
+            isSharedEntry(CompressedAssets.logicalName(entry), isDir)
+        }.mapTo(mutableSetOf()) { CompressedAssets.logicalName(it) }
     }
 
     /**
@@ -44,7 +44,9 @@ object RimeSharedFiles {
         // 注册表里的路径是**相对 rime 目录**的（`symbols.yaml`、`cn_dicts/base.dict.yaml`），
         // 必须去掉 "rime/" 前缀，否则一个都匹配不上（曾因此误清空整个注册表）
         val prefix = "$ASSETS_RIME_DIR/"
-        return result.mapTo(mutableSetOf()) { it.removePrefix(prefix) }
+        return result.mapTo(mutableSetOf()) {
+            CompressedAssets.logicalName(it.removePrefix(prefix))
+        }
     }
 
     /**

@@ -1238,7 +1238,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
                 // 检查词库是否已部署（deploymentDone 标记 + 部署 hash 一致）
                 val deploymentDone = SettingsPreferences.isDeploymentDone(this@XimeInputMethodService)
-                val needsDeployment = !deploymentDone || !RimeConfigHelper.isDeploymentComplete(this@XimeInputMethodService)
+                // 升级 APK 后即使旧产物仍完整、hash 未变，也必须自动补部署检查，不能要求用户手动重新部署。
+                val needsDeployment = RimeConfigHelper.needsDeploymentOnInit(
+                    deploymentDone = deploymentDone,
+                    deploymentComplete = RimeConfigHelper.isDeploymentComplete(this@XimeInputMethodService),
+                    appVersionCode = RimeConfigHelper.appVersionCode(this@XimeInputMethodService),
+                    deployedVersionCode = SettingsPreferences.getDeployedVersionCode(this@XimeInputMethodService),
+                )
 
                 if (needsDeployment) {
                     // 统一部署入口（进程内互斥，hash 一致时内部跳过）。

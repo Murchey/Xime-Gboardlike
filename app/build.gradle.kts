@@ -1,6 +1,19 @@
 import com.android.build.gradle.internal.api.BaseVariantOutputImpl
+import org.tukaani.xz.LZMA2Options
+import org.tukaani.xz.XZOutputStream
 import java.util.Base64
 import java.util.Properties
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        // 构建期把词典/语法模型压成 xz；与运行期解压库保持同一版本。
+        classpath("org.tukaani:xz:1.13")
+    }
+}
 
 plugins {
     alias(libs.plugins.android.application)
@@ -33,6 +46,30 @@ val prepareUpstreamAssets = tasks.register<PrepareUpstreamAssets>("prepareUpstre
         target.deleteRecursively()
         baseDir.asFile.copyRecursively(target, overwrite = true)
         overlayDir.asFile.copyRecursively(target, overwrite = true)
+        // s2t 已改指向上游 .ocd2；原始简繁大文本不再随 APK 分发（emoji.txt/others.txt 仍被 emoji 配置使用）。
+        listOf("rime/opencc/STPhrases.txt", "rime/opencc/STCharacters.txt").forEach { rel ->
+            val excluded = File(target, rel)
+            if (excluded.exists()) check(excluded.delete()) { "Unable to exclude raw OpenCC asset: $rel" }
+        }
+        // 大体积核心资产以 xz 随包分发，运行期按逻辑文件名透明解压；
+        // 原始 YAML/.gram 保留在源码中，APK 只带压缩产物。
+        val compressedAssets = listOf(
+            "rime/cn_dicts/base.dict.yaml",
+            "rime/cn_dicts/ext.dict.yaml",
+            "rime/cn_dicts/tencent.dict.yaml",
+            "gram/XimeGboard.gram",
+        )
+        for (rel in compressedAssets) {
+            val raw = File(target, rel)
+            if (!raw.isFile) continue
+            val xz = File(target, "$rel.xz")
+            raw.inputStream().use { input ->
+                XZOutputStream(xz.outputStream().buffered(), LZMA2Options(6)).use { output ->
+                    input.copyTo(output)
+                }
+            }
+            check(raw.delete()) { "Unable to remove raw asset after xz compression: $rel" }
+        }
     }
 }
 
@@ -305,6 +342,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp-sse:5.4.0")
     // Apache Commons Compress for tar.bz2 extraction
     implementation("org.apache.commons:commons-compress:1.28.0")
+    // XZ 透明解压（核心 Rime 词典与内置语法模型 .xz）
+    implementation("org.tukaani:xz:1.13")
 
     // Kaml for YAML parsing
     implementation(libs.kaml)

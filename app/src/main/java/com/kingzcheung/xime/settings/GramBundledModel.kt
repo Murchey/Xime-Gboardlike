@@ -13,7 +13,7 @@ import java.io.File
  */
 object GramBundledModel {
     private const val TAG = "GramBundledModel"
-    private const val ASSET_PATH = "gram/XimeGboard.gram"
+    internal const val ASSET_PATH = "gram/XimeGboard.gram.xz"
     const val FILE_NAME = "XimeGboard.gram"
     const val LANGUAGE = "XimeGboard"
 
@@ -34,7 +34,7 @@ object GramBundledModel {
     private fun copyAsset(context: Context, dir: File, target: File): Boolean = try {
         if (!dir.exists()) dir.mkdirs()
         val tmp = File(dir, "$FILE_NAME.tmp")
-        context.assets.open(ASSET_PATH).use { input ->
+        CompressedAssets.open(context, ASSET_PATH).use { input ->
             tmp.outputStream().use { output -> input.copyTo(output) }
         }
         if (!GramImporter.isGramFile(tmp)) {
