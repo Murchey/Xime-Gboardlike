@@ -234,9 +234,11 @@ class XimeApplication : Application(), ImageLoaderFactory {
                 // 老版本只写了 2 个 key：升级后补齐全部调参（幂等，仅版本变化时写）
                 com.kingzcheung.xime.settings.GramActivation.ensureProfileMigrated(this@XimeApplication)
 
-                // 首次安装/升级后静默编译词库。ensureDeployment 内部带互斥且 hash 一致时跳过，
-                // 统一负责 deploymentDone/hash 状态，避免与输入法服务的初始化重复触发全量编译。
-                RimeConfigHelper.ensureDeployment(this@XimeApplication)
+                // 仅首次安装时后台准备词库；APK 升级不再自动重部署用户方案，改由升级提示引导手动部署。
+                if (!RimeConfigHelper.isUpgradePending(this@XimeApplication)) {
+                    RimeConfigHelper.ensureDeployment(this@XimeApplication)
+                }
+
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to pre-initialize Rime engine", e)
             }

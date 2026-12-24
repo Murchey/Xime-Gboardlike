@@ -38,4 +38,25 @@ class RimeOpenccAssetsTest {
         assertTrue(File(baseDir, "emoji.txt").isFile)
         assertTrue(File(baseDir, "others.txt").isFile)
     }
+
+    @Test
+    fun `台湾与澳门字形配置及依赖随资产分发`() {
+        val expected = mapOf(
+            "s2hk.json" to listOf("Hong Kong", "HKVariants.ocd2", "HKVariantsPhrases.ocd2"),
+            "s2tw.json" to listOf("Taiwan", "TWVariants.txt", "TWVariantsPhrases.txt"),
+            "s2mo.json" to listOf("Macau", "MOVariants.txt", "HKVariants.ocd2"),
+        )
+        for ((name, needles) in expected) {
+            val config = File(overlayDir, name)
+            assertTrue("缺少 $name", config.isFile)
+            val text = config.readText()
+            for (needle in needles) assertTrue("$name 缺少 $needle", text.contains(needle))
+            val files = Regex("\"file\"\\s*:\\s*\"([^\"]+)\"").findAll(text).map { it.groupValues[1] }
+            for (file in files) {
+                val present = File(overlayDir, file).isFile || File(baseDir, file).isFile ||
+                    File("src/main/assets-upstream/rime/opencc", file).isFile
+                assertTrue("$name 引用了缺失的 $file", present)
+            }
+        }
+    }
 }

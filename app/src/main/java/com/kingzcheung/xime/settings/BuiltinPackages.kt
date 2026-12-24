@@ -13,6 +13,17 @@ object BuiltinPackages {
 
     fun isBuiltin(packageId: String): Boolean = packageId in ALL
 
+    /** 当前方案是否由 app 内置；第三方导入方案不受内置字形补丁自动覆盖。 */
+    fun isBuiltinSchema(schemaId: String): Boolean =
+        schemaId == "rime_ice" ||
+            schemaId.startsWith("double_pinyin") ||
+            schemaId.startsWith("wubi86") ||
+            schemaId.startsWith("wubi98") ||
+            schemaId.startsWith("pinyin_simp") ||
+            schemaId.startsWith("t9_") ||
+            schemaId == "english" ||
+            schemaId == "handwriting"
+
     /** 包版本从代表方案的 version 字段读取；shared 无版本。 */
     fun versionSchema(packageId: String): String? = when (packageId) {
         RIME_ICE -> "rime_ice"

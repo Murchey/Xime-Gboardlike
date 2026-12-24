@@ -3,6 +3,7 @@ package com.kingzcheung.xime.settings
 import com.charleskorn.kaml.YamlList
 import com.charleskorn.kaml.YamlMap
 import com.charleskorn.kaml.YamlScalar
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -63,8 +64,9 @@ class BuiltinSchemaFullShapeDefaultTest {
     }
 
     @Test
-    fun `t9 继承 rime_ice 的半角默认`() {
-        val t9 = mergedSchemaFiles().first { it.name == "t9.schema.yaml" }
-        assertTrue(t9.readText().contains("__include: rime_ice.schema.yaml:/"))
+    fun `九键只内置独立可部署的拼音九键方案`() {
+        val files = mergedSchemaFiles()
+        assertTrue(files.any { it.name == "t9_pinyin.schema.yaml" })
+        assertFalse(files.any { it.name == "t9.schema.yaml" })
     }
 }

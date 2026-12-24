@@ -47,6 +47,11 @@ private const val KEY_DEPLOYED_VERSION_CODE = "deployed_version_code"
     const val KEY_ENGLISH_SUGGESTIONS_ENABLED = "english_suggestions_enabled"
     const val KEY_ENGLISH_SPACE_AFTER_SELECTION = "english_space_after_selection"
     const val KEY_ENGLISH_SPACE_AFTER_PUNCTUATION = "english_space_after_punctuation"
+    const val KEY_TRADITIONAL_VARIANT = "traditional_variant"
+    const val KEY_TRADITIONAL_FORCE_REPLACE = "traditional_force_replace"
+    const val TRADITIONAL_VARIANT_HK = "hk"
+    const val TRADITIONAL_VARIANT_TW = "tw"
+    const val TRADITIONAL_VARIANT_MO = "mo"
 
     /** 符号提示风格已改、等待重建输入视图。 */
     private const val KEY_SYMBOL_HINT_PENDING = "symbol_hint_pending"
@@ -1001,6 +1006,21 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
 
     fun isEnglishSpaceAfterPunctuationEnabled(context: Context): Boolean =
         getPrefs(context).getBoolean(KEY_ENGLISH_SPACE_AFTER_PUNCTUATION, false)
+
+    fun getTraditionalVariant(context: Context): String {
+        val saved = getPrefs(context).getString(KEY_TRADITIONAL_VARIANT, TRADITIONAL_VARIANT_HK)
+        return if (saved == TRADITIONAL_VARIANT_TW || saved == TRADITIONAL_VARIANT_MO) saved else TRADITIONAL_VARIANT_HK
+    }
+
+    fun isTraditionalForceReplaceEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_TRADITIONAL_FORCE_REPLACE, false)
+
+    fun getUpgradeRedeployNoticeShownVersion(context: Context): Int =
+        getPrefs(context).getInt("upgrade_redeploy_notice_shown_version", 0)
+
+    fun setUpgradeRedeployNoticeShownVersion(context: Context, versionCode: Int) {
+        getPrefs(context).edit().putInt("upgrade_redeploy_notice_shown_version", versionCode).apply()
+    }
     
     // ── 键盘布局预设（设置 → 布局与显示 → 键盘布局设置） ──
 

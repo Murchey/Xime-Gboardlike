@@ -164,6 +164,22 @@ class DefaultPreferencesTest {
     }
 
     @Test
+    fun `繁体字形默认香港且支持三地选择与强制替换开关`() {
+        val prefs = FakePrefs()
+        val context = context(prefs)
+        assertEquals(SettingsPreferences.TRADITIONAL_VARIANT_HK, SettingsPreferences.getTraditionalVariant(context))
+        assertFalse(SettingsPreferences.isTraditionalForceReplaceEnabled(context))
+        for (variant in listOf(SettingsPreferences.TRADITIONAL_VARIANT_TW, SettingsPreferences.TRADITIONAL_VARIANT_MO)) {
+            prefs.values[SettingsPreferences.KEY_TRADITIONAL_VARIANT] = variant
+            assertEquals(variant, SettingsPreferences.getTraditionalVariant(context))
+        }
+        prefs.values[SettingsPreferences.KEY_TRADITIONAL_VARIANT] = "unknown"
+        assertEquals(SettingsPreferences.TRADITIONAL_VARIANT_HK, SettingsPreferences.getTraditionalVariant(context))
+        prefs.values[SettingsPreferences.KEY_TRADITIONAL_FORCE_REPLACE] = true
+        assertTrue(SettingsPreferences.isTraditionalForceReplaceEnabled(context))
+    }
+
+    @Test
     fun `英文建议独立于中文联想且自动空格默认关闭`() {
         val prefs = FakePrefs()
         val context = context(prefs)

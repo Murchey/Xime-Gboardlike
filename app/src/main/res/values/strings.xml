@@ -1393,6 +1393,24 @@
     <string name="s_english_space_after_selection_fu">在文本末尾选中英文词时补一个空格，也适用于中文方案中的英文候选。</string>
     <string name="s_english_space_after_punctuation">英文标点后自动加空格</string>
     <string name="s_english_space_after_punctuation_fu">英文直输时，在常用英文标点后的下一个字母前补空格。</string>
+    <string name="s_traditional_variant">繁体字形标准</string>
+    <string name="s_traditional_variant_fu">选择繁体输出采用的字形标准。内置方案自动适配；第三方方案需开启下方实验性开关，更改后会询问是否立即重新部署。</string>
+    <string name="s_traditional_variant_hk">香港标准</string>
+    <string name="s_traditional_variant_tw">台湾标准</string>
+    <string name="s_traditional_variant_mo">澳门标准</string>
+    <string name="s_traditional_force_replace">强制替换方案内置繁简转换（实验性）</string>
+    <string name="s_traditional_force_replace_fu">仅第三方方案可用：用上方所选繁体字形替换方案自带的简繁转换。可能会导致方案错乱等问题，请确认了解风险后再开启。</string>
+    <string name="s_traditional_redeploy_title">是否立即重新部署？</string>
+    <string name="s_traditional_redeploy_message">繁体字形设置已保存。重新部署输入方案后设置才会生效，现在开始重新部署吗？</string>
+    <string name="s_traditional_redeploy_confirm">开始重新部署</string>
+    <string name="s_traditional_redeploy_cancel">暂不部署</string>
+    <string name="s_traditional_redeploy_progress">正在重新部署输入方案，请稍候…</string>
+    <string name="s_traditional_redeploy_done">方案重新部署完成</string>
+    <string name="s_traditional_redeploy_failed">方案部署失败，请稍后重试</string>
+    <string name="s_upgrade_redeploy_title">应用已更新，请重新部署输入方案</string>
+    <string name="s_upgrade_redeploy_message">为避免升级时自动部署导致应用崩溃，本次更新不会自动重新部署方案。请前往「设置 → 输入方案」点击「部署方案」，重新部署你正在使用的方案（包括自己的方案）。</string>
+    <string name="s_go_deploy_now">前往部署方案</string>
+    <string name="s_redeploy_later">稍后</string>
     <string name="s_xuanzemoban">选择配色模板</string>
     <string name="s_xuanzemoban_shuoming">选择一套内置主题作为起点，再调整颜色。</string>
     <!-- 语音识别：引擎选择与内置在线配置 -->
@@ -1852,7 +1870,7 @@
     <string name="s_setup_scheme_wubi_desc">五笔字根输入，码长短、重码少</string>
     <string name="s_setup_scheme_pinyin">拼音</string>
     <string name="s_setup_scheme_pinyin_desc">全拼输入，支持简拼、智能纠错与联想</string>
-    <string name="s_setup_scheme_t9">九键拼音</string>
+    <string name="s_setup_scheme_t9">拼音九键</string>
     <string name="s_setup_scheme_t9_desc">九宫格数字键，适合单手输入</string>
     <string name="s_setup_scheme_custom">我自己选</string>
     <string name="s_setup_scheme_custom_desc">前往方案管理，手动挑选输入方案</string>

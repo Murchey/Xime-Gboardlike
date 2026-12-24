@@ -1,6 +1,8 @@
 package com.kingzcheung.xime.ui.settings
 
+import android.content.Context
 import com.kingzcheung.xime.R
+import com.kingzcheung.xime.settings.BuiltinPackages
 import com.kingzcheung.xime.settings.BottomBarAction
 import com.kingzcheung.xime.settings.DoublePinyinFinals
 import com.kingzcheung.xime.settings.SettingsPreferences
@@ -35,6 +37,29 @@ object LayoutDisplaySettingsSpecs {
             titleRes = R.string.s_english_space_after_punctuation,
             descriptionRes = R.string.s_english_space_after_punctuation_fu,
             default = false,
+        ),
+    )
+
+    fun traditionalChinese(context: Context): List<SettingSpec> = listOf(
+        SettingSpec.Choice(
+            key = SettingsPreferences.KEY_TRADITIONAL_VARIANT,
+            titleRes = R.string.s_traditional_variant,
+            descriptionRes = R.string.s_traditional_variant_fu,
+            default = SettingsPreferences.TRADITIONAL_VARIANT_HK,
+            options = listOf(
+                ChoiceOption(SettingsPreferences.TRADITIONAL_VARIANT_HK, R.string.s_traditional_variant_hk),
+                ChoiceOption(SettingsPreferences.TRADITIONAL_VARIANT_TW, R.string.s_traditional_variant_tw),
+                ChoiceOption(SettingsPreferences.TRADITIONAL_VARIANT_MO, R.string.s_traditional_variant_mo),
+            ),
+        ),
+        SettingSpec.Switch(
+            key = SettingsPreferences.KEY_TRADITIONAL_FORCE_REPLACE,
+            titleRes = R.string.s_traditional_force_replace,
+            descriptionRes = R.string.s_traditional_force_replace_fu,
+            default = false,
+            visibility = SettingVisibility.whenTrue {
+                !BuiltinPackages.isBuiltinSchema(SettingsPreferences.getCurrentSchema(context))
+            },
         ),
     )
 

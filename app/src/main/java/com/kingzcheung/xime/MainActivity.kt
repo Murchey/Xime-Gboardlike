@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(backupRestored || !SettingsPreferences.isSetupCompleted(context))
             }
             var wizardToSettings by remember { mutableStateOf(false) }
+            var upgradeToSchema by remember { mutableStateOf(false) }
             // 引导页「其他键位」跳转：直接落到键盘布局设置页（qwert / 14 / 17 / 18 键）
             var wizardToLayout by remember { mutableStateOf(false) }
             var darkMode by remember { mutableIntStateOf(SettingsPreferences.getDarkMode(context)) }
@@ -198,13 +199,15 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     } else {
-                        SettingsScreen(
-                            initialRoute = openFragment,
-                            initialPluginId = openPluginId,
-                            onThemeChanged = {
-                                darkMode = SettingsPreferences.getDarkMode(context)
-                            }
-                        )
+                        androidx.compose.runtime.key(upgradeToSchema) {
+                            SettingsScreen(
+                                initialRoute = if (upgradeToSchema) "schema" else openFragment,
+                                initialPluginId = if (upgradeToSchema) null else openPluginId,
+                                onThemeChanged = {
+                                    darkMode = SettingsPreferences.getDarkMode(context)
+                                }
+                            )
+                        }
                     }
 
                     // 进入设置时检测一次新版本：有更新就弹窗，失败静默不影响使用
@@ -270,6 +273,34 @@ class MainActivity : ComponentActivity() {
                                     SettingsPreferences.setNeedsMnnModelNotice(context, false)
                                     showMnnNotice = false
                                 }) { Text(tr(R.string.s_zhidaole)) }
+                            },
+                        )
+                    }
+
+                    // APK 升级不自动重部署用户方案，仅提示一次并引导用户手动部署。
+                    var showUpgradeRedeployNotice by remember {
+                        mutableStateOf(!showWizard && com.kingzcheung.xime.rime.RedeployPromptPolicy.shouldPrompt(context))
+                    }
+                    if (showUpgradeRedeployNotice) {
+                        AlertDialog(
+                            onDismissRequest = {
+                                com.kingzcheung.xime.rime.RedeployPromptPolicy.acknowledge(context)
+                                showUpgradeRedeployNotice = false
+                            },
+                            title = { Text(tr(R.string.s_upgrade_redeploy_title)) },
+                            text = { Text(tr(R.string.s_upgrade_redeploy_message)) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    com.kingzcheung.xime.rime.RedeployPromptPolicy.acknowledge(context)
+                                    showUpgradeRedeployNotice = false
+                                    upgradeToSchema = true
+                                }) { Text(tr(R.string.s_go_deploy_now)) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = {
+                                    com.kingzcheung.xime.rime.RedeployPromptPolicy.acknowledge(context)
+                                    showUpgradeRedeployNotice = false
+                                }) { Text(tr(R.string.s_redeploy_later)) }
                             },
                         )
                     }

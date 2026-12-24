@@ -81,6 +81,9 @@ fun LayoutDisplaySettingsContent(
     }
     // 双拼开关的可见性依赖当前方案
     val layoutSpecsSchema = SettingsPreferences.getCurrentSchema(context)
+    val traditionalScope = rememberCoroutineScope()
+    var showTraditionalRedeployDialog by remember { mutableStateOf(false) }
+    var traditionalRedeploying by remember { mutableStateOf(false) }
 
     // 滑动输入相关选项：点条目在下方自然展开（不是侧边抽屉）
     var glideExpanded by remember { mutableStateOf(false) }
@@ -389,6 +392,23 @@ fun LayoutDisplaySettingsContent(
                         specs = LayoutDisplaySettingsSpecs.englishInput,
                         store = settingsStore,
                     )
+                    DeclarativeSettingItems(
+                        specs = androidx.compose.runtime.remember(context) {
+                            LayoutDisplaySettingsSpecs.traditionalChinese(context.applicationContext)
+                        },
+                        store = settingsStore,
+                        onChange = { spec, _ ->
+                            if (spec.key == SettingsPreferences.KEY_TRADITIONAL_VARIANT ||
+                                spec.key == SettingsPreferences.KEY_TRADITIONAL_FORCE_REPLACE
+                            ) {
+                                val appContext = context.applicationContext
+                                traditionalScope.launch(Dispatchers.IO) {
+                                    com.kingzcheung.xime.rime.TraditionalVariantManager.syncAll(appContext)
+                                }
+                                showTraditionalRedeployDialog = true
+                            }
+                        },
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -606,5 +626,50 @@ fun LayoutDisplaySettingsContent(
                 })
             }
         }
+    }
+
+    if (showTraditionalRedeployDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!traditionalRedeploying) showTraditionalRedeployDialog = false },
+            title = { Text(tr(R.string.s_traditional_redeploy_title)) },
+            text = {
+                Text(
+                    tr(
+                        if (traditionalRedeploying) R.string.s_traditional_redeploy_progress
+                        else R.string.s_traditional_redeploy_message,
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !traditionalRedeploying,
+                    onClick = {
+                        val appContext = context.applicationContext
+                        traditionalRedeploying = true
+                        traditionalScope.launch(Dispatchers.IO) {
+                            val ok = runCatching {
+                                com.kingzcheung.xime.rime.RimeConfigHelper.deployInstalledSchema(appContext)
+                            }.getOrDefault(false)
+                            traditionalScope.launch(Dispatchers.Main) {
+                                traditionalRedeploying = false
+                                showTraditionalRedeployDialog = false
+                                android.widget.Toast.makeText(
+                                    appContext,
+                                    tr(if (ok) R.string.s_traditional_redeploy_done else R.string.s_traditional_redeploy_failed),
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                    },
+                ) { Text(tr(R.string.s_traditional_redeploy_confirm)) }
+            },
+            dismissButton = {
+                if (!traditionalRedeploying) {
+                    TextButton(onClick = { showTraditionalRedeployDialog = false }) {
+                        Text(tr(R.string.s_traditional_redeploy_cancel))
+                    }
+                }
+            },
+        )
     }
 }

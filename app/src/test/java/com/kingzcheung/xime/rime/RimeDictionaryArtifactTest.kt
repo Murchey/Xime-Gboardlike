@@ -151,10 +151,11 @@ class RimeDictionaryArtifactTest {
         assertNull(ice.prism)
         assertTrue(ice.scriptTranslator)
 
-        val t9 = RimeConfigHelper.schemaArtifactNeeds(rimeDir, "t9")
-        assertEquals("rime_ice", t9.dictionary)
-        assertEquals("t9", t9.prism)
+        val t9 = RimeConfigHelper.schemaArtifactNeeds(rimeDir, "t9_pinyin")
+        assertEquals("pinyin_simp", t9.dictionary)
+        assertEquals("t9_pinyin", t9.prism)
         assertTrue(t9.scriptTranslator)
+        assertFalse(File(rimeDir, "t9.schema.yaml").exists())
 
         val wubi = RimeConfigHelper.schemaArtifactNeeds(rimeDir, "wubi86")
         assertEquals("wubi86", wubi.dictionary)

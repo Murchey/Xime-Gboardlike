@@ -52,9 +52,7 @@ object RimeSharedFiles {
     /**
      * 被其他方案用 `__include` / `import_tables` 引用的**预设**方案与词表。
      *
-     * 它们自身不作为独立方案启用，但缺了会让依赖方编译失败：`t9.schema.yaml` 首行就是
-     * `__include: rime_ice.schema.yaml:/`，一旦 rime_ice 丢失，九键就再也部署不出来
-     * （实测现象：t9 在 schema_list 里，但 build/ 永远没有产物）。
+     * 它们自身不作为独立方案启用，但缺了会让依赖它们的方案编译失败。
      * 因此这几个必须当作共享预设文件参与缺失修复。
      */
     private val INCLUDE_PRESET_FILES = setOf(

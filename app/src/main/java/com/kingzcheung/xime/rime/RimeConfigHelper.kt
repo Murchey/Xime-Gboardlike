@@ -150,6 +150,8 @@ object RimeConfigHelper {
         // （表现为加载方案后闪退/无响应，随后所有按键"吞拼音"）。部署前先自愈。
         // 注意顺序：必须在 assets 覆盖/补建之后再执行，否则会把自己写的补丁冲掉。
         neutraliseMissingGrammars(context)
+        // 内置方案自动适配所选字形，第三方方案仅在实验开关开启时写入。
+        TraditionalVariantManager.syncAll(context)
         // 不再在初始化阶段删 build：build 是否重建统一由 ensureDeployment()
         // 按增量优先策略决定，避免配置变化即全量重编译（60MB 词库持锁 30s+）。
 
@@ -168,6 +170,7 @@ object RimeConfigHelper {
      */
     fun ensureDeployment(context: Context, alwaysMaintain: Boolean = false): Boolean {
         synchronized(deploymentLock) {
+            TraditionalVariantManager.syncAll(context)
             // 外部编辑器保存 YAML 可能写入 UTF-8 BOM，librime 不跳过 BOM，
             // 整份配置会解析失败（部署后无产物、打字无候选），部署前统一清掉。
             val bomFixed = stripBomFromUserYaml(File(context.filesDir, "rime"))
@@ -180,16 +183,7 @@ object RimeConfigHelper {
             if (broken.isNotEmpty()) {
                 FileLogger.w(TAG, "Unparsable schema file(s): " + broken.joinToString())
             }
-            // 升级后强制重新校验一次：assets 可能覆盖了方案文件，而部署 hash 只看文件
-            // 内容，若覆盖后内容恰好一致（或增量没触发）就会沿用旧产物，用户表现为
-            // 「更新完方案要重新部署」。不清 build，仍走增量维护，避免每次升级全量重编。
             val appVersion = appVersionCode(context)
-            val versionUpgraded = appVersion > 0 &&
-                SettingsPreferences.getDeployedVersionCode(context) != appVersion
-            if (versionUpgraded) {
-                FileLogger.i(TAG, "App updated to $appVersion, forcing deployment check")
-                SettingsPreferences.setDeploymentHash(context, "")
-            }
             // 刚补回基础文件：旧 hash 与产物已不可信，强制重编
             if (ensureBuiltinBaseFiles(context) > 0) SettingsPreferences.setDeploymentHash(context, "")
             // assets 补建可能把用户 schema 覆盖回内置版本，这里再自愈一次才算真正生效
@@ -588,6 +582,8 @@ object RimeConfigHelper {
         val hash = computeDeploymentHash(context)
         if (hash.isNotEmpty()) {
             SettingsPreferences.setDeploymentHash(context, hash)
+            val version = appVersionCode(context)
+            if (version > 0) SettingsPreferences.setDeployedVersionCode(context, version)
         }
     }
 
@@ -630,16 +626,21 @@ object RimeConfigHelper {
     }.getOrDefault(0)
 
     /**
-     * 启动初始化是否需要自动执行部署：未部署、产物不完整，或 APK 版本已升级。
-     * 升级后不能因为旧版 deploymentDone/hash 仍有效就跳过，否则用户需手动点「重新部署」。
+     * 启动初始化是否自动部署：仅首次安装或产物不完整时；APK 升级后改为提示用户手动部署。
      */
     internal fun needsDeploymentOnInit(
         deploymentDone: Boolean,
         deploymentComplete: Boolean,
         appVersionCode: Int,
         deployedVersionCode: Int,
-    ): Boolean = !deploymentDone || !deploymentComplete ||
-        (appVersionCode > 0 && deployedVersionCode != appVersionCode)
+    ): Boolean = !isUpgradePending(appVersionCode, deployedVersionCode) &&
+        (!deploymentDone || !deploymentComplete)
+
+    internal fun isUpgradePending(appVersionCode: Int, deployedVersionCode: Int): Boolean =
+        appVersionCode > 0 && deployedVersionCode > 0 && deployedVersionCode != appVersionCode
+
+    fun isUpgradePending(context: Context): Boolean =
+        isUpgradePending(appVersionCode(context), SettingsPreferences.getDeployedVersionCode(context))
 
     fun isDeploymentComplete(context: Context): Boolean {
         val rimeDir = SchemaManager.getRimeDir(context)

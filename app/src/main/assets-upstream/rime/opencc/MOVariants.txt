@@ -1,0 +1,12 @@
+# Macau Standard glyph adjustments on top of Hong Kong variant forms.
+# Macau draft Chinese curriculum glyph table keeps the 兌 component (e.g. 兌/悅/閱)
+# instead of the Hong Kong 兑 component. Keys are OpenCC HK output forms;
+# values are Macau standard forms.
+兑	兌
+悦	悅
+阅	閱
+税	稅
+脱	脫
+説	說
+鋭	銳
+蜕	蛻

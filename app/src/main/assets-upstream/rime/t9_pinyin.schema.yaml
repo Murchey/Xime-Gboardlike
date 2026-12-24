@@ -46,6 +46,9 @@ switches:
   - name: full_shape
     states: [ 半角, 全角 ]
     reset: 0
+  - name: traditionalization
+    reset: 0
+    states: [ 简, 繁 ]
   - name: ascii_punct
     reset: 0
     states: [ 。，, ．， ]
@@ -73,6 +76,7 @@ engine:
     - script_translator
   filters:
     - t9_filter
+    - simplifier@traditionalize
     - uniquifier
 
 speller:
@@ -112,6 +116,10 @@ translator:
   comment_format: []
   preedit_format:
     - xlit/ABCDEFGHIJKLMNOPQRSTUVWXYZ/abcdefghijklmnopqrstuvwxyz/
+
+traditionalize:
+  option_name: traditionalization
+  opencc_config: s2t.json
 
 punctuator:
   import_preset: default

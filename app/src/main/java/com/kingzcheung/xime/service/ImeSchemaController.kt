@@ -508,6 +508,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         try {
             // 在队列内切换成功后再发布偏好与键盘，失败时保留原方案。
             applyPageSizeSetting(schemaId)
+            com.kingzcheung.xime.rime.TraditionalVariantManager.syncSchema(service, schemaId)
             if (!service.rimeEngine.switchSchema(schemaId)) {
                 val maintaining = service.rimeEngine.isMaintaining()
                 FileLogger.w(XimeInputMethodService.TAG, "switchSchema failed: target=$schemaId maintaining=$maintaining")

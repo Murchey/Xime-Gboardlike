@@ -694,7 +694,11 @@ private fun ChooseUsageStep(
     var failed by remember { mutableStateOf(false) }
 
     val pinyin26 = SchemeChoice(listOf("rime_ice"), "26 键全拼", "标准 QWERTY 全键盘")
-    val pinyinT9 = SchemeChoice(listOf("rime_ice", "t9"), "中文九键", "九宫格数字键，需编译全拼词库")
+    val pinyinT9 = SchemeChoice(
+        listOf("t9_pinyin"),
+        tr(R.string.s_setup_scheme_t9),
+        tr(R.string.s_setup_scheme_t9_desc),
+    )
     val wubi86 = SchemeChoice(
         listOf("wubi86"),
         tr(R.string.s_setup_scheme_wubi86),
