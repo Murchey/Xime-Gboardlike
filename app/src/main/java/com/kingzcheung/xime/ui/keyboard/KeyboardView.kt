@@ -75,6 +75,7 @@ import com.kingzcheung.xime.keyboard.isBuiltinToolbarButtonAvailable
 import com.kingzcheung.xime.keyboard.resolveToolbarButtonItem
 import com.kingzcheung.xime.rime.T9InputController
 import com.kingzcheung.xime.service.CandidateState
+import com.kingzcheung.xime.service.visibleAssociations
 import com.kingzcheung.xime.service.ExpandedCandidatePager
 import com.kingzcheung.xime.settings.KeyboardLayoutPreset
 import com.kingzcheung.xime.settings.KeysConfigHelper
@@ -147,6 +148,17 @@ fun KeyboardView(
     val isShifted by viewModel.isShifted.collectAsStateWithLifecycle()
     // 供回调闭包使用的 Context（MenuBar 的 onToolbarButtonClick 不在 composable 作用域内）
     val callbackContext = LocalContext.current
+    var englishSuggestions by remember { mutableStateOf(SettingsPreferences.isEnglishSuggestionsEnabled(callbackContext)) }
+    DisposableEffect(callbackContext) {
+        val prefs = SettingsPreferences.getPrefsPublic(callbackContext)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == SettingsPreferences.KEY_ENGLISH_SUGGESTIONS_ENABLED) {
+                englishSuggestions = SettingsPreferences.isEnglishSuggestionsEnabled(callbackContext)
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val keyboardState by viewModel.keyboardState.collectAsStateWithLifecycle()
     val page by viewModel.page.collectAsStateWithLifecycle()
     val candidatePageExpanded by viewModel.candidatePageExpanded.collectAsStateWithLifecycle()
@@ -399,7 +411,8 @@ fun KeyboardView(
             val candidateBarState = remember(
                 cs.candidates, cs.candidateComments, cs.inputText, cs.preeditText, cs.isComposing,
                 cs.isGlideDecoding,
-                cs.associationCandidates, cs.pendingEnglishText, cs.isShowingRecentClipboard, cs.hasNextPage,
+                cs.associationCandidates, cs.englishNextWords, cs.pendingEnglishText, cs.isShowingRecentClipboard, cs.hasNextPage,
+                englishSuggestions,
                 state.isCalculatorMode, handwritingCandidates, handwritingComments, showHandwritingCandidates,
                 railExpanded, cs.preeditCaretPos, state.recentClipboardItems,
             ) {
@@ -416,11 +429,7 @@ fun KeyboardView(
                         inputText = cs.inputText,
                         preeditText = cs.preeditText,
                         isComposing = cs.isComposing,
-                        associationCandidates = if (cs.pendingEnglishText.isNotEmpty() && cs.englishReplaceSupported) {
-                            listOf(cs.pendingEnglishText) + cs.associationCandidates
-                        } else {
-                            cs.associationCandidates
-                        },
+                        associationCandidates = cs.visibleAssociations(englishSuggestions),
                         isShowingRecentClipboard = cs.isShowingRecentClipboard,
                         hasNextPage = cs.hasNextPage,
                         isCalculatorActive = state.isCalculatorMode,
@@ -944,7 +953,7 @@ fun KeyboardView(
                 CandidatePage(
                     state = CandidatePageState(
                         candidateRows = candidateRows,
-                        associationCandidates = candidateState.value.associationCandidates.toList(),
+                        associationCandidates = candidateState.value.visibleAssociations(englishSuggestions),
                         backgroundColor = keyboardBgColor,
                         textColor = candidateTextColor,
                         keyBackgroundColor = keyBgColor,

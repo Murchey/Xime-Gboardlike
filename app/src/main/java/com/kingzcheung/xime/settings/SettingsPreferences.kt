@@ -44,6 +44,9 @@ private const val KEY_DEPLOYED_VERSION_CODE = "deployed_version_code"
     private const val KEY_THEME_MIX_MATCH = "theme_mix_match"
     
     const val KEY_SMART_PREDICTION_ENABLED = "smart_prediction_enabled"
+    const val KEY_ENGLISH_SUGGESTIONS_ENABLED = "english_suggestions_enabled"
+    const val KEY_ENGLISH_SPACE_AFTER_SELECTION = "english_space_after_selection"
+    const val KEY_ENGLISH_SPACE_AFTER_PUNCTUATION = "english_space_after_punctuation"
 
     /** 符号提示风格已改、等待重建输入视图。 */
     private const val KEY_SYMBOL_HINT_PENDING = "symbol_hint_pending"
@@ -985,6 +988,19 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
     fun setSmartPredictionEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_SMART_PREDICTION_ENABLED, enabled).apply()
     }
+
+    fun isEnglishSuggestionsEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_ENGLISH_SUGGESTIONS_ENABLED, true)
+
+    fun setEnglishSuggestionsEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_ENGLISH_SUGGESTIONS_ENABLED, enabled).apply()
+    }
+
+    fun isEnglishSpaceAfterSelectionEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_ENGLISH_SPACE_AFTER_SELECTION, false)
+
+    fun isEnglishSpaceAfterPunctuationEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_ENGLISH_SPACE_AFTER_PUNCTUATION, false)
     
     // ── 键盘布局预设（设置 → 布局与显示 → 键盘布局设置） ──
 
@@ -1644,6 +1660,7 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
 
     private const val KEY_FLOATING_MODE = "floating_mode"
     private const val KEY_FLOATING_MODE_LANDSCAPE = "floating_mode_landscape"
+    const val KEY_LANDSCAPE_AUTO_FLOAT_ENABLED = "landscape_auto_float_enabled"
     private const val KEY_FLOATING_OFFSET_X = "floating_offset_x"
     private const val KEY_FLOATING_OFFSET_X_LANDSCAPE = "floating_offset_x_landscape"
     private const val KEY_FLOATING_OFFSET_Y = "floating_offset_y"
@@ -1651,7 +1668,19 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
 
     fun isFloatingMode(context: Context, isLandscape: Boolean = false): Boolean {
         val key = if (isLandscape) KEY_FLOATING_MODE_LANDSCAPE else KEY_FLOATING_MODE
-        return getPrefs(context).getBoolean(key, false)
+        val prefs = getPrefs(context)
+        if (isLandscape && !prefs.contains(key)) return isLandscapeAutoFloatEnabled(context)
+        return prefs.getBoolean(key, false)
+    }
+
+    fun isLandscapeAutoFloatEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_LANDSCAPE_AUTO_FLOAT_ENABLED, true)
+
+    fun setLandscapeAutoFloatEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit()
+            .putBoolean(KEY_LANDSCAPE_AUTO_FLOAT_ENABLED, enabled)
+            .remove(KEY_FLOATING_MODE_LANDSCAPE)
+            .apply()
     }
 
     fun setFloatingMode(context: Context, enabled: Boolean, isLandscape: Boolean = false) {

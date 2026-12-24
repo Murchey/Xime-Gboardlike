@@ -1,0 +1,305 @@
+# english_next_words.tsv
+# 英文下一词人工种子词包（hand-authored seed lexicon），随应用离线打包。
+# 重要：本文件由维护者人工挑选、手工编写的常用英文短语与搭配组成；
+#       它不是训练语料，不是从语料或用户输入中统计/训练得到的模型，也不是大型语言模型。
+#       词包不采集、不记录、不上传任何用户输入；运行时不联网、不更新、不写入用户数据。
+#
+# 格式：<英文上下文，1 或 2 个单词>\t<下一个单词的候选，按优先级从高到低，以单个空格分隔>
+#   - 数据行只使用 ASCII 小写英文；候选允许词内撇号，如 don't、i'm、i'd。
+#   - 上下文和候选在加载时都会用 Locale.ROOT 归一为小写；单词只认英文字母和词内撇号。
+#   - 每行描述“紧接在该上下文之后的下一个单词”，不包含当前词补全或整句候选。
+#   - 以 # 开头的是注释（也支持行尾 # 注释），空行会被忽略。
+#   - 格式损坏的行、非法单词会被跳过；重复候选会去重，单个上下文最多保留 16 个候选。
+#
+# 示例：上下文 "Thank you"（最后两个词归一为 thank you）-> for / so / very / again ...
+#       短语 have a nice day 由 have a -> nice、a nice -> day 等相邻词条自然衔接。
+
+# ── 致谢、道歉与礼貌用语 ──
+thank	you
+thanks	for a again so to everyone both
+thank you	for so very again too all everyone both
+thanks for	your the all everything sharing helping being checking confirming understanding joining coming
+sorry	for about to i if we you
+sorry for	the your any what being disturbing bothering
+i'm sorry	for about to i if you we that
+am sorry	for about to i if you we that
+excuse me	can could i what do may but is
+please	let send call contact check confirm find see note provide advise reply come help try do
+you're welcome	to again here back
+welcome	to back home aboard everyone all
+no problem	at with i if we thanks
+no worries	at about i we thanks if
+
+# ── 问候、告别与祝愿 ──
+good morning	everyone all sir madam and teacher class
+good afternoon	everyone all sir madam and teacher class
+good evening	everyone all sir madam and friends
+good night	everyone all sweet and sleep guys dear
+good day	everyone to all sir madam
+hello	world everyone there again and friends all dear
+hi	there everyone all how i'm guys friends again
+hey	there everyone all guys what's how i'm look
+goodbye	everyone all friends for and take
+see	you the a if how what that it this my your
+see you	soon later tomorrow there at tonight again all around next
+good luck	with on to for everyone in
+good job	everyone on team guys today and
+good idea	to for but and i we
+good point	i but and thanks there
+well done	everyone team guys on and for
+congratulations	on to everyone all for and
+happy birthday	to everyone and dear my
+happy new	year
+new year	to and everyone all with from
+best wishes	to for and on from
+nice to	meet see hear talk be have
+good to	see hear know have meet be talk go
+good for	you me us him her them your the
+to meet	you up with the new people him her them my your someone
+to see	you if how what that it the a my your him her them some more whether
+to hear	about from that you it the this good some more your him her
+
+# ── 常用疑问句与连接词 ──
+how	are do is did can was much many about old come long often to
+how are	you things they we the your
+how do	you i we they to
+how is	your the it he she everyone everything that
+how was	your the it that his her their
+how about	you we going this that a some it tomorrow breakfast lunch dinner now
+how much	is time does for more money it are do would longer will
+how many	people times hours days years more do are would did students dollars
+how long	does will have is ago since to for did would before
+how can	i we you help it
+what	is are do did can about if was time happened would will you i to kind
+what are	you we they the some those these your my our
+what is	your this that the it going happening wrong his her their a an
+what do	you i we they the your his her
+what can	i we you it be help
+what would	you i we they be happen make
+what will	you i we they happen be the it
+what's	your this that the going happening wrong up new his her for with on
+what's your	name favorite email phone number opinion story plan address role experience background
+where	is are do did can was will should you i we the to have has
+where are	you we they my the your our those these
+where is	the my your it he she everyone that this our his her
+where do	you i we they the your these those all people
+where can	i we you it
+when	is are do did can was will should you i we the to would it
+when is	the your it this that he she everyone a
+when do	you we they i the your classes
+why	are do did is was not you i we can would should it the so to
+why are	you we they there here the so not
+why do	you we they i people the it not
+why is	it the this that he she there
+why not	just try go use ask take call give do we
+who	is are did do was knows else i you we they the to has will should
+who is	the your this that it he she going coming responsible here in
+who are	you we they the these those your my
+which	is are one of was do did can would will the to you
+
+# ── 助动词与情态动词 ──
+can	i you we be not do get help see make also just only take use find
+can you	please help tell send check see give do make come call get confirm provide share let
+can i	have get ask see help do use call take borrow join go come talk please just
+can we	talk go get have do make see start try use meet discuss schedule agree fix find
+could	you i we be not get have do see try help also probably just only always
+could you	please help tell send check give see do let confirm provide share come call try explain
+could i	have get ask see help do use call take borrow join go come talk please just
+would	you i be like love have not also probably just still never rather prefer need want
+would you	like mind please be recommend consider prefer have want need do say agree help come take
+would like	to a some you him her this that it more one coffee tea
+should	i we you be not have do get go see try use take make also probably
+should i	go get do use call ask buy take send say tell try wait bring wear reply
+should we	go get do use call ask buy take send say tell try wait start meet talk
+will	be not you i we have get do make see need go come try also probably
+will you	be please come help join send call take need have go tell let stay try mind
+do	you not i we they it this that the your my something anything what have know
+do you	have know want like think need mind see understand remember mean agree feel use work take
+did	you not i we they it this that the he she your my what have get
+did you	know see get have hear receive check find enjoy sleep eat go come call try read
+have	a to you some any no been got had an the never already just my your
+have you	ever been seen got had tried heard checked received finished read talked eaten decided considered noticed
+has	been a to no some any an the never already just got had not it your
+was	a the so not just very really going here there it this that my your in
+were	you not so very really just going here there a the looking trying talking thinking in
+were you	able born there here looking trying talking thinking going waiting working serious sleeping busy at in
+are	you we they not so very really going here there all the a my your looking
+are you	doing feeling okay ok sure ready free there coming serious looking available still all hungry tired
+is	it this that the a my your not so very going there here he she all
+is it	possible ok okay really true safe worth time good going still just me you because what
+is there	a any no something anything nothing one room time still always only another some much more
+i can	do help see get tell make try send give take come go confirm provide
+i can't	wait believe find do get see hear stop help remember understand
+i could	be get see do have go try help not always tell say
+i might	be go get do have need want try not just also
+i will	be send let try call get make come go take check keep not probably
+i would	like love be say have recommend think prefer rather need want
+i should	be go get do try have call check probably maybe not also
+we can	see get do make use help try go check send provide confirm find
+we will	be send get make try see let keep continue provide also probably
+we would	like be love need recommend appreciate prefer also probably
+they will	be not have come go get make see need probably also try
+
+# ── 代词、be 动词与常用缩写 ──
+i	am would have don't can't think know hope really just want need love miss like will
+i'm	sorry not going so just here fine glad happy looking trying sure afraid a in on
+i am	sorry not going so very just a here fine glad happy looking trying sure afraid always
+i'll	be see let call send take get try do have check make text talk come
+i've	got been never just already had seen heard done tried read finished
+i'd	like love rather be have say recommend appreciate prefer
+i don't	know think have want need like understand remember care mind see get feel mean
+i need	to a your some help more you it time just really something new
+i want	to a you some more it that this just really
+i think	so it you that we this i he she they maybe there
+i know	what how you that it this i we they he she where why
+i hope	you to so this it that we everything all things
+i love	you it this that to the how your
+i miss	you the my it those how your
+i like	it that this to the your how you really
+i feel	like so a better good the much very really
+i agree	with that it to completely totally absolutely
+i appreciate	it your you that this the help
+i understand	how what why it that you this completely totally
+i was	born going just so very here there thinking looking talking trying not a at in
+i had	a to been no some never just already the my better
+i didn't	know see get have say do mean receive check find understand remember
+you	are can should have want need look know will would could don't really just deserve got
+you are	welcome so right the a not going my very too amazing
+you're	welcome right so the a not going my very too amazing
+you can	see find get do use check call contact send try ask also always just
+you should	be try check see get use take go call ask also probably definitely
+you have	to a been any no some my an your
+you want	to a some more it me this that us
+you need	to a some more help any your it just
+you look	great good nice lovely tired happy amazing beautiful stunning
+you so	much funny beautiful kind smart sweet cute lucky
+you too	can have are should need thanks
+you all	have are need want can look know the
+you don't	know have need want understand see care remember like
+you will	be get see find need have love want receive
+we are	going so here not a the all very looking trying happy excited working ready
+we have	a to been some no an got had already
+we need	to a some more your help it time
+we should	be try get do make go see check use keep probably also
+they are	going so not the a very looking trying here working doing
+they have	a been to some no an their any got had made
+it	is was will would could can should might may must has had does did to seems
+it's	a the my not so very really just going time good great all okay fine been
+it is	a the my not so very really just going time good great all okay fine important
+its	own name way value purpose history time place size color full current
+that	is was would will can could should might sounds makes means seems this the a i
+that's	great good right correct fine all what why how so a the not amazing wonderful interesting
+that is	great good right correct fine all what why how so a the not amazing wonderful interesting
+that was	great good nice awesome amazing so very really just a the not fun quick easy fast
+this	is was will would can could should might may has had one sounds seems means makes
+this is	a the my what why how so very not good great just going all really probably
+there	is are was were will would can could should might may has have must seems used
+there is	a no nothing something one still some always only another plenty much more not also
+there are	many some a no several too two three so still only more lots plenty quite enough
+here	is are was were you we i it the a some my your to for comes
+here you	go are
+there you	go are
+here we	go are have
+there we	go are have
+here i	am have go was
+here it	is comes goes was
+there it	is goes comes was
+who's	there this that going coming the your here in
+
+# ── 高频介词、副词与连词 ──
+never	mind give say too been felt seen thought knew heard asked told stops ends
+no	problem worries way need one more thanks thank idea matter i it's longer doubt reason
+not	sure really a the to so very only yet good bad going much many now even
+of	course the a my your his her their our it this that all them us you
+of course	not i you we it they this that and but if so she he there here
+off	to the course and for with from on my your a in now today work tomorrow
+on	the a my your this that time track board our his her their it to for
+in	the a my your this that our his her their order fact front general case addition
+at	the a my your this that least last all home work night noon first once some
+to	be go get do make see have know the a my your you me him her
+for	you me us the a your my this that all now example sure more free him
+from	the a my your this that here there now today me you us our his her
+with	the a my your this that me you us him her them it our his their
+without	a any the you me it thinking saying knowing even having being much permission notice doubt
+about	the a my your this that it you me us how what why to time now
+as	a the well soon much long far many i you it we they if of for
+than	a the i you me we they it that this any ever before usual expected most
+but	i it the a we you he she they not that this also still now at
+so	much many i we you it the a good great far that this happy excited glad
+if	you i we they it the a not so there possible needed any that he she
+because	i it you we they of the he she that this a not my your no
+and	then i we you it the a he she they so now also if but that
+or	not something anything maybe if else just a the i you we they so
+else	to i we you it the a he she they can would should might could must
+
+# ── 常用句型与固定搭配 ──
+let me	know help see check think introduce tell ask explain try show get take confirm share remind
+let's	go have do get start see talk meet try make take keep stay find check call
+let's go	home to now back together outside shopping get see have for on
+let's have	a some lunch dinner breakfast fun coffee tea drinks one
+let's do	it this that something a the some our lunch dinner one
+let's get	started going some a to out together back it ready lunch coffee
+let's talk	about later tomorrow soon now to more
+let's see	what how if when where who whether why about
+going to	be the a get do have see go make take need tell miss work rain love
+want to	be go see know do make get have say try learn help talk share ask keep
+need to	be get do make go see know have take check talk find learn tell keep use
+have to	be go get do make see take check wait leave keep tell stay pay use work
+used to	be have go do say live work play like love call write read eat watch sleep
+about to	be go leave start say do get take finish begin ask tell hit rain explode cry
+trying to	be get find do make see understand help learn figure tell keep work stay avoid explain
+supposed to	be have do go get make see say take come call meet pay wear bring arrive
+able to	do get see make help provide find use achieve attend complete answer confirm reach access work
+looking forward	to
+forward to	seeing hearing meeting working talking your it the learning visiting trying reading receiving watching going sharing
+looking for	a the some you my your work help someone something information more another new jobs opportunities
+waiting for	you the a your me us it him her them my some an reply response someone
+
+# ── 常用名词搭配与数量表达 ──
+have a	nice good great wonderful look safe lovely blessed
+a nice	day weekend time evening trip one
+a good	day time idea friend night morning job start way place thing man
+a great	day time idea job friend place way start deal opportunity meal
+a little	bit more time late longer closer extra help
+a few	more minutes days hours things weeks months years times of
+a lot	of more to better has going happening for
+a new	one job car phone day project version idea home life year book
+nice	day weather one job try smile guy girl place view meal surprise gift touch meeting work
+one of	the my your our them us those these his her its
+one more	time thing question word day chance try minute
+some of	the my your our these those them us you it his her their
+one thing	i is that we you to for and about
+
+# ── 高频限定词与代词 ──
+a	lot few good great new little couple bit long big real quick nice
+an	hour idea example important amazing interesting apple email opportunity excellent easy
+the	first best same other world next last most only future new following right whole
+my	name friend heart life phone best dear family love house home time pleasure apologies fault mistake
+your	name email help message phone time work company support feedback order account response kind own
+our	team company project website services products goal mission customers clients future best
+their	own name team work business lives home time car children parents friends
+some	of the people time things more day one place where new good
+any	other more questions ideas suggestions updates news time now day help
+many	people things times years other more ways reasons thanks happy
+more	than information about details time to of the important efficient
+all	the of right done set good i you we my your those best
+every	day time year single one thing now and once
+other	than side people things hand day options ways
+another	one thing day time way option question example reason
+first	time of thing day one year place step let class impression
+last	night week year time one thing day month but i
+next	week month year time to one step day thing
+
+# ── 常见否定缩写搭配 ──
+don't	know worry forget have want need think understand like say do be get go tell mention
+don't worry	about too be we i it's if
+don't forget	to about your the me it
+can't	wait believe find do get see hear stop help remember understand be imagine
+won't	be work happen take let need have get do go know stop forget
+didn't	know see get have do say mean receive check find understand remember
+doesn't	matter have work seem look make mean know want need like care
+doesn't matter	what if how who where when to i
+it doesn't	matter make have work seem look really help change
+we're	going so not here a the very really looking trying working happy excited all just in
+they're	going not so the a very really looking trying here working doing all just
+we'll	be see get let have need try make do send call talk check confirm

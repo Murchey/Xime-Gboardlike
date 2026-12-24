@@ -17,6 +17,27 @@ import com.kingzcheung.xime.settings.declarative.SettingVisibility
  */
 object LayoutDisplaySettingsSpecs {
 
+    val englishInput: List<SettingSpec> = listOf(
+        SettingSpec.Switch(
+            key = SettingsPreferences.KEY_ENGLISH_SUGGESTIONS_ENABLED,
+            titleRes = R.string.s_english_suggestions,
+            descriptionRes = R.string.s_english_suggestions_fu,
+            default = true,
+        ),
+        SettingSpec.Switch(
+            key = SettingsPreferences.KEY_ENGLISH_SPACE_AFTER_SELECTION,
+            titleRes = R.string.s_english_space_after_selection,
+            descriptionRes = R.string.s_english_space_after_selection_fu,
+            default = false,
+        ),
+        SettingSpec.Switch(
+            key = SettingsPreferences.KEY_ENGLISH_SPACE_AFTER_PUNCTUATION,
+            titleRes = R.string.s_english_space_after_punctuation,
+            descriptionRes = R.string.s_english_space_after_punctuation_fu,
+            default = false,
+        ),
+    )
+
     /** 底部工具条可绑定的动作（与 BottomBarAction 一一对应）。 */
     private fun bottomBarOptions(): List<ChoiceOption> = listOf(
         ChoiceOption(BottomBarAction.SWITCH_IME.name, R.string.s_bb_switch_ime),
@@ -91,6 +112,12 @@ object LayoutDisplaySettingsSpecs {
             titleRes = R.string.s_hengpingshiyongfentijianpan,
             descriptionRes = R.string.s_guanbihou_hengpingjiangxianshi_e98c9,
             default = false,
+        ),
+        SettingSpec.Switch(
+            key = SettingsPreferences.KEY_LANDSCAPE_AUTO_FLOAT_ENABLED,
+            titleRes = R.string.s_landscape_auto_floating_keyboard,
+            descriptionRes = R.string.s_landscape_auto_floating_keyboard_fu,
+            default = true,
         ),
         SettingSpec.Switch(
             key = SettingsPreferences.KEY_KEYBOARD_FLUSH_BOTTOM,

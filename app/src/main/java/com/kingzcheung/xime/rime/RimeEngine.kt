@@ -300,16 +300,26 @@ class RimeEngine {
         if (!isInitialized) return false
         return tryLocked(false) {
             if (!nativeHasSession() && !createSessionWithOptions()) return@tryLocked false
+            applySentenceCapsAtNewComposition(false)
             nativeProcessKey(keycode, mask)
         }
     }
 
-    fun processKeyAndGetResult(keycode: Int, mask: Int): RimeProcessResult {
+    fun processKeyAndGetResult(keycode: Int, mask: Int, sentenceStartAutoCap: Boolean = false): RimeProcessResult {
         if (!isInitialized) return RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)
         return tryLocked(RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)) {
             if (!nativeHasSession() && !createSessionWithOptions())
                 return@tryLocked RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)
+            applySentenceCapsAtNewComposition(sentenceStartAutoCap)
             nativeProcessKeyAndGetResult(keycode, mask)
+        }
+    }
+
+    // 只在新组合开始时设定；组合中更新 option 会使当前候选失效。
+    private fun applySentenceCapsAtNewComposition(enabled: Boolean) {
+        val option = EnglishAutoCapState.SENTENCE_START_OPTION
+        if (nativeGetOption(option) != enabled && nativeGetInput().isNullOrEmpty()) {
+            nativeSetOption(option, enabled)
         }
     }
 
@@ -497,6 +507,7 @@ class RimeEngine {
         if (!nativeHasSession()) return
         tryLocked(Unit) {
             nativeClearComposition()
+            applySentenceCapsAtNewComposition(false)
         }
     }
 
@@ -603,6 +614,7 @@ class RimeEngine {
 
     private fun applyEnglishAutoCapOption() {
         nativeSetOption(EnglishAutoCapState.OPTION, EnglishAutoCapState.enabled)
+        nativeSetOption(EnglishAutoCapState.SENTENCE_START_OPTION, false)
     }
 
     fun setPageSize(schemaId: String, pageSize: Int) {

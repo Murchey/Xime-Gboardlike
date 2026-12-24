@@ -152,6 +152,11 @@ fun LayoutDisplaySettingsContent(
                             LayoutDisplaySettingsSpecs.keyboardLayout(layoutSpecsSchema)
                         },
                         store = settingsStore,
+                        onChange = { spec, value ->
+                            if (spec.key == SettingsPreferences.KEY_LANDSCAPE_AUTO_FLOAT_ENABLED && value is SettingValue.Flag) {
+                                SettingsPreferences.setLandscapeAutoFloatEnabled(context, value.value)
+                            }
+                        },
                         // 打开滑动输入时默认连带打开神经解码；之后仍可单独关闭神经解码
                         linkedWrites = { spec, value ->
                             if (spec.key == SettingsPreferences.KEY_GLIDE_TYPING &&
@@ -380,6 +385,10 @@ fun LayoutDisplaySettingsContent(
                     var englishAutoCapitalize by remember {
                         mutableStateOf(SettingsPreferences.isEnglishAutoCapitalizeEnabled(context))
                     }
+                    DeclarativeSettingItems(
+                        specs = LayoutDisplaySettingsSpecs.englishInput,
+                        store = settingsStore,
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

@@ -41,6 +41,7 @@ class PredictionManager(
     }
     
     private var _lastCommittedText = ""
+    @Volatile private var englishNextWordEngine: EnglishNextWordEngine? = null
     val lastCommittedText: String get() = _lastCommittedText
 
     /**
@@ -250,12 +251,28 @@ class PredictionManager(
     }
     
     suspend fun getEnglishAssociations(text: String, limit: Int = MAX_ASSOCIATION_COUNT): List<String> {
+        if (!SettingsPreferences.isEnglishSuggestionsEnabled(context)) return emptyList()
         return try {
-            AssociationService.getAssociations(context, text, true, limit)
+            AssociationService.getAssociations(context, text, true, limit).map {
+                matchEnglishPrefixCase(text, it)
+            }
         } catch (e: Exception) {
             Log.e(TAG, "English association failed", e)
             emptyList()
         }
+    }
+
+    internal fun matchEnglishPrefixCase(prefix: String, candidate: String): String =
+        EnglishCompletionCase.matchPrefixCase(prefix, candidate)
+
+    internal suspend fun getEnglishNextWords(text: String): List<String> = withContext(Dispatchers.IO) {
+        if (!SettingsPreferences.isEnglishSuggestionsEnabled(context)) return@withContext emptyList()
+        runCatching {
+            val engine = englishNextWordEngine ?: context.assets.open(EnglishNextWordEngine.ASSET_NAME).bufferedReader().use { reader ->
+                EnglishNextWordEngine.fromLines(reader.readLines()).also { englishNextWordEngine = it }
+            }
+            engine.predict(text)
+        }.getOrDefault(emptyList())
     }
     
     suspend fun getChineseAssociations(text: String, limit: Int = MAX_ASSOCIATION_COUNT): List<String> {

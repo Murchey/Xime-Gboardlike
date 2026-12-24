@@ -557,6 +557,8 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         service.t9PartialSegments.clear()
         service.lastSpaceCommitAt = 0L
         withContext(Dispatchers.Main) {
+            service.predictionManager.invalidatePendingPredictions()
+            service.dismissEnglishSuggestions()
             service.candidateState.value = CandidateState()
             service.uiState.value = service.uiState.value.copy(
                 t9ResetSignal = service.uiState.value.t9ResetSignal + 1,

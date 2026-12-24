@@ -16,6 +16,33 @@ class EditorInfoClassifierTest {
 
     private fun editorInfo(inputType: Int): EditorInfo = EditorInfo().apply { this.inputType = inputType }
 
+    @Test
+    fun `sentence capitalization requires an explicit text flag and a non-secret editor`() {
+        val text = InputType.TYPE_CLASS_TEXT
+        val sentences = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        assertTrue(EditorInfoClassifier.supportsSentenceAutoCap(editorInfo(text or sentences)))
+        assertTrue(EditorInfoClassifier.supportsSentenceAutoCap(editorInfo(text or sentences or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)))
+        assertFalse(EditorInfoClassifier.supportsSentenceAutoCap(editorInfo(text)))
+        assertFalse(EditorInfoClassifier.supportsSentenceAutoCap(editorInfo(text or InputType.TYPE_TEXT_FLAG_CAP_WORDS)))
+        assertFalse(EditorInfoClassifier.supportsSentenceAutoCap(editorInfo(text or sentences or InputType.TYPE_TEXT_VARIATION_PASSWORD)))
+        assertFalse(EditorInfoClassifier.supportsSentenceAutoCap(editorInfo(InputType.TYPE_CLASS_NUMBER or sentences)))
+        assertFalse(EditorInfoClassifier.supportsSentenceAutoCap(editorInfo(InputType.TYPE_NULL)))
+        assertFalse(EditorInfoClassifier.supportsSentenceAutoCap(null))
+    }
+
+    @Test
+    fun `English spacing skips restricted and non-prose editors`() {
+        val text = InputType.TYPE_CLASS_TEXT
+        assertTrue(EditorInfoClassifier.supportsEnglishSpacing(editorInfo(text)))
+        for (variant in listOf(InputType.TYPE_TEXT_VARIATION_URI, InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_FILTER, InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)) {
+            assertFalse(EditorInfoClassifier.supportsEnglishSpacing(editorInfo(text or variant)))
+        }
+        assertFalse(EditorInfoClassifier.supportsEnglishSpacing(editorInfo(InputType.TYPE_CLASS_NUMBER)))
+        assertFalse(EditorInfoClassifier.supportsEnglishSpacing(null))
+    }
+
     // ── isRestrictedEditor ──
 
     @Test

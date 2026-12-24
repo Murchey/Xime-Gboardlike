@@ -74,39 +74,37 @@ internal fun rememberImeKeyboardCallbacks(
             onAssociationSelect = { index ->
                 service.feedbackManager.performKeyPressEffect(view = view)
                 val cs = service.candidateState.value
-                val adjustedCandidates = if (cs.pendingEnglishText.isNotEmpty() && cs.englishReplaceSupported) {
-                    listOf(cs.pendingEnglishText) + cs.associationCandidates
-                } else {
-                    cs.associationCandidates
-                }
+                val adjustedCandidates = cs.visibleAssociations(SettingsPreferences.isEnglishSuggestionsEnabled(service))
                 if (index >= 0 && index < adjustedCandidates.size) {
                     val text = adjustedCandidates[index]
                     val pendingEnglish = cs.pendingEnglishText
-                    if (pendingEnglish.isNotEmpty()) {
+                    if (cs.englishNextWords.isNotEmpty()) {
+                        service.selectEnglishNextWord(text)
+                    } else if (pendingEnglish.isNotEmpty()) {
                         // 英文直接上屏模式：编码已逐字落盘，选中候选词时需回删屏上编码再提交候选词。
                         // 第 0 项即当前已键入文本本身（上屏确认），无需替换。
                         if (index == 0 && text == pendingEnglish) {
+                            service.appendEnglishSelectionSpace(pendingEnglish)
                             service.candidateState.value = service.candidateState.value.copy(
                                 pendingEnglishText = "",
-                                associationCandidates = emptyList()
+                                associationCandidates = emptyList(),
+                                englishNextWords = emptyList()
                             )
+                            service.refreshEnglishNextWords(allowWordEnd = true)
                         } else {
                             // 内部编辑器（快捷发送/工具面板）与宿主 InputConnection 统一走
                             // service 层重定向，避免编码回删/替换作用到错误的屏上文本。
-                            var replaced = service.replaceBeforeCursor(pendingEnglish, text)
-                            if (!replaced) {
-                                // 光标位置与编码不对应（用户移动过光标）：放弃替换，
-                                // 候选词降级为直接追加上屏，避免误删用户文本。
-                                service.commitText(text)
-                            }
+                            val replaced = service.replaceBeforeCursor(pendingEnglish, text + service.englishSelectionSuffix(text))
                             FileLogger.d(
                                 XimeInputMethodService.TAG,
                                 "english candidate replace: replaced=$replaced, expected=${pendingEnglish.length} chars"
                             )
                             service.candidateState.value = service.candidateState.value.copy(
                                 pendingEnglishText = "",
-                                associationCandidates = emptyList()
+                                associationCandidates = emptyList(),
+                                englishNextWords = emptyList()
                             )
+                            if (replaced) service.refreshEnglishNextWords(allowWordEnd = true)
                         }
                     } else {
                         // 单次联想模式（仅中文模式——英文 commitText 不触发推理，
@@ -123,6 +121,7 @@ internal fun rememberImeKeyboardCallbacks(
                 }
             },
             onClearAssociation = {
+                service.dismissEnglishSuggestions()
                 // 清空英文联想候选，并结束英文输入态：pendingEnglish 清空后，
                 // 后续刷新不再触发联想异步回填（否则"清了又冒出来"，见
                 // ImeSessionController/updateUIWithResult 的在途回填校验）。
@@ -332,6 +331,8 @@ internal fun rememberImeKeyboardCallbacks(
             onKeyboardModeChange = { chineseMode ->
                 if (service.isChineseMode != chineseMode) {
                     service.isChineseMode = chineseMode
+                    service.predictionManager.invalidatePendingPredictions()
+                    service.dismissEnglishSuggestions()
                     if (!chineseMode) {
                         service.candidateState.value = service.candidateState.value.copy(associationCandidates = emptyList())
                     }

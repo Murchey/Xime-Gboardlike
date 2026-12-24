@@ -111,4 +111,25 @@ internal object EditorInfoClassifier {
         }
         return false
     }
+
+    /** 只有宿主明确声明句首自动大写、且不是密码类字段时才支持句首大小写。 */
+    fun supportsSentenceAutoCap(info: EditorInfo?): Boolean {
+        if (info == null || isSecretEditor(info)) return false
+        val inputType = info.inputType
+        if (inputType == InputType.TYPE_NULL) return false
+        if ((inputType and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return false
+        return (inputType and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) != 0
+    }
+
+    fun supportsEnglishSpacing(info: EditorInfo?): Boolean {
+        if (info == null || isRestrictedEditor(info)) return false
+        if ((info.inputType and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return false
+        return when (info.inputType and InputType.TYPE_MASK_VARIATION) {
+            InputType.TYPE_TEXT_VARIATION_URI,
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_FILTER -> false
+            else -> true
+        }
+    }
 }

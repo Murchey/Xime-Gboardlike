@@ -284,6 +284,40 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     
     internal val keyJobs = Channel<Job>(Channel.UNLIMITED)
     internal val uiEventChannel = Channel<suspend () -> Unit>(Channel.CONFLATED)
+    private var rimeInitializationFinished = false
+    private var startDecisionRetry: Job? = null
+
+    private fun cancelStartDecisionRetry() {
+        startDecisionRetry?.cancel()
+        startDecisionRetry = null
+    }
+
+    private fun applyPendingStartDecision() {
+        if (!pendingStartDecision || !rimeInitializationFinished) return
+        cancelStartDecisionRetry()
+        if (rimeEngine.isEngineBusy()) {
+            startDecisionRetry = serviceScope.launch {
+                repeat(120) {
+                    delay(500)
+                    if (!pendingStartDecision) return@launch
+                    if (!rimeEngine.isEngineBusy()) {
+                        startDecisionRetry = null
+                        applyPendingStartDecision()
+                        return@launch
+                    }
+                }
+            }
+            return
+        }
+        val info = pendingStartEditorInfo
+        pendingStartDecision = false
+        pendingStartEditorInfo = null
+        val startAscii = asciiModeController.applyStartDecision(info)
+        uiState.value = uiState.value.copy(isAsciiMode = startAscii)
+        val schemaId = uiState.value.currentSchemaId.ifBlank { SettingsPreferences.getCurrentSchema(this) }
+        val numberPanel = EditorInfoClassifier.isNumberEditor(info) && SettingsPreferences.isAutoNumberKeyboardEnabled(this)
+        keyboardViewModel.resetKeyboard(startAscii, schemaId, numberPanel)
+    }
 
     init {
         serviceScope.launch {
@@ -365,6 +399,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     @Volatile internal var editorUndoSession = 0L
         private set
     private var editorSelectionStart = -1
+    private var pendingStartEditorInfo: EditorInfo? = null
+    private var pendingStartDecision = false
     private var editorSelectionEnd = -1
     private var applyingEditorUndo = false
     private var deleteSessionActive = false
@@ -767,9 +803,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         context = this,
         serviceScope = serviceScope,
         onPredictionResult = { candidates ->
-            candidateState.value = candidateState.value.copy(
-                associationCandidates = candidates
-            )
+            val current = candidateState.value
+            if (!uiState.value.isAsciiMode && current.pendingEnglishText.isEmpty()) {
+                candidateState.value = current.copy(associationCandidates = candidates)
+            }
         },
     )
     
@@ -932,6 +969,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val prefs = SettingsPreferences.getPrefsPublic(this)
         sharedPrefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
+                SettingsPreferences.KEY_ENGLISH_SUGGESTIONS_ENABLED -> {
+                    dismissEnglishSuggestions()
+                    if (!SettingsPreferences.isEnglishSuggestionsEnabled(this) && candidateState.value.pendingEnglishText.isNotEmpty()) {
+                        candidateState.value = candidateState.value.copy(associationCandidates = emptyList())
+                    }
+                }
                 "dark_mode", "keyboard_theme_light", "keyboard_theme_dark" -> {
                     // 自定义配色可能只改了内置主题 id 的缓存内容；主题切换时重载，
                     // 避免 IME 与设置页处于不同进程/时序时继续用旧色板。
@@ -945,6 +988,18 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 }
                 "floating_mode", "floating_mode_landscape" -> {
                     loadDarkModePreference()
+                    applyWindowBackground()
+                }
+                SettingsPreferences.KEY_LANDSCAPE_AUTO_FLOAT_ENABLED -> {
+                    loadDarkModePreference()
+                    if (resources.configuration.screenWidthDp > resources.configuration.screenHeightDp) {
+                        val enabled = SettingsPreferences.isFloatingMode(this, isLandscape = true)
+                        if (enabled && isHostConstrained()) {
+                            schemaController.toggleFloatingMode(false)
+                        } else if (uiState.value.isFloatingMode != enabled) {
+                            uiState.value = uiState.value.copy(isFloatingMode = enabled, floatingOffsetX = 0, floatingOffsetY = 0)
+                        }
+                    }
                     applyWindowBackground()
                 }
                 SettingsPreferences.KEY_GLASS_EFFECT, SettingsPreferences.KEY_GLASS_BLUR_MODE -> {
@@ -1289,6 +1344,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 }
 
                 withContext(Dispatchers.Main) {
+
                     val savedSchema = SettingsPreferences.getCurrentSchema(this@XimeInputMethodService)
                     val availableSchemas = rimeEngine.getAvailableSchemas()
                     val currentSchema = rimeEngine.getCurrentSchema()
@@ -1368,6 +1424,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     // onStartInput 在部署进行中会跳过 schema 切换与选项恢复，
                     // 部署完成后这里补齐 UI 状态，保证键盘可用
                     sessionController.restorePersistedSchemaOptions()
+                    rimeInitializationFinished = true
+                    applyPendingStartDecision()
                     updateUI()
                     Log.d(TAG, "initRimeEngine: Rime engine initialized successfully")
                 }
@@ -3188,6 +3246,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun moveCursor(direction: Int) {
         if (direction == 0) return
+        dismissEnglishSuggestions()
         if (candidateState.value.isComposing && !isT9Schema(uiState.value.currentSchemaId)) {
             // 组合态（仅全键盘）：移动编码编辑光标。光标由宿主维护、仅是插入/删除
             // 位置——librime caret 恒在编码末尾，候选始终针对整个编码转换；编辑操作
@@ -3270,6 +3329,15 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         ImeLatencyTrace.onStartInput()
         super.onStartInput(attribute, restarting)
+        if (!restarting) {
+            cancelStartDecisionRetry()
+            asciiModeController.beginInputSession()
+            pendingStartEditorInfo = attribute
+            pendingStartDecision = true
+        }
+        clearEnglishPunctuationSpace()
+        dismissEnglishSuggestions()
+        predictionManager.invalidatePendingPredictions()
         editorUndoSession++
         resetEditorUndo()
         editorSelectionStart = attribute?.initialSelStart ?: -1
@@ -3402,28 +3470,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 必须携带当前 schemaId，否则 T9/笔画等专用布局会被错误重置为默认全键盘。
         // restarting=true 表示同一输入会话内的状态刷新（应用 restartInput），此时不应
         // 重置布局，否则数字/符号面板会在输入中被切回全键盘。
-        if (RimeEngine.isInitialized() && !restarting) {
-            // ascii 确定性决策：默认中文（英文态不跨收起存活），密码框临时英文。
-            // 不读引擎当前值——上次会话收起时的落点不再决定本次初始状态
-            val startAscii = asciiModeController.applyStartDecision(attribute)
-            FileLogger.i(TAG, "onStartInput: reset keyboard, startAscii=$startAscii")
-            uiState.value = uiState.value.copy(isAsciiMode = startAscii)
-            // currentSchemaId 为空（如引擎重建后 updateSchemaName 尚未完成）时，
-            // 用持久化方案兜底，避免布局退化为 26 键全键盘
-            val schemaId = uiState.value.currentSchemaId
-                .ifBlank { SettingsPreferences.getCurrentSchema(this) }
-            // 纯数字输入框（号码/验证码等）自动进入数字面板，可由设置关闭
-            val forceNumberPanel = EditorInfoClassifier.isNumberEditor(attribute) &&
-                SettingsPreferences.isAutoNumberKeyboardEnabled(this)
-            debugLog(
-                "onStartInput: editor inputType=0x${Integer.toHexString(attribute?.inputType ?: 0)}, " +
-                    "restricted=$editorRestricted, forceNumberPanel=$forceNumberPanel"
-            )
-            keyboardViewModel.resetKeyboard(startAscii, schemaId, forceNumberPanel)
-        } else {
-            val rimeAscii = if (RimeEngine.isInitialized()) rimeEngine.isAsciiMode() else "n/a"
-            FileLogger.i(TAG, "onStartInput: skip keyboard reset, restarting=$restarting, rimeAscii=$rimeAscii, ui=${uiState.value.isAsciiMode}")
-        }
+        if (pendingStartDecision && rimeInitializationFinished) applyPendingStartDecision()
 
         // 先重置候选状态到初始值，避免前一 session 的残留状态影响新输入
         candidateState.value = CandidateState()
@@ -3500,6 +3547,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         applyCompactMode()
         applyWindowBackground()
         updateCursorUpdateMonitoring()
+        if (pendingStartDecision && rimeInitializationFinished) applyPendingStartDecision()
     }
 
     /** 根据当前硬件键盘状态管理光标位置更新监听。 */
@@ -3577,6 +3625,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             ) {
                 return
             }
+            if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) clearEnglishPunctuationSpace()
             if (!shouldBreakCompositionOnSelectionChange(
                     oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd
                 )
@@ -3597,6 +3646,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 }
                 return
             }
+            dismissEnglishSuggestions()
+            predictionManager.invalidatePendingPredictions()
             FileLogger.i(
                 TAG,
                 "onUpdateSelection: 丢弃待上屏组合态 ($oldSelStart,$oldSelEnd)->($newSelStart,$newSelEnd)"
@@ -3617,8 +3668,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      */
     private fun dismissAssociations() {
         predictionManager.invalidatePendingPredictions()
+        dismissEnglishSuggestions()
         val current = candidateState.value
-        val cleared = current.withoutAssociations()
+        val cleared = if (current.pendingEnglishText.isNotEmpty()) {
+            current.copy(pendingEnglishText = "", associationCandidates = emptyList())
+        } else current.withoutAssociations()
         if (cleared !== current) {
             candidateState.value = cleared
             FileLogger.d(TAG, "caret moved: associations dismissed")
@@ -3715,7 +3769,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         hasHardwareKeyboard = SettingsPreferences.isHardwareKeyboardDetectionEnabled(this) &&
             newConfig.keyboard != android.content.res.Configuration.KEYBOARD_NOKEYS
         super.onConfigurationChanged(newConfig)
-        if (newConfig.screenWidthDp > newConfig.screenHeightDp) {
+        val isLandscape = newConfig.screenWidthDp > newConfig.screenHeightDp
+        if (isLandscape) {
             closeToolPanel()
         }
         applyCompactMode()
@@ -4132,6 +4187,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onFinishInput() {
         super.onFinishInput()
+        cancelStartDecisionRetry()
+        pendingStartDecision = false
+        pendingStartEditorInfo = null
+        clearEnglishPunctuationSpace()
+        dismissEnglishSuggestions()
+        predictionManager.invalidatePendingPredictions()
         KeyTapLogger.sensitiveInput = false
         editorUndoSession++
         resetEditorUndo()
@@ -4211,6 +4272,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
     
     private fun clearInputState() {
+        cancelStartDecisionRetry()
+        predictionManager.invalidatePendingPredictions()
+        dismissEnglishSuggestions()
         closeToolPanel()
         lastSpaceCommitAt = 0L
         // 输入会话结束：展开候选页回到收起态，避免下次弹出残留空页。
@@ -4255,6 +4319,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             isComposing = false,
             isShowingRecentClipboard = false,
             associationCandidates = emptyList(),
+            englishNextWords = emptyList(),
             pendingEnglishText = "",
             hasNextPage = false,
             hasPrevPage = false,
@@ -4303,6 +4368,186 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     internal fun isEditorRestricted(): Boolean = editorRestricted
 
     internal fun isSecretEditor(): Boolean = editorSecret
+
+    private var englishSuggestionJob: Job? = null
+    private var englishSuggestionGeneration = 0L
+    private var englishNextWordAnchor: Pair<Long, String>? = null
+
+    internal fun refreshEnglishNextWords(allowWordEnd: Boolean = false) {
+        dismissEnglishSuggestions()
+        val state = candidateState.value
+        if (!uiState.value.isAsciiMode || state.isComposing || state.pendingEnglishText.isNotEmpty() ||
+            !SettingsPreferences.isEnglishSuggestionsEnabled(this)
+        ) return
+        val ic = englishSpacingConnection() ?: return
+        val before = runCatching {
+            if (ic.getTextAfterCursor(1, 0)?.length != 0) null
+            else ic.getTextBeforeCursor(128, 0)?.toString()
+        }.getOrNull() ?: return
+        if (before.isEmpty() || (!allowWordEnd && before.last() != ' ')) return
+        val session = editorUndoSession
+        val generation = englishSuggestionGeneration
+        englishSuggestionJob = serviceScope.launch {
+            val suggestions = predictionManager.getEnglishNextWords(before).map { if (it == "i") "I" else it }
+            val current = candidateState.value
+            if (session != editorUndoSession || generation != englishSuggestionGeneration ||
+                !uiState.value.isAsciiMode || current.isComposing || current.pendingEnglishText.isNotEmpty() ||
+                !SettingsPreferences.isEnglishSuggestionsEnabled(this@XimeInputMethodService)
+            ) return@launch
+            if (suggestions.isNotEmpty()) {
+                val editor = englishSpacingConnection() ?: return@launch
+                if (!matchesEnglishNextWordAnchor(editor, before)) return@launch
+                englishNextWordAnchor = session to before
+                candidateState.value = current.copy(associationCandidates = emptyList(), englishNextWords = suggestions)
+            }
+        }
+    }
+
+    internal fun selectEnglishNextWord(text: String) {
+        val (session, anchor) = englishNextWordAnchor ?: return
+        val current = candidateState.value
+        if (session != editorUndoSession || text !in current.englishNextWords ||
+            !uiState.value.isAsciiMode || !SettingsPreferences.isEnglishSuggestionsEnabled(this)
+        ) return
+        val ic = englishSpacingConnection() ?: return
+        val matches = matchesEnglishNextWordAnchor(ic, anchor)
+        dismissEnglishSuggestions()
+        if (!matches) return
+        val separator = if (anchor.lastOrNull()?.isWhitespace() == true) "" else " "
+        commitText(separator + text + englishSelectionSuffix(text))
+        candidateState.value = candidateState.value.copy(pendingEnglishText = "", associationCandidates = emptyList())
+        refreshEnglishNextWords(allowWordEnd = true)
+    }
+
+    internal fun dismissEnglishSuggestions() {
+        invalidateEnglishSuggestions()
+        englishNextWordAnchor = null
+        val current = candidateState.value
+        if (current.englishNextWords.isNotEmpty()) {
+            candidateState.value = current.copy(englishNextWords = emptyList())
+        }
+    }
+
+    private fun matchesEnglishNextWordAnchor(ic: InputConnection, anchor: String): Boolean = runCatching {
+        ic.getTextBeforeCursor(128, 0)?.toString() == anchor && ic.getTextAfterCursor(1, 0)?.length == 0
+    }.getOrDefault(false)
+
+    private fun invalidateEnglishSuggestions() {
+        englishSuggestionGeneration++
+        englishSuggestionJob?.cancel()
+        englishSuggestionJob = null
+    }
+
+    internal fun refreshEnglishSuggestions(prefix: String) {
+        if (prefix.isEmpty() || candidateState.value.pendingEnglishText != prefix) return
+        dismissEnglishSuggestions()
+        val generation = englishSuggestionGeneration
+        val session = editorUndoSession
+        if (!SettingsPreferences.isEnglishSuggestionsEnabled(this) ||
+            isSecretEditor() || !supportsEnglishCandidateReplace()
+        ) return
+        englishSuggestionJob = serviceScope.launch {
+            val suggestions = predictionManager.getEnglishAssociations(prefix)
+            val current = candidateState.value
+            if (generation == englishSuggestionGeneration && session == editorUndoSession &&
+                current.pendingEnglishText == prefix && !isSecretEditor() &&
+                SettingsPreferences.isEnglishSuggestionsEnabled(this@XimeInputMethodService)
+            ) {
+                candidateState.value = current.copy(associationCandidates = suggestions.filterNot { it == prefix })
+            }
+        }
+    }
+
+    @Volatile private var pendingEnglishPunctuation: Pair<Long, String>? = null
+    internal fun hasPendingEnglishPunctuationSpace(): Boolean = pendingEnglishPunctuation != null
+
+    private fun englishSpacingConnection(): InputConnection? {
+        if (!isHostEditorTarget() || editorSelectionStart != editorSelectionEnd ||
+            !EditorInfoClassifier.supportsEnglishSpacing(currentInputEditorInfo)
+        ) return null
+        return currentInputConnection
+    }
+
+    internal fun englishSelectionSuffix(text: String): String {
+        if (!SettingsPreferences.isEnglishSpaceAfterSelectionEnabled(this)) return ""
+        if (EnglishAutoSpacePolicy.selectionSuffix(text, "").isEmpty()) return ""
+        val ic = englishSpacingConnection() ?: return ""
+        val after = runCatching { ic.getTextAfterCursor(1, 0)?.toString() }.getOrNull()
+        return EnglishAutoSpacePolicy.selectionSuffix(text, after)
+    }
+
+    internal fun spaceEnglishRimeSelection(text: String, schemaId: String): String {
+        if (!SettingsPreferences.isEnglishSpaceAfterSelectionEnabled(this)) return text
+        val normalized = if (schemaId == "english" && text.startsWith(" ")) {
+            val ic = englishSpacingConnection() ?: return text
+            val before = runCatching { ic.getTextBeforeCursor(1, 0)?.toString() }.getOrNull()
+            EnglishAutoSpacePolicy.withoutDuplicateLeadingSpace(text, before)
+        } else text
+        return normalized + englishSelectionSuffix(normalized)
+    }
+
+    internal fun appendEnglishSelectionSpace(expected: String) {
+        if (englishSelectionSuffix(expected).isEmpty()) return
+        val ic = englishSpacingConnection() ?: return
+        if (runCatching { ic.getTextBeforeCursor(expected.length, 0)?.toString() == expected }.getOrDefault(false)) {
+            commitText(" ")
+        }
+    }
+
+    internal fun commitEnglishPunctuationKey(text: String) {
+        val anchor = if (SettingsPreferences.isEnglishSpaceAfterPunctuationEnabled(this) &&
+            text.length == 1 && text[0] in ".,!?;:"
+        ) {
+            englishSpacingConnection()?.let { ic ->
+                runCatching {
+                    val before = ic.getTextBeforeCursor(64, 0)?.toString()
+                    val after = ic.getTextAfterCursor(1, 0)?.toString()
+                    if (EnglishAutoSpacePolicy.punctuationSuffix(text, before, after).isNotEmpty()) {
+                        (before.orEmpty() + text).takeLast(64)
+                    } else null
+                }.getOrNull()
+            }
+        } else null
+        commitText(text)
+        pendingEnglishPunctuation = anchor?.let { editorUndoSession to it }
+    }
+
+    internal fun consumeEnglishPunctuationSpace(): String {
+        val (session, anchor) = pendingEnglishPunctuation ?: return ""
+        clearEnglishPunctuationSpace()
+        if (session != editorUndoSession || !SettingsPreferences.isEnglishSpaceAfterPunctuationEnabled(this)) return ""
+        val ic = englishSpacingConnection() ?: return ""
+        val unchanged = runCatching {
+            ic.getTextBeforeCursor(anchor.length, 0)?.toString() == anchor &&
+                ic.getTextAfterCursor(1, 0)?.length == 0
+        }.getOrDefault(false)
+        return if (unchanged) " " else ""
+    }
+
+    internal fun clearEnglishPunctuationSpace() {
+        pendingEnglishPunctuation = null
+    }
+
+    internal fun shouldAutoCapitalizeEnglishAtCursor(spacePrefix: String = ""): Boolean {
+        if (!isHostEditorTarget() || !SettingsPreferences.isEnglishAutoCapitalizeEnabled(this) ||
+            !EditorInfoClassifier.supportsSentenceAutoCap(currentInputEditorInfo) ||
+            editorSelectionStart != editorSelectionEnd
+        ) return false
+        val ic = currentInputConnection ?: return false
+        val mode = runCatching {
+            ic.getCursorCapsMode(android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        }.getOrDefault(0)
+        if (EnglishSentenceStartPolicy.shouldCapitalize(true, true, false, mode)) return true
+        // 部分宿主在空编辑框首次 onStartInput 时返回 0；空光标前文仍明确表示句首。
+        if (spacePrefix.isEmpty() && editorSelectionStart > 0) return false
+        val before = runCatching { ic.getTextBeforeCursor(if (spacePrefix.isEmpty()) 1 else 64, 0)?.toString() }.getOrNull()
+        if (before == null) return false
+        if (before.isEmpty()) return true
+        if (spacePrefix.isEmpty()) return false
+        val withSpace = before + spacePrefix
+        val caps = android.text.TextUtils.getCapsMode(withSpace, withSpace.length, android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        return EnglishSentenceStartPolicy.shouldCapitalize(true, true, false, caps)
+    }
 
     /**
      * 当前宿主是否支持英文候选的"回删替换"机制。
@@ -4665,7 +4910,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * 需在主线程调用。
      */
     internal fun commitTextSilently(text: String, isPaste: Boolean = false) {
-        if (text.isNotEmpty()) invalidateEditorUndo()
+        if (text.isNotEmpty()) {
+            clearEnglishPunctuationSpace()
+            dismissEnglishSuggestions()
+            invalidateEditorUndo()
+        }
         // 会话日志：上屏文本（用于把按键序列与其最终结果对齐）
         KeyTapLogger.recordCommit(text, isPaste)
         if (uiState.value.quickSendFormFocused) {
@@ -4835,6 +5084,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     internal fun clearEditorText() {
+        predictionManager.invalidatePendingPredictions()
+        dismissEnglishSuggestions()
         val before = readEditorSnapshot()
         if (before == null) {
             // 无法验证完整文本和选区时拒绝整框删除，避免对超限或秘密编辑器执行不可恢复操作。
@@ -5004,19 +5255,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             ic.getTextBeforeCursor(expected.length, 0)?.toString()
         }.getOrNull()
         if (before != expected) return false
-        var replaced = false
         // 批量替换的净光标位移 = 新长度 - 旧长度
-        selfWriteCaret.noteWrite(
-            replacement.length - expected.length, android.os.SystemClock.uptimeMillis()
-        )
         ic.beginBatchEdit()
-        try {
-            replaced = ic.deleteSurroundingText(expected.length, 0)
+        return try {
+            if (!ic.deleteSurroundingText(expected.length, 0)) return false
+            clearEnglishPunctuationSpace()
+            noteSelfWriteCaretDelta(replacement.length - expected.length)
             ic.commitText(replacement, 1)
         } finally {
             ic.endBatchEdit()
         }
-        return replaced
     }
 
     /** 最近一次自身写入的时间：紧随其后的光标回调不算用户移动光标。 */

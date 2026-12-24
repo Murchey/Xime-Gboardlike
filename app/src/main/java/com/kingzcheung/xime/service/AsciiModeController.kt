@@ -5,6 +5,7 @@ import com.kingzcheung.xime.R
 import com.kingzcheung.xime.i18n.tr
 
 import android.view.inputmethod.EditorInfo
+import android.text.InputType
 import com.kingzcheung.xime.rime.RimeEngine
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.Dispatchers
@@ -14,16 +15,25 @@ import kotlinx.coroutines.withContext
  * ascii（中/西文）模式唯一控制入口。
  *
  * 状态权威：rime 引擎的 ascii_mode option，语义为**会话级状态**——
- * 打开键盘默认中文；用户切英文仅在当前输入会话内有效（收起键盘/切换
- * 应用后回到中文）；密码类输入框临时强制英文。不持久化到 user.yaml，
- * 历史 var/option/ascii_mode 残留值无人读取，不再影响初始状态。
+ * 打开键盘按编辑器提示保守选择初始语言（未提示默认中文）；用户切换仅在
+ * 当前输入会话内有效（收起键盘/切换应用后不再沿用）；密码类输入框临时强制英文。
+ * 不持久化到 user.yaml，历史 var/option/ascii_mode 残留值不再影响初始状态。
  *
  * 引擎 ascii 的三个写入场景（均收敛到本类）：
  * - [switchAscii]：切换（用户显式 / 面板同步，[Reason] 仅用于日志溯源）
- * - [applyStartDecision]：新输入会话的确定性决策（默认中文，密码框临时英文）
+ * - [applyStartDecision]：新输入会话的确定性决策（密码优先英文；否则首个 en/zh
+ *   提示 locale 决定英文/中文；不支持或未提示时默认中文）
  * - [restoreDefaultChoice]：会话结束归位（引擎回落中文，临时态不残留）
  */
 internal class AsciiModeController(private val service: XimeInputMethodService) {
+
+    /** 本会话已通过用户/面板切换过 ascii，迟到的初始决策不得覆盖。 */
+    @Volatile
+    private var hasExplicitChoiceThisSession = false
+
+    internal fun beginInputSession() {
+        hasExplicitChoiceThisSession = false
+    }
 
     /** 切换原因：仅用于日志溯源（均不持久化） */
     enum class Reason {
@@ -79,6 +89,7 @@ internal class AsciiModeController(private val service: XimeInputMethodService) 
             }
             return false
         }
+        hasExplicitChoiceThisSession = true
         val ascii = service.rimeEngine.isAsciiMode()
         FileLogger.i(
             XimeInputMethodService.TAG,
@@ -86,6 +97,8 @@ internal class AsciiModeController(private val service: XimeInputMethodService) 
         )
         withContext(Dispatchers.Main) {
             // 显式同步 uiState.isAsciiMode（权威源 = rime 引擎状态），
+            service.predictionManager.invalidatePendingPredictions()
+            service.dismissEnglishSuggestions()
             // 不依赖 updateUI 链路异步回写，避免键盘 UI 与 rime 状态脱钩。
             FileLogger.i(XimeInputMethodService.TAG, "switchAscii[$reason]: rime ascii=$ascii, ui before=${service.uiState.value.isAsciiMode}")
             service.uiState.value = service.uiState.value.copy(isAsciiMode = ascii)
@@ -101,18 +114,28 @@ internal class AsciiModeController(private val service: XimeInputMethodService) 
     }
 
     /**
-     * 新输入会话的 ascii 决策：默认中文（英文态不跨收起存活）；
-     * 密码类输入框临时强制英文（不持久化）。
-     * 设置引擎选项并返回目标模式，供调用方同步 uiState 与键盘布局。
+     * 新输入会话的 ascii 决策：密码优先英文；否则首个 en/zh hint locale 决定英文/中文；
+     * 未声明或不支持时回退中文。仅写会话级引擎 option，不改方案偏好。
+     * 同一会话重启或已发生显式切换时保留当前选择。供调用方同步 uiState 与键盘布局。
      */
-    internal fun applyStartDecision(attribute: EditorInfo?): Boolean {
+    internal fun applyStartDecision(attribute: EditorInfo?, restarting: Boolean = false): Boolean {
         if (!RimeEngine.isInitialized()) return service.uiState.value.isAsciiMode
-        val target = EditorInfoClassifier.isPasswordEditor(attribute)
-        if (service.rimeEngine.isAsciiMode() != target) {
+        if (restarting || hasExplicitChoiceThisSession) return service.rimeEngine.isAsciiMode()
+        val hintLocales = attribute?.takeIf {
+            (it.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT &&
+                !EditorInfoClassifier.isRestrictedEditor(it)
+        }?.hintLocales?.let { locales ->
+            List(locales.size()) { index -> locales[index] }
+        }
+        val password = EditorInfoClassifier.isPasswordEditor(attribute)
+        val target = HintLocalesAsciiPolicy.shouldUseAscii(hintLocales, password)
+        val previous = service.rimeEngine.isAsciiMode()
+        if (previous != target) {
             service.rimeEngine.setOption("ascii_mode", target)
             FileLogger.i(
                 XimeInputMethodService.TAG,
-                "applyStartDecision: ascii ${!target} -> $target (password=$target)"
+                "applyStartDecision: ascii $previous -> $target " +
+                    "(password=$password, hintLocales=${hintLocales?.joinToString() ?: "-"})"
             )
         }
         return target
@@ -123,6 +146,7 @@ internal class AsciiModeController(private val service: XimeInputMethodService) 
      * 面板同步/密码框/用户显式切换产生的英文态均为会话级，不跨会话残留。
      */
     internal fun restoreDefaultChoice() {
+        hasExplicitChoiceThisSession = false
         if (!RimeEngine.isInitialized()) return
         if (service.rimeEngine.isAsciiMode()) {
             service.rimeEngine.setOption("ascii_mode", false)

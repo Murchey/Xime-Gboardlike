@@ -135,4 +135,46 @@ class DefaultPreferencesTest {
         SettingsPreferences.setEnglishAutoCapitalizeEnabled(context, false)
         assertFalse(SettingsPreferences.isEnglishAutoCapitalizeEnabled(context))
     }
+
+    @Test
+    fun `横屏自动悬浮默认开启且可关闭`() {
+        val prefs = FakePrefs()
+        val context = context(prefs)
+        assertTrue(SettingsPreferences.isLandscapeAutoFloatEnabled(context))
+        assertTrue(SettingsPreferences.isFloatingMode(context, isLandscape = true))
+        assertFalse(SettingsPreferences.isFloatingMode(context, isLandscape = false))
+        SettingsPreferences.setLandscapeAutoFloatEnabled(context, false)
+        assertFalse(SettingsPreferences.isFloatingMode(context, isLandscape = true))
+    }
+
+    @Test
+    fun `变更自动悬浮开关清除横屏覆盖但保留竖屏状态`() {
+        val prefs = FakePrefs()
+        val context = context(prefs)
+        prefs.values["floating_mode_landscape"] = false
+        assertFalse(SettingsPreferences.isFloatingMode(context, isLandscape = true))
+        SettingsPreferences.setFloatingMode(context, true, isLandscape = true)
+        SettingsPreferences.setFloatingMode(context, true)
+        assertTrue(SettingsPreferences.isFloatingMode(context, isLandscape = true))
+        SettingsPreferences.setLandscapeAutoFloatEnabled(context, false)
+        assertFalse(SettingsPreferences.isFloatingMode(context, isLandscape = true))
+        assertTrue(SettingsPreferences.isFloatingMode(context))
+        SettingsPreferences.setFloatingMode(context, true, isLandscape = true)
+        assertTrue(SettingsPreferences.isFloatingMode(context, isLandscape = true))
+    }
+
+    @Test
+    fun `英文建议独立于中文联想且自动空格默认关闭`() {
+        val prefs = FakePrefs()
+        val context = context(prefs)
+        assertTrue(SettingsPreferences.isEnglishSuggestionsEnabled(context))
+        assertFalse(SettingsPreferences.isEnglishSpaceAfterSelectionEnabled(context))
+        assertFalse(SettingsPreferences.isEnglishSpaceAfterPunctuationEnabled(context))
+        SettingsPreferences.setEnglishSuggestionsEnabled(context, false)
+        assertFalse(SettingsPreferences.isEnglishSuggestionsEnabled(context))
+        assertTrue(SettingsPreferences.isSmartPredictionEnabled(context))
+        prefs.values[SettingsPreferences.KEY_ENGLISH_SPACE_AFTER_SELECTION] = true
+        assertTrue(SettingsPreferences.isEnglishSpaceAfterSelectionEnabled(context))
+        assertFalse(SettingsPreferences.isEnglishSpaceAfterPunctuationEnabled(context))
+    }
 }

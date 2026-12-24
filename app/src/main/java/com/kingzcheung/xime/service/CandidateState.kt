@@ -11,6 +11,7 @@ data class CandidateState(
     val hasNextPage: Boolean = false,
     val hasPrevPage: Boolean = false,
     val associationCandidates: List<String> = emptyList(),
+    val englishNextWords: List<String> = emptyList(),
     val pendingEnglishText: String = "",
     val isShowingRecentClipboard: Boolean = false,
     /** 当前宿主是否支持英文候选的"回删替换"（终端等受限宿主为 false，不展示英文候选）。 */
@@ -37,4 +38,12 @@ data class CandidateState(
  * 挂着是错误信息。空列表时返回自身，避免无意义的状态写入触发重组。
  */
 internal fun CandidateState.withoutAssociations(): CandidateState =
-    if (associationCandidates.isEmpty()) this else copy(associationCandidates = emptyList())
+    if (associationCandidates.isEmpty() && englishNextWords.isEmpty()) this
+    else copy(associationCandidates = emptyList(), englishNextWords = emptyList())
+
+internal fun CandidateState.visibleAssociations(englishSuggestions: Boolean): List<String> = when {
+    englishNextWords.isNotEmpty() -> if (englishSuggestions) englishNextWords else emptyList()
+    pendingEnglishText.isEmpty() -> associationCandidates
+    englishSuggestions && englishReplaceSupported -> listOf(pendingEnglishText) + associationCandidates
+    else -> emptyList()
+}
