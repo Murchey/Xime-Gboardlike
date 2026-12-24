@@ -15,6 +15,7 @@ import android.content.Context
 object PredictionSourcePreferences {
     private const val PREFS = "prediction_source_prefs"
     private const val KEY_SOURCE = "prediction_engine_source"
+    private const val KEY_ENGLISH_SOURCE = "english_prediction_engine_source"
 
     const val SOURCE_BUILTIN = "builtin"
     const val SOURCE_MNN = "mnn"
@@ -34,4 +35,18 @@ object PredictionSourcePreferences {
         if (source == SOURCE_MNN) SOURCE_MNN else SOURCE_BUILTIN
 
     fun isBuiltin(context: Context): Boolean = getSource(context) == SOURCE_BUILTIN
+
+    /** 英文联想来源：与中文独立保存，默认同样使用随包内置词级联想。 */
+    fun getEnglishSource(context: Context): String {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_ENGLISH_SOURCE, SOURCE_BUILTIN)
+        return normalize(raw)
+    }
+
+    fun setEnglishSource(context: Context, source: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_ENGLISH_SOURCE, normalize(source)).apply()
+    }
+
+    fun isEnglishBuiltin(context: Context): Boolean = getEnglishSource(context) == SOURCE_BUILTIN
 }

@@ -600,6 +600,16 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                 needsUIUpdate = true
                             }
                         }
+                    } else if (state.isAsciiMode &&
+                        candState.englishNextWords.isNotEmpty() &&
+                        SettingsPreferences.isEnglishSpaceCommitAssociationEnabled(service)
+                    ) {
+                        // 英文联想也支持空格直接上屏首个续词；单次/连续由 selectEnglishNextWord 统一处理。
+                        service.lastSpaceCommitAt = 0L
+                        val association = candState.englishNextWords.first()
+                        withContext(Dispatchers.Main) {
+                            service.selectEnglishNextWord(association)
+                        }
                     } else if (!state.isAsciiMode &&
                          candState.englishNextWords.isEmpty() &&
                          SettingsPreferences.isSpaceCommitAssociationEnabled(service) &&

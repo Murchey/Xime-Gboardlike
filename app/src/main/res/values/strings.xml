@@ -1393,6 +1393,9 @@
     <string name="s_english_space_after_selection_fu">在文本末尾选中英文词时补一个空格，也适用于中文方案中的英文候选。</string>
     <string name="s_english_space_after_punctuation">英文标点后自动加空格</string>
     <string name="s_english_space_after_punctuation_fu">英文直输时，在常用英文标点后的下一个字母前补空格。</string>
+    <string name="s_association_chinese">中文</string>
+    <string name="s_association_english">英文</string>
+    <string name="s_association_language_scope_tip">以下设置仅对当前语言生效。英文联想根据英文候选或英文内容上屏自动生效，无需关联输入方案。</string>
     <string name="s_traditional_variant">繁体字形标准</string>
     <string name="s_traditional_variant_fu">选择繁体输出采用的字形标准。内置方案自动适配；第三方方案需开启下方实验性开关，更改后会询问是否立即重新部署。</string>
     <string name="s_traditional_variant_hk">香港标准</string>

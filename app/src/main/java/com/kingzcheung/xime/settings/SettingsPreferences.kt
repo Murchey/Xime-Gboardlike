@@ -81,6 +81,8 @@ const val KEY_PRIVACY_INPUT = "privacy_input"
 private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
     private const val KEY_SPACE_COMMIT_ASSOCIATION = "space_commit_association"
     private const val KEY_ASSOCIATION_SINGLE_MODE = "association_single_mode"
+    private const val KEY_ENGLISH_SPACE_COMMIT_ASSOCIATION = "english_space_commit_association"
+    private const val KEY_ENGLISH_SINGLE_ASSOCIATION_MODE = "english_single_association_mode"
     
     const val KEY_STT_ENABLED = "stt_enabled"
     const val KEY_STT_ONLINE_PLUGIN_ID = "stt_online_plugin_id"
@@ -1312,6 +1314,22 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
 
     fun setAssociationSingleMode(context: Context, single: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_ASSOCIATION_SINGLE_MODE, single).apply()
+    }
+
+    /** 英文联想：有联想候选时按空格直接上屏首个英文续词。 */
+    fun isEnglishSpaceCommitAssociationEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_ENGLISH_SPACE_COMMIT_ASSOCIATION, false)
+
+    fun setEnglishSpaceCommitAssociationEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_ENGLISH_SPACE_COMMIT_ASSOCIATION, enabled).apply()
+    }
+
+    /** 英文联想模式：false = 连续联想，true = 联想上屏一次后停在当前状态。 */
+    fun isEnglishSingleAssociationMode(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_ENGLISH_SINGLE_ASSOCIATION_MODE, false)
+
+    fun setEnglishAssociationSingleMode(context: Context, single: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_ENGLISH_SINGLE_ASSOCIATION_MODE, single).apply()
     }
     
     fun isSttAutoPunctuationEnabled(context: Context): Boolean =

@@ -971,7 +971,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             when (key) {
                 SettingsPreferences.KEY_ENGLISH_SUGGESTIONS_ENABLED -> {
                     dismissEnglishSuggestions()
-                    if (!SettingsPreferences.isEnglishSuggestionsEnabled(this) && candidateState.value.pendingEnglishText.isNotEmpty()) {
+                    if (!(SettingsPreferences.isSmartPredictionEnabled(this) && SettingsPreferences.isEnglishSuggestionsEnabled(this)) && candidateState.value.pendingEnglishText.isNotEmpty()) {
                         candidateState.value = candidateState.value.copy(associationCandidates = emptyList())
                     }
                 }
@@ -1105,8 +1105,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val enabled = SettingsPreferences.isSmartPredictionEnabled(this)
         if (enabled) {
             serviceScope.launch(Dispatchers.IO) {
-                if (com.kingzcheung.xime.settings.PredictionSourcePreferences.isBuiltin(this@XimeInputMethodService)) {
-                    // 内置词级库：只 mmap，不占用 MNN 的模型槽位（MNN 仍可用于手写/语音）。
+                val sourcePrefs = com.kingzcheung.xime.settings.PredictionSourcePreferences
+                val needMnn = !sourcePrefs.isBuiltin(this@XimeInputMethodService) ||
+                    !sourcePrefs.isEnglishBuiltin(this@XimeInputMethodService)
+                if (!needMnn) {
+                    // 中英文都用内置词级库：只 mmap，不占用 MNN 的模型槽位。
                     com.kingzcheung.xime.association.BuiltinWordPredictEngine.isAvailable(this@XimeInputMethodService)
                 } else {
                     com.kingzcheung.xime.association.AssociationManager.initialize(this@XimeInputMethodService)
@@ -4377,7 +4380,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         dismissEnglishSuggestions()
         val state = candidateState.value
         if (!uiState.value.isAsciiMode || state.isComposing || state.pendingEnglishText.isNotEmpty() ||
-            !SettingsPreferences.isEnglishSuggestionsEnabled(this)
+            !(SettingsPreferences.isSmartPredictionEnabled(this) && SettingsPreferences.isEnglishSuggestionsEnabled(this))
         ) return
         val ic = englishSpacingConnection() ?: return
         val before = runCatching {
@@ -4392,7 +4395,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             val current = candidateState.value
             if (session != editorUndoSession || generation != englishSuggestionGeneration ||
                 !uiState.value.isAsciiMode || current.isComposing || current.pendingEnglishText.isNotEmpty() ||
-                !SettingsPreferences.isEnglishSuggestionsEnabled(this@XimeInputMethodService)
+                !(SettingsPreferences.isSmartPredictionEnabled(this@XimeInputMethodService) && SettingsPreferences.isEnglishSuggestionsEnabled(this@XimeInputMethodService))
             ) return@launch
             if (suggestions.isNotEmpty()) {
                 val editor = englishSpacingConnection() ?: return@launch
@@ -4407,7 +4410,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val (session, anchor) = englishNextWordAnchor ?: return
         val current = candidateState.value
         if (session != editorUndoSession || text !in current.englishNextWords ||
-            !uiState.value.isAsciiMode || !SettingsPreferences.isEnglishSuggestionsEnabled(this)
+            !uiState.value.isAsciiMode || !(SettingsPreferences.isSmartPredictionEnabled(this) && SettingsPreferences.isEnglishSuggestionsEnabled(this))
         ) return
         val ic = englishSpacingConnection() ?: return
         val matches = matchesEnglishNextWordAnchor(ic, anchor)
@@ -4416,7 +4419,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val separator = if (anchor.lastOrNull()?.isWhitespace() == true) "" else " "
         commitText(separator + text + englishSelectionSuffix(text))
         candidateState.value = candidateState.value.copy(pendingEnglishText = "", associationCandidates = emptyList())
-        refreshEnglishNextWords(allowWordEnd = true)
+        if (!SettingsPreferences.isEnglishSingleAssociationMode(this)) {
+            refreshEnglishNextWords(allowWordEnd = true)
+        }
     }
 
     internal fun dismissEnglishSuggestions() {
@@ -4443,7 +4448,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         dismissEnglishSuggestions()
         val generation = englishSuggestionGeneration
         val session = editorUndoSession
-        if (!SettingsPreferences.isEnglishSuggestionsEnabled(this) ||
+        if (!(SettingsPreferences.isSmartPredictionEnabled(this) && SettingsPreferences.isEnglishSuggestionsEnabled(this)) ||
             isSecretEditor() || !supportsEnglishCandidateReplace()
         ) return
         englishSuggestionJob = serviceScope.launch {
@@ -4451,7 +4456,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             val current = candidateState.value
             if (generation == englishSuggestionGeneration && session == editorUndoSession &&
                 current.pendingEnglishText == prefix && !isSecretEditor() &&
-                SettingsPreferences.isEnglishSuggestionsEnabled(this@XimeInputMethodService)
+                (SettingsPreferences.isSmartPredictionEnabled(this@XimeInputMethodService) && SettingsPreferences.isEnglishSuggestionsEnabled(this@XimeInputMethodService))
             ) {
                 candidateState.value = current.copy(associationCandidates = suggestions.filterNot { it == prefix })
             }

@@ -251,7 +251,19 @@ class PredictionManager(
     }
     
     suspend fun getEnglishAssociations(text: String, limit: Int = MAX_ASSOCIATION_COUNT): List<String> {
-        if (!SettingsPreferences.isEnglishSuggestionsEnabled(context)) return emptyList()
+        if (!SettingsPreferences.isSmartPredictionEnabled(context) || !SettingsPreferences.isEnglishSuggestionsEnabled(context)) return emptyList()
+        if (!PredictionSourcePreferences.isEnglishBuiltin(context)) {
+            return try {
+                if (!ensureEnglishMnnReady()) return emptyList()
+                val raw = AssociationManager.predict(text, limit * 2).map { it.text }
+                EnglishAssociationPolicy.fromMnn(raw, limit, requiredPrefix = text).map {
+                    matchEnglishPrefixCase(text, it)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "English MNN completion failed", e)
+                emptyList()
+            }
+        }
         return try {
             AssociationService.getAssociations(context, text, true, limit).map {
                 matchEnglishPrefixCase(text, it)
@@ -266,7 +278,14 @@ class PredictionManager(
         EnglishCompletionCase.matchPrefixCase(prefix, candidate)
 
     internal suspend fun getEnglishNextWords(text: String): List<String> = withContext(Dispatchers.IO) {
-        if (!SettingsPreferences.isEnglishSuggestionsEnabled(context)) return@withContext emptyList()
+        if (!SettingsPreferences.isSmartPredictionEnabled(context) || !SettingsPreferences.isEnglishSuggestionsEnabled(context)) return@withContext emptyList()
+        if (!PredictionSourcePreferences.isEnglishBuiltin(context)) {
+            return@withContext runCatching {
+                if (!ensureEnglishMnnReady()) return@runCatching emptyList()
+                val raw = AssociationManager.predict(text, MAX_ASSOCIATION_COUNT * 2).map { it.text }
+                EnglishAssociationPolicy.fromMnn(raw, MAX_ASSOCIATION_COUNT)
+            }.getOrDefault(emptyList())
+        }
         runCatching {
             val engine = englishNextWordEngine ?: context.assets.open(EnglishNextWordEngine.ASSET_NAME).bufferedReader().use { reader ->
                 EnglishNextWordEngine.fromLines(reader.readLines()).also { englishNextWordEngine = it }
@@ -274,6 +293,10 @@ class PredictionManager(
             engine.predict(text)
         }.getOrDefault(emptyList())
     }
+
+    /** 英文来源选 MNN 时按需加载共享模型槽；中文来源选内置不影响英文模型联想。 */
+    private suspend fun ensureEnglishMnnReady(): Boolean =
+        AssociationManager.isInitialized() || AssociationManager.initialize(context)
     
     suspend fun getChineseAssociations(text: String, limit: Int = MAX_ASSOCIATION_COUNT): List<String> {
         // 与自动推理同口径：空白/标点结尾不预测（供插件等外部调用方复用）

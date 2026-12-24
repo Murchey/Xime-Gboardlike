@@ -193,4 +193,21 @@ class DefaultPreferencesTest {
         assertTrue(SettingsPreferences.isEnglishSpaceAfterSelectionEnabled(context))
         assertFalse(SettingsPreferences.isEnglishSpaceAfterPunctuationEnabled(context))
     }
+
+    @Test
+    fun `英文联想行为与中文独立且默认关闭空格上屏和单次模式`() {
+        val prefs = FakePrefs()
+        val context = context(prefs)
+        assertFalse(SettingsPreferences.isEnglishSpaceCommitAssociationEnabled(context))
+        assertFalse(SettingsPreferences.isEnglishSingleAssociationMode(context))
+        assertFalse(SettingsPreferences.isSpaceCommitAssociationEnabled(context))
+        assertFalse(SettingsPreferences.isSingleAssociationMode(context))
+
+        SettingsPreferences.setEnglishSpaceCommitAssociationEnabled(context, true)
+        SettingsPreferences.setEnglishAssociationSingleMode(context, true)
+        assertTrue(SettingsPreferences.isEnglishSpaceCommitAssociationEnabled(context))
+        assertTrue(SettingsPreferences.isEnglishSingleAssociationMode(context))
+        assertFalse(SettingsPreferences.isSpaceCommitAssociationEnabled(context))
+        assertFalse(SettingsPreferences.isSingleAssociationMode(context))
+    }
 }

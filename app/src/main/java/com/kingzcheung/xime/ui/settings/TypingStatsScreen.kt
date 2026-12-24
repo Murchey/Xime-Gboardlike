@@ -290,6 +290,18 @@ private fun RangePills(year: Boolean, onChange: (Boolean) -> Unit) {
  * 色块固定为小尺寸，不随屏幕宽度放大；点击色块显示当天数据，再点一次取消选中。
  * [year] 为 false 时只看最近 30 天（约 5 周）。
  */
+internal data class HeatmapLayoutMetrics(
+    val cellDp: Int,
+    val horizontalGapDp: Int,
+    val verticalGapDp: Int,
+    val cornerRadiusDp: Int,
+)
+
+/** 月视图周数少、色块可更疏朗；全年视图保持紧凑但横纵都要留缝，避免粘成色柱。 */
+internal fun heatmapLayoutMetrics(year: Boolean): HeatmapLayoutMetrics =
+    if (year) HeatmapLayoutMetrics(cellDp = 11, horizontalGapDp = 2, verticalGapDp = 2, cornerRadiusDp = 2)
+    else HeatmapLayoutMetrics(cellDp = 20, horizontalGapDp = 6, verticalGapDp = 6, cornerRadiusDp = 5)
+
 @Composable
 private fun ContributionHeatmap(
     values: (Int) -> Long,
@@ -306,9 +318,12 @@ private fun ContributionHeatmap(
     val weeks = if (year) 53 else 5
     val start = today - weekday - (weeks - 1) * 7
     val max = (start..today).maxOf { values(it) }.coerceAtLeast(1)
-    val gap = if (year) 2.dp else 3.dp
-    // 色块固定为小尺寸：近 30 天 14dp，全年 11dp；全年 53 周放不下时横向滑动，不压缩到点不中。
-    val cell = if (year) 11.dp else 14.dp
+    val metrics = remember(year) { heatmapLayoutMetrics(year) }
+    val hGap = metrics.horizontalGapDp.dp
+    val vGap = metrics.verticalGapDp.dp
+    // 色块按视图分档：近 30 天放大留白，全年 53 周横向滑动而非压缩。
+    val cell = metrics.cellDp.dp
+    val cellShape = RoundedCornerShape(metrics.cornerRadiusDp.dp)
     Row(Modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(end = 4.dp).height(IntrinsicSize.Min),
@@ -320,12 +335,13 @@ private fun ContributionHeatmap(
             }
         }
         Column(
-            Modifier
+            modifier = Modifier
                 .weight(1f)
-                .then(if (year) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                .then(if (year) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(vGap),
         ) {
             for (row in 0 until 7) {
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(hGap)) {
                     for (col in 0 until weeks) {
                         val day = start + col * 7 + row
                         if (day > today) {
@@ -344,11 +360,11 @@ private fun ContributionHeatmap(
                         Box(
                             Modifier
                                 .size(cell)
-                                .clip(RoundedCornerShape(2.dp))
+                                .clip(cellShape)
                                 .background(color)
                                 .then(
                                     if (selectedDay == day) Modifier.border(
-                                        1.5.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(2.dp),
+                                        1.5.dp, MaterialTheme.colorScheme.onSurface, cellShape,
                                     ) else Modifier
                                 )
                                 .semantics {

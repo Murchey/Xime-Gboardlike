@@ -42,11 +42,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -73,6 +75,8 @@ import com.kingzcheung.xime.model.ModelManager
 import com.kingzcheung.xime.settings.PredictionSourcePreferences
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.viewmodel.SmartPredictionSettingsViewModel
+
+private enum class AssociationLanguage { CHINESE, ENGLISH }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,6 +140,7 @@ fun SmartPredictionSettingsContent(
             else ""
         )
     }
+    var selectedLanguage by remember { mutableStateOf(AssociationLanguage.CHINESE) }
 
     LaunchedEffect(uiState.toastMessage) {
         uiState.toastMessage?.let { message ->
@@ -211,7 +216,8 @@ fun SmartPredictionSettingsContent(
                     }
 
                     // 内置词级库随包分发：只有切到「模型联想」且没有模型文件时才提示下载。
-                    if (uiState.source == PredictionSourcePreferences.SOURCE_MNN && !uiState.hasModel) {
+                    if ((if (selectedLanguage == AssociationLanguage.ENGLISH) uiState.englishSource else uiState.source) ==
+                            PredictionSourcePreferences.SOURCE_MNN && !uiState.hasModel) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -235,30 +241,75 @@ fun SmartPredictionSettingsContent(
                 })
             }
 
+            if (uiState.isEnabled) {
+                item {
+                    PrimaryTabRow(selectedTabIndex = selectedLanguage.ordinal) {
+                        AssociationLanguage.entries.forEach { language ->
+                            Tab(
+                                selected = selectedLanguage == language,
+                                onClick = { selectedLanguage = language },
+                                text = {
+                                    Text(
+                                        tr(
+                                            if (language == AssociationLanguage.CHINESE) R.string.s_association_chinese
+                                            else R.string.s_association_english
+                                        )
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+                item {
+                    Text(
+                        text = tr(R.string.s_association_language_scope_tip),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
+
             item {
+                val englishMode = uiState.isEnabled && selectedLanguage == AssociationLanguage.ENGLISH
                 SettingsSection(title = tr(R.string.s_lianxianglaiyuan), content = {
                     PredictionSourceRow(
                         title = tr(R.string.s_neizhicilianxiangku),
                         subtitle = tr(R.string.s_suibao_kaixiangjiyong_lixian_wuxu_56f0),
-                        isSelected = uiState.source == PredictionSourcePreferences.SOURCE_BUILTIN,
-                        onClick = { viewModel.selectSource(PredictionSourcePreferences.SOURCE_BUILTIN) }
+                        isSelected = (if (englishMode) uiState.englishSource else uiState.source) ==
+                            PredictionSourcePreferences.SOURCE_BUILTIN,
+                        onClick = {
+                            if (englishMode) viewModel.selectEnglishSource(PredictionSourcePreferences.SOURCE_BUILTIN)
+                            else viewModel.selectSource(PredictionSourcePreferences.SOURCE_BUILTIN)
+                        }
                     )
                     PredictionSourceRow(
                         title = tr(R.string.s_benduan_mnn_moxing),
                         subtitle = tr(R.string.s_xuyaoxiazai_moxingwenjian_zhichi_l_9c1f2),
-                        isSelected = uiState.source == PredictionSourcePreferences.SOURCE_MNN,
-                        onClick = { viewModel.selectSource(PredictionSourcePreferences.SOURCE_MNN) }
+                        isSelected = (if (englishMode) uiState.englishSource else uiState.source) ==
+                            PredictionSourcePreferences.SOURCE_MNN,
+                        onClick = {
+                            if (englishMode) viewModel.selectEnglishSource(PredictionSourcePreferences.SOURCE_MNN)
+                            else viewModel.selectSource(PredictionSourcePreferences.SOURCE_MNN)
+                        }
                     )
                 })
             }
 
             if (uiState.isEnabled) {
                 item {
-                    var spaceCommitEnabled by remember {
-                        mutableStateOf(SettingsPreferences.isSpaceCommitAssociationEnabled(context))
+                    val englishMode = selectedLanguage == AssociationLanguage.ENGLISH
+                    var spaceCommitEnabled by remember(selectedLanguage) {
+                        mutableStateOf(
+                            if (englishMode) SettingsPreferences.isEnglishSpaceCommitAssociationEnabled(context)
+                            else SettingsPreferences.isSpaceCommitAssociationEnabled(context)
+                        )
                     }
-                    var singleMode by remember {
-                        mutableStateOf(SettingsPreferences.isSingleAssociationMode(context))
+                    var singleMode by remember(selectedLanguage) {
+                        mutableStateOf(
+                            if (englishMode) SettingsPreferences.isEnglishSingleAssociationMode(context)
+                            else SettingsPreferences.isSingleAssociationMode(context)
+                        )
                     }
                     SettingsSection(title = tr(R.string.s_lianxiangxingwei), content = {
                         SettingsToggleItem(
@@ -268,7 +319,11 @@ fun SmartPredictionSettingsContent(
                             checked = spaceCommitEnabled,
                             onCheckedChange = {
                                 spaceCommitEnabled = it
-                                SettingsPreferences.setSpaceCommitAssociationEnabled(context, it)
+                                if (englishMode) {
+                                    SettingsPreferences.setEnglishSpaceCommitAssociationEnabled(context, it)
+                                } else {
+                                    SettingsPreferences.setSpaceCommitAssociationEnabled(context, it)
+                                }
                             }
                         )
                         AssociationModeRow(
@@ -277,7 +332,11 @@ fun SmartPredictionSettingsContent(
                             isSelected = !singleMode,
                             onClick = {
                                 singleMode = false
-                                SettingsPreferences.setAssociationSingleMode(context, false)
+                                if (englishMode) {
+                                    SettingsPreferences.setEnglishAssociationSingleMode(context, false)
+                                } else {
+                                    SettingsPreferences.setAssociationSingleMode(context, false)
+                                }
                             }
                         )
                         AssociationModeRow(
@@ -286,7 +345,11 @@ fun SmartPredictionSettingsContent(
                             isSelected = singleMode,
                             onClick = {
                                 singleMode = true
-                                SettingsPreferences.setAssociationSingleMode(context, true)
+                                if (englishMode) {
+                                    SettingsPreferences.setEnglishAssociationSingleMode(context, true)
+                                } else {
+                                    SettingsPreferences.setAssociationSingleMode(context, true)
+                                }
                             }
                         )
                     })

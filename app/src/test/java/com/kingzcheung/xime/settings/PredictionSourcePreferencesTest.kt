@@ -46,6 +46,19 @@ class PredictionSourcePreferencesTest {
     }
 
     @Test
+    fun `英文联想来源默认内置且独立于中文来源`() {
+        whenever(prefs.getString(eq("prediction_engine_source"), any())).thenReturn("mnn")
+        whenever(prefs.getString(eq("english_prediction_engine_source"), any())).thenReturn(null)
+        assertFalse(PredictionSourcePreferences.isBuiltin(context))
+        assertEquals(PredictionSourcePreferences.SOURCE_BUILTIN, PredictionSourcePreferences.getEnglishSource(context))
+        assertTrue(PredictionSourcePreferences.isEnglishBuiltin(context))
+
+        whenever(prefs.getString(eq("english_prediction_engine_source"), any())).thenReturn("mnn")
+        assertEquals(PredictionSourcePreferences.SOURCE_MNN, PredictionSourcePreferences.getEnglishSource(context))
+        assertFalse(PredictionSourcePreferences.isEnglishBuiltin(context))
+    }
+
+    @Test
     fun `存过 mnn 时读取为模型引擎`() {
         val context = contextWith("mnn")
         assertEquals(PredictionSourcePreferences.SOURCE_MNN, PredictionSourcePreferences.getSource(context))

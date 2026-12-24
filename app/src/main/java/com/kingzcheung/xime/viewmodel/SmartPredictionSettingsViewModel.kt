@@ -41,8 +41,10 @@ data class SmartPredictionUiState(
     val downloadStatus: String = "",
     val modelRepo: String = "",
     val hasModel: Boolean = false,
-    /** 联想来源：见 [PredictionSourcePreferences]（builtin / mnn）。 */
+    /** 中文联想来源：见 [PredictionSourcePreferences]（builtin / mnn）。 */
     val source: String = PredictionSourcePreferences.SOURCE_BUILTIN,
+    /** 英文联想来源，与中文独立保存。 */
+    val englishSource: String = PredictionSourcePreferences.SOURCE_BUILTIN,
     /** MNN 模型文件是否就绪（切换到模型联想时给 UI 提示用）。 */
     val mnnReady: Boolean = false,
     val showRepoDialog: Boolean = false,
@@ -57,6 +59,7 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
         isEnabled = SettingsPreferences.isSmartPredictionEnabled(context),
         isInitialized = AssociationManager.isInitialized(),
         source = PredictionSourcePreferences.getSource(context),
+        englishSource = PredictionSourcePreferences.getEnglishSource(context),
         modelRepo = SettingsPreferences.getPredictionModelRepo(context)
     ))
     val uiState: StateFlow<SmartPredictionUiState> = _uiState.asStateFlow()
@@ -170,6 +173,28 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
                 loadModel()
             } else {
                 initializeBuiltin(generation)
+            }
+        }
+    }
+
+    /** 切换英文联想来源；不影响中文来源。缺少 MNN 模型时禁止切到模型。 */
+    fun selectEnglishSource(source: String) {
+        val normalized = PredictionSourcePreferences.normalize(source)
+        if (normalized == PredictionSourcePreferences.getEnglishSource(context)) return
+        if (normalized == PredictionSourcePreferences.SOURCE_MNN) {
+            checkModelState()
+            if (!_uiState.value.hasModel) {
+                _uiState.update { it.copy(toastMessage = tr(R.string.s_qingxianxiazaimoxingwenjian)) }
+                return
+            }
+        }
+        PredictionSourcePreferences.setEnglishSource(context, normalized)
+        _uiState.update { it.copy(englishSource = normalized) }
+        if (normalized == PredictionSourcePreferences.SOURCE_MNN &&
+            _uiState.value.isEnabled && _uiState.value.hasModel
+        ) {
+            viewModelScope.launch {
+                withContext(Dispatchers.IO) { AssociationManager.initialize(context) }
             }
         }
     }
