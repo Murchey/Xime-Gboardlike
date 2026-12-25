@@ -1138,7 +1138,22 @@ fun KeyboardView(
                                 // 与 emoji 同档：command: symbol / 自定义键发 "symbol" 时打开符号面板
                                 "symbol" -> viewModel.showOverlay(OverlayRoute.Symbol)
                                 else -> {
-                                    callbacks.onKeyPress(key, isShifted)
+                                    // 读 StateFlow 现值而非组合捕获值：快速连打时上一键消费 shift 后
+                                    // Compose 可能尚未重组，避免把下一字母误当大写输入。
+                                    val liveShifted = viewModel.isShifted.value
+                                    val chineseAutoShift = viewModel.autoShift.value && !state.isAsciiMode
+                                    val isLetterKey = key.length == 1 && key[0].isLetter()
+                                    val inputKey = when {
+                                        chineseAutoShift -> key.lowercase()
+                                        isLetterKey -> if (liveShifted) key.uppercase() else key.lowercase()
+                                        else -> key
+                                    }
+                                    // 中文键盘的句首自动 shift 只负责视觉预按与英文候选大写，
+                                    // 不把字母按手动 Shift 处理（否则会直接上屏大写字母、破坏拼音组合）。
+                                    callbacks.onKeyPress(
+                                        inputKey,
+                                        if (chineseAutoShift) false else liveShifted,
+                                    )
                                     viewModel.onCharacterTyped()
                                 }
                             }

@@ -144,6 +144,7 @@ import com.kingzcheung.xime.util.PreeditMergeHelper
 import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.keyboard.ActionExecutor
 import com.kingzcheung.xime.keyboard.KeyboardPage
+import com.kingzcheung.xime.keyboard.MainType
 import com.kingzcheung.xime.keyboard.OverlayRoute
 import com.kingzcheung.xime.keyboard.ToolbarButtonItem
 import com.kingzcheung.xime.plugin.core.api.PluginResultItem
@@ -317,6 +318,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val schemaId = uiState.value.currentSchemaId.ifBlank { SettingsPreferences.getCurrentSchema(this) }
         val numberPanel = EditorInfoClassifier.isNumberEditor(info) && SettingsPreferences.isAutoNumberKeyboardEnabled(this)
         keyboardViewModel.resetKeyboard(startAscii, schemaId, numberPanel)
+        refreshSentenceAutoShift(force = true)
     }
 
     init {
@@ -402,6 +404,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private var pendingStartEditorInfo: EditorInfo? = null
     private var pendingStartDecision = false
     private var editorSelectionEnd = -1
+    private var lastSentenceAutoShiftWant: Boolean? = null
     private var applyingEditorUndo = false
     private var deleteSessionActive = false
     private var deleteSessionBeforeText = ""
@@ -3345,6 +3348,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         resetEditorUndo()
         editorSelectionStart = attribute?.initialSelStart ?: -1
         editorSelectionEnd = attribute?.initialSelEnd ?: -1
+        lastSentenceAutoShiftWant = null
+        keyboardViewModel.clearSentenceAutoShift()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         loadDarkModePreference()
 
@@ -3522,6 +3527,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
 
         attribute?.let { updateEnterKeyText(it) }
+        mainHandler.post { refreshSentenceAutoShift(force = true) }
     }
     
     private val highlightIndex = mutableIntStateOf(0)
@@ -3551,6 +3557,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         applyWindowBackground()
         updateCursorUpdateMonitoring()
         if (pendingStartDecision && rimeInitializationFinished) applyPendingStartDecision()
+        mainHandler.post { refreshSentenceAutoShift(force = true) }
     }
 
     /** 根据当前硬件键盘状态管理光标位置更新监听。 */
@@ -3617,6 +3624,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (uiState.value.hasSelection != hasSelectionNow) {
             uiState.value = uiState.value.copy(hasSelection = hasSelectionNow)
         }
+        refreshSentenceAutoShift()
         if (applyingEditorUndo) return
         // 自身写入 InputConnection 会同步触发本回调，处理中直接忽略，避免递归
         if (!selectionUpdateGate.tryEnter()) return
@@ -4294,6 +4302,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         t9PartialSegments.clear()
         chainedCommit.clear()
         keyRouter.resetWubiReverseLookup()
+        keyboardViewModel.clearSentenceAutoShift()
+        lastSentenceAutoShiftWant = null
         // 输入法隐藏/结束输入：静默停止语音会话，丢弃未识别文本，避免迟到结果写入新输入框
         if (uiState.value.isVoiceMode || voiceRecordingStarted) {
             voiceRecognitionHandler.abandonSession()
@@ -4537,25 +4547,75 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         pendingEnglishPunctuation = null
     }
 
-    internal fun shouldAutoCapitalizeEnglishAtCursor(spacePrefix: String = ""): Boolean {
-        if (!isHostEditorTarget() || !SettingsPreferences.isEnglishAutoCapitalizeEnabled(this) ||
-            !EditorInfoClassifier.supportsSentenceAutoCap(currentInputEditorInfo) ||
-            editorSelectionStart != editorSelectionEnd
-        ) return false
+    private val englishAutoCapFilterCache = HashMap<String, Boolean>()
+
+    private fun schemaSupportsEnglishAutoCap(schemaId: String): Boolean {
+        if (schemaId.isBlank()) return false
+        return englishAutoCapFilterCache.getOrPut(schemaId) {
+            val schemaFile = java.io.File(filesDir, "rime/build/$schemaId.schema.yaml")
+            runCatching {
+                schemaFile.isFile && schemaFile.readText().contains("autocap_filter")
+            }.getOrDefault(false)
+        }
+    }
+
+    private fun isSentenceAutoShiftLayoutEligible(): Boolean {
+        val kb = keyboardViewModel.keyboardState.value
+        val page = keyboardViewModel.page.value
+        if (page !is KeyboardPage.Main || page.type != MainType.FULL) return false
+        if (kb is KeyboardLayoutState.English) return true
+        if (kb is KeyboardLayoutState.Chinese) {
+            val schemaId = uiState.value.currentSchemaId.ifBlank {
+                SettingsPreferences.getCurrentSchema(this)
+            }
+            return schemaSupportsEnglishAutoCap(schemaId)
+        }
+        return false
+    }
+
+    /**
+     * 句首自动大写改为“敲击前预按 shift”：获得焦点/光标变化/上屏后由本方法判定。
+     * 仍以宿主 CAP_SENTENCES 为准，密码/受限输入框、有选区、组合中都返回 false。
+     */
+    internal fun shouldPreShiftEnglishAtSentenceStart(): Boolean {
+        if (!isHostEditorTarget()) return false
+        if (!EditorInfoClassifier.supportsSentenceAutoCap(currentInputEditorInfo)) return false
+        if (editorSelectionStart < 0) return false
+        val layoutEligible = isSentenceAutoShiftLayoutEligible()
+        if (!layoutEligible) return false
+        val pendingComposition = hasPendingComposition()
+        if (pendingComposition) return false
+        val enabled = SettingsPreferences.isEnglishAutoCapitalizeEnabled(this)
+        if (!enabled) return false
+        val hasSelection = editorSelectionStart != editorSelectionEnd
+        if (hasSelection) return false
         val ic = currentInputConnection ?: return false
         val mode = runCatching {
             ic.getCursorCapsMode(android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
         }.getOrDefault(0)
-        if (EnglishSentenceStartPolicy.shouldCapitalize(true, true, false, mode)) return true
+        if (EnglishSentenceStartPolicy.shouldAutoShift(enabled, true, hasSelection, layoutEligible, pendingComposition, mode)) return true
+        val before = runCatching {
+            ic.getTextBeforeCursor(if (editorSelectionStart <= 1) 1 else 64, 0)?.toString()
+        }.getOrNull() ?: return false
         // 部分宿主在空编辑框首次 onStartInput 时返回 0；空光标前文仍明确表示句首。
-        if (spacePrefix.isEmpty() && editorSelectionStart > 0) return false
-        val before = runCatching { ic.getTextBeforeCursor(if (spacePrefix.isEmpty()) 1 else 64, 0)?.toString() }.getOrNull()
-        if (before == null) return false
         if (before.isEmpty()) return true
-        if (spacePrefix.isEmpty()) return false
-        val withSpace = before + spacePrefix
-        val caps = android.text.TextUtils.getCapsMode(withSpace, withSpace.length, android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
-        return EnglishSentenceStartPolicy.shouldCapitalize(true, true, false, caps)
+        val caps = android.text.TextUtils.getCapsMode(
+            before, before.length, android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        )
+        return EnglishSentenceStartPolicy.shouldAutoShift(enabled, true, hasSelection, layoutEligible, pendingComposition, caps)
+    }
+
+    /** 重新判定并下发句首预按 shift；调用方可在任意线程，内部切主线程。 */
+    internal fun refreshSentenceAutoShift(force: Boolean = false) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { refreshSentenceAutoShift(force) }
+            return
+        }
+        if (force) englishAutoCapFilterCache.clear()
+        val want = shouldPreShiftEnglishAtSentenceStart()
+        if (!force && want == lastSentenceAutoShiftWant) return
+        lastSentenceAutoShiftWant = want
+        keyboardViewModel.setSentenceAutoShift(want)
     }
 
     /**
@@ -4978,6 +5038,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (isChineseMode) {
             predictionManager.appendCommittedText(text)
             predictionManager.recordInput(text)
+        }
+        if (text.isNotEmpty()) {
+            mainHandler.postDelayed({ refreshSentenceAutoShift() }, 40)
         }
     }
 

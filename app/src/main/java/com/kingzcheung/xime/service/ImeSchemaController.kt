@@ -501,6 +501,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                     schemaName = name,
                     isAsciiMode = ascii,
                 )
+                service.keyboardViewModel.clearSentenceAutoShift()
             }
             service.sessionController.updateSchemaName()
             return
@@ -544,6 +545,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                 service.keyboardViewModel.dispatch(
                     com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction.AsciiModeChanged(ascii, schemaId)
                 )
+                service.refreshSentenceAutoShift(force = true)
             }
             service.sessionController.updateSchemaName()
         } catch (e: kotlinx.coroutines.CancellationException) {

@@ -38,8 +38,15 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         const val MAX_PENDING_KEYS = 64
     }
 
+    private data class PendingKey(
+        val key: String,
+        val shifted: Boolean,
+        val searchGeneration: Int?,
+        val sentenceAutoShift: Boolean,
+    )
+
     // 引擎冷启动/切方案竞态期：按键先入队，引擎就绪后按序补发，避免"切换输入法后短时间无法打字"。
-    private val pendingKeys = ArrayDeque<Triple<String, Boolean, Int?>>()
+    private val pendingKeys = ArrayDeque<PendingKey>()
     private var flushScheduled = false
     @Volatile
     internal var searchCommitGeneration: Int? = null
@@ -83,9 +90,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             pendingKeys.clear()
             b
         }
-        batch.forEach { (key, shifted, searchGeneration) ->
-            if (searchGeneration == null || com.kingzcheung.xime.ui.emoji.EmojiSearchInput.isCurrentSearch(searchGeneration)) {
-                handleKeyPress(key, shifted)
+        batch.forEach { p ->
+            if (p.searchGeneration == null || com.kingzcheung.xime.ui.emoji.EmojiSearchInput.isCurrentSearch(p.searchGeneration)) {
+                handleKeyPress(p.key, p.shifted, sentenceAutoShift = p.sentenceAutoShift)
             }
         }
     }
@@ -177,10 +184,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         return newCandidates to newActions
     }
 
-    internal fun handleKeyPress(key: String, isShifted: Boolean) {
+    internal fun handleKeyPress(key: String, isShifted: Boolean, sentenceAutoShift: Boolean = false) {
         // 空键无任何按键语义，且下游 Rime 路由按 key[0] 取码（key.lowercase()[0]），
         // 空串会越界崩溃（2026-09-14 真机实证：滑动手势 commit 值为空时触发）。
         if (key.isEmpty()) return
+        val sentenceAutoCap = sentenceAutoShift
         if (key == "undo" || key == "redo" || key == "undo_clear") {
             if (com.kingzcheung.xime.ui.emoji.EmojiSearchInput.searchMode) return
             finishDeleteBatch()
@@ -217,7 +225,14 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             synchronized(pendingKeys) {
                 if (pendingKeys.size < MAX_PENDING_KEYS) {
                     val search = com.kingzcheung.xime.ui.emoji.EmojiSearchInput
-                    pendingKeys.addLast(Triple(key, isShifted, search.generation.takeIf { search.searchMode }))
+                    pendingKeys.addLast(
+                        PendingKey(
+                            key = key,
+                            shifted = isShifted,
+                            searchGeneration = search.generation.takeIf { search.searchMode },
+                            sentenceAutoShift = sentenceAutoCap,
+                        )
+                    )
                 }
             }
             scheduleFlush()
@@ -867,20 +882,16 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                 }
                                 return@launch
                             } else {
-                                val atNewInput = isLetter && !isShifted &&
-                                    (if (state.isAsciiMode) candState.pendingEnglishText.isEmpty() else service.rimeEngine.getInput().isEmpty())
                                 var spacePrefix = ""
-                                var autoCap = false
-                                if (atNewInput || (state.isAsciiMode && isLetter && service.hasPendingEnglishPunctuationSpace())) {
+                                if (state.isAsciiMode && isLetter && service.hasPendingEnglishPunctuationSpace()) {
                                     withContext(Dispatchers.Main) {
                                         if (session != service.editorUndoSession) return@withContext
-                                        if (state.isAsciiMode && isLetter) spacePrefix = service.consumeEnglishPunctuationSpace()
-                                        if (atNewInput) autoCap = service.shouldAutoCapitalizeEnglishAtCursor(spacePrefix)
+                                        spacePrefix = service.consumeEnglishPunctuationSpace()
                                     }
                                 }
                                 if (session != service.editorUndoSession) return@launch
                                 val result = service.rimeEngine.processKeyAndGetResult(
-                                    keyCode, mask, sentenceStartAutoCap = autoCap,
+                                    keyCode, mask, sentenceStartAutoCap = sentenceAutoCap,
                                 )
                             if (result.processed) {
                                 if (isShiftedChinese && result.committedText != char) {
@@ -891,7 +902,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                     val committed = result.committedText
                                     if (state.isAsciiMode && committed.isNotEmpty() && result.inputText.isEmpty() && result.candidates.isEmpty()) {
                                         val current = candState.pendingEnglishText
-                                        val directText = if (autoCap && committed.length == 1 && committed[0] in 'a'..'z') {
+                                        val directText = if (isShifted && committed.length == 1 && committed[0] in 'a'..'z') {
                                             ('A' + (committed[0] - 'a')).toString()
                                         } else committed
                                         val newPending = current + directText
@@ -925,7 +936,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                 val isAscii = state.isAsciiMode
                                 if (!candState.isComposing || isShiftedChinese) {
                                                     if (isAscii) {
-                                                        val charToCommit = if (isShifted || autoCap) {
+                                                        val charToCommit = if (isShifted) {
                                                             char.map { ch -> if (ch in 'a'..'z') ('A' + (ch - 'a')) else ch }.joinToString("")
                                                         } else char.lowercase()
                                                         val currentPending = candState.pendingEnglishText
@@ -1033,6 +1044,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 }
             }
         }
+        job.invokeOnCompletion { service.mainHandler.postDelayed({ service.refreshSentenceAutoShift() }, 40) }
         service.keyJobs.trySend(job)
     }
 
@@ -1222,6 +1234,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 service.keyboardViewModel.dispatch(
                     com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction.AsciiModeChanged(original, schemaId)
                 )
+                service.refreshSentenceAutoShift(force = true)
             }
         }
         FileLogger.i(XimeInputMethodService.TAG, "dispatchAsciiSwitch handled, total ${(System.nanoTime() - t0) / 1_000_000}ms (queue+rimeLock+main)")
@@ -1260,6 +1273,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 deleteBatch.complete(ticket) { nextTicket -> launchDeleteJob(nextTicket, session) }
             }
         }
+        job.invokeOnCompletion { service.mainHandler.postDelayed({ service.refreshSentenceAutoShift() }, 40) }
         service.keyJobs.trySend(job)
     }
 
@@ -1487,6 +1501,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 searchCommitGeneration = null
             }
         }
+        job.invokeOnCompletion { service.mainHandler.postDelayed({ service.refreshSentenceAutoShift() }, 40) }
         service.keyJobs.trySend(job)
     }
 

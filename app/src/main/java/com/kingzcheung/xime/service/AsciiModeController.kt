@@ -109,6 +109,7 @@ internal class AsciiModeController(private val service: XimeInputMethodService) 
             service.keyboardViewModel.dispatch(
                 com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction.AsciiModeChanged(ascii, schemaId)
             )
+            service.refreshSentenceAutoShift(force = true)
         }
         return true
     }

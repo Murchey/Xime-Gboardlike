@@ -40,7 +40,11 @@ internal fun rememberImeKeyboardCallbacks(
     return remember(floatingMinY) {
         KeyboardCallbacks(
             onKeyPress = { key, isShifted ->
-                service.keyRouter.handleKeyPress(key, isShifted)
+                service.keyRouter.handleKeyPress(
+                    key,
+                    isShifted,
+                    sentenceAutoShift = service.keyboardViewModel.autoShift.value,
+                )
             },
             onKeyPressDown = { key ->
                 if (key == "delete") {

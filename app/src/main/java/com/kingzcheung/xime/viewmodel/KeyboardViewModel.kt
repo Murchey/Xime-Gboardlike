@@ -192,6 +192,11 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
     private val _shiftMode = MutableStateFlow(ShiftMode.OFF)
     val shiftMode: StateFlow<ShiftMode> = _shiftMode.asStateFlow()
 
+    /** 句首自动预按 shift（区别于用户手动 shift；单击 shift 可取消）。 */
+    private val _autoShift = MutableStateFlow(false)
+    val autoShift: StateFlow<Boolean> = _autoShift.asStateFlow()
+    private var autoShiftSuppressed = false
+
     // 首帧布局：从持久化方案同步推导，不依赖引擎异步就绪。
     // 冷启动/服务重建时若用固定默认值，弹出键盘会先渲染全键盘、
     // 引擎就绪更新方案后才切到九键/笔画，表现为布局闪烁
@@ -457,9 +462,16 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
                 )
             }
         }
+        val prevKbState = _keyboardState.value
         _viewState.value = newState
         _page.value = newPage
-        if (newKbState is KeyboardLayoutState.English) {
+        if (newKbState != prevKbState) {
+            _autoShift.value = false
+            autoShiftSuppressed = false
+        }
+        if (newKbState is KeyboardLayoutState.English &&
+            prevKbState !is KeyboardLayoutState.English
+        ) {
             _isShifted.value = false
             _shiftMode.value = ShiftMode.OFF
         }
@@ -468,20 +480,26 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleShift() {
+        _autoShift.value = false
         _isShifted.update { !it }
     }
 
     fun setShifted(shifted: Boolean) {
+        _autoShift.value = false
         _isShifted.value = shifted
     }
 
     fun singleTapShift() {
         when (_shiftMode.value) {
             ShiftMode.OFF -> {
+                _autoShift.value = false
                 _isShifted.value = true
                 _shiftMode.value = ShiftMode.SINGLE
             }
             ShiftMode.SINGLE, ShiftMode.CAPS -> {
+                // 句首自动 shift 被用户单击取消：本次句首位置不再自动预按
+                if (_autoShift.value) autoShiftSuppressed = true
+                _autoShift.value = false
                 _isShifted.value = false
                 _shiftMode.value = ShiftMode.OFF
             }
@@ -489,6 +507,8 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun doubleTapShift() {
+        _autoShift.value = false
+        autoShiftSuppressed = false
         when (_shiftMode.value) {
             ShiftMode.CAPS -> {
                 _isShifted.value = false
@@ -502,6 +522,45 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onCharacterTyped() {
+        if (_autoShift.value) {
+            _autoShift.value = false
+            autoShiftSuppressed = true
+        }
+        if (_shiftMode.value == ShiftMode.SINGLE) {
+            _isShifted.value = false
+            _shiftMode.value = ShiftMode.OFF
+        }
+    }
+
+    /**
+     * 句首自动预按 shift（由服务层在获得焦点/光标变化/上屏后判定）。
+     * 仅在主键盘默认 shift 关闭时生效；用户取消后需等句首条件解除（false）才重新布防。
+     */
+    fun setSentenceAutoShift(active: Boolean) {
+        if (!active) {
+            autoShiftSuppressed = false
+            if (_autoShift.value) {
+                _autoShift.value = false
+                if (_shiftMode.value == ShiftMode.SINGLE) {
+                    _isShifted.value = false
+                    _shiftMode.value = ShiftMode.OFF
+                }
+            }
+            return
+        }
+        if (autoShiftSuppressed || _autoShift.value) return
+        val kb = _keyboardState.value
+        if (kb !is KeyboardLayoutState.Chinese && kb !is KeyboardLayoutState.English) return
+        if (_shiftMode.value != ShiftMode.OFF) return
+        _autoShift.value = true
+        _isShifted.value = true
+        _shiftMode.value = ShiftMode.SINGLE
+    }
+
+    /** 输入会话结束/切页时清掉自动 shift（不保留抑制状态）。 */
+    fun clearSentenceAutoShift() {
+        autoShiftSuppressed = false
+        _autoShift.value = false
         if (_shiftMode.value == ShiftMode.SINGLE) {
             _isShifted.value = false
             _shiftMode.value = ShiftMode.OFF
@@ -510,7 +569,13 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
 
     fun setKeyboardState(state: KeyboardLayoutState) {
         val prevKb = _keyboardState.value
-        if (state is KeyboardLayoutState.English) {
+        if (state != prevKb) {
+            _autoShift.value = false
+            autoShiftSuppressed = false
+        }
+        if (state is KeyboardLayoutState.English &&
+            prevKb !is KeyboardLayoutState.English
+        ) {
             _isShifted.value = false
             _shiftMode.value = ShiftMode.OFF
         } else {
@@ -562,6 +627,8 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun resetShift() {
+        _autoShift.value = false
+        autoShiftSuppressed = false
         _isShifted.value = false
         _shiftMode.value = ShiftMode.OFF
     }
@@ -574,6 +641,8 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         if (type == MainType.FULL) {
             _keyboardState.value = KeyboardLayoutState.Chinese
         }
+        _autoShift.value = false
+        autoShiftSuppressed = false
         _syncViewState()
     }
 
@@ -709,6 +778,8 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
     fun resetKeyboard(isAsciiMode: Boolean, schemaId: String = "", forceNumberPanel: Boolean = false) {
         _isShifted.value = false
         _shiftMode.value = ShiftMode.OFF
+        _autoShift.value = false
+        autoShiftSuppressed = false
         _candidatePageExpanded.value = false
         KeysConfigHelper.setActiveKeyboardSchema(schemaId)
         if (forceNumberPanel) {
