@@ -254,6 +254,7 @@ class SchemaSettingsViewModel(application: Application) : AndroidViewModel(appli
                     showToast(
                         when {
                             result.conflicts.isNotEmpty() -> conflictMessage(result.conflicts)
+                            result.message != null -> result.message
                             !result.success -> tr(R.string.s_daorushibai)
                             result.installedDirect -> tr(R.string.s_daoruchenggong_yifangru_rime_mulu)
                             else -> tr(R.string.s_daoruchenggong_kezailiebiaozho_f4ac5)
@@ -317,6 +318,7 @@ class SchemaSettingsViewModel(application: Application) : AndroidViewModel(appli
             showToast(
                 when {
                     result.conflicts.isNotEmpty() -> conflictMessage(result.conflicts)
+                    result.message != null -> result.message
                     result.success -> tr(R.string.s_daoruchenggong)
                     else -> tr(R.string.s_xiazaihuojieyashibai_qingjianc_5e8b6)
                 }

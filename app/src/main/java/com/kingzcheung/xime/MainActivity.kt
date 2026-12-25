@@ -356,6 +356,7 @@ class MainActivity : ComponentActivity() {
                 is ImportManager.ImportResult.Content -> {
                     launch(Dispatchers.Main) {
                         val msg = when {
+                            result.message != null -> result.message
                             !result.success -> tr(R.string.s_daorushibai)
                             result.installedDirect -> tr(R.string.s_daoruchenggong_yifangru_rime_mulu)
                             else -> tr(R.string.s_fangandaoruchenggong_qingdao_s_3a7ee)

@@ -298,6 +298,7 @@ androidComponents {
 }
 dependencies {
     implementation(project(":plugin-core"))
+    implementation(project(":lexicon-core"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
@@ -344,6 +345,9 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.28.0")
     // XZ 透明解压（核心 Rime 词典与内置语法模型 .xz）
     implementation("org.tukaani:xz:1.13")
+
+    // 外部词库解析（libime 二进制 zstd 压缩词库需要同版本 AAR）
+    implementation("com.github.luben:zstd-jni:${libs.versions.zstdJni.get()}@aar")
 
     // Kaml for YAML parsing
     implementation(libs.kaml)

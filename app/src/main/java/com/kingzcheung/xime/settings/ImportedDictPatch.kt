@@ -17,7 +17,7 @@ import java.nio.file.StandardCopyOption
  */
 object ImportedDictPatch {
 
-    /** 翻译器 id，与 [ImportedDictStore.MERGED_NAME] 保持一致。 */
+    /** 旧版合并表翻译器 id；仅用于升级时撤掉旧配置。 */
     const val TRANSLATOR_KEY = "imported_dicts"
 
     /** 追加到 `engine/translators/+` 的列表项。 */
@@ -77,7 +77,7 @@ object ImportedDictPatch {
         val sb = StringBuilder()
         sb.append("# Rime table\n")
         sb.append("# coding: utf-8\n")
-        sb.append("#@/db_name\t").append(ImportedDictStore.MERGED_NAME).append('\n')
+        sb.append("#@/db_name\t").append(TRANSLATOR_KEY).append('\n')
         sb.append("#@/db_type\ttabledb\n#\n")
         fun emit(word: String, code: String) {
             if (word.isBlank() || code.isBlank()) return
@@ -97,7 +97,7 @@ object ImportedDictPatch {
     fun translatorConfigYaml(t9: Boolean): String = buildString {
         append("  \"").append(TRANSLATOR_KEY).append("\":\n")
         append("    dictionary: \"\"\n")
-        append("    user_dict: ").append(ImportedDictStore.MERGED_NAME).append('\n')
+        append("    user_dict: ").append(TRANSLATOR_KEY).append('\n')
         append("    db_class: stabledb\n")
         append("    enable_completion: ").append(if (t9) "false" else "true").append('\n')
         // 九键方案会注入 t9_filter，只给「注释非空」的候选做展示转换；导入词库的候选

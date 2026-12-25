@@ -8,6 +8,10 @@ import android.content.Context
 import android.net.Uri
 import android.os.PowerManager
 import android.util.Log
+import com.kingzcheung.xime.dictionary.ImportedDictManager
+import com.kingzcheung.xime.lexicon.LexiconFormatException
+import com.kingzcheung.xime.lexicon.LexiconFormats
+import com.kingzcheung.xime.lexicon.ParsedLexicon
 import com.kingzcheung.xime.util.FileLogger
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlConfiguration
@@ -24,6 +28,7 @@ import okhttp3.Request
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -429,6 +434,8 @@ object SchemaManager {
             if (switchEnabled && importedSchemaIds.isNotEmpty()) {
                 setEnabledSchemas(context, mergeEnabledSchemas(getEnabledSchemas(context), importedSchemaIds))
             }
+            runCatching { ImportedDictManager.reconcileAfterPackageChange(context) }
+                .onFailure { FileLogger.w(TAG, "reconcile imported lexicons failed: ${it.message}") }
 
             FileLogger.i(TAG, "installPackageFromMarketDir: success for $packageId, firstSchema=$firstSchema")
             InstallFromDirResult(
@@ -1245,6 +1252,8 @@ internal val BUILTIN_SCHEMAS = listOf(
             .filter { it != schemaId && File(rimeDir, "$it.schema.yaml").isFile }
             .toMutableList()
         setEnabledSchemas(context, enabled)
+        runCatching { ImportedDictManager.reconcileAfterPackageChange(context) }
+            .onFailure { FileLogger.w(TAG, "reconcile imported lexicons failed: ${it.message}") }
         return true
     }
 
@@ -1253,26 +1262,30 @@ internal val BUILTIN_SCHEMAS = listOf(
         val installedDirect: Boolean = false,
         /** 与已安装方案同名不同内容的文件冲突（清单系统判定）；非空时导入被拒绝。 */
         val conflicts: List<FileConflictInfo> = emptyList(),
+        /** 非空时优先于调用方默认文案（词库导入带条数与挂载方案）。 */
+        val message: String? = null,
+        /** 落点类型；浏览器导入/UI 据此区分成功后的后续动作。 */
+        val kind: ImportKind? = null,
     )
 
     /** 判断文件名是否为压缩包。 */
     fun isArchive(name: String): Boolean =
         name.endsWith(".zip", ignoreCase = true) ||
-        name.endsWith(".tar.gz", ignoreCase = true) ||
-        name.endsWith(".tgz", ignoreCase = true)
+            name.endsWith(".tar.gz", ignoreCase = true) ||
+            name.endsWith(".tgz", ignoreCase = true)
 
     /** 判断文件名是否为图片（背景图等，导入到 themes/）。 */
     fun isImage(name: String): Boolean =
         name.endsWith(".jpg", ignoreCase = true) ||
-        name.endsWith(".jpeg", ignoreCase = true) ||
-        name.endsWith(".png", ignoreCase = true)
+            name.endsWith(".jpeg", ignoreCase = true) ||
+            name.endsWith(".png", ignoreCase = true)
 
     /** 判断文件名是否为字体文件（导入到 fonts/）。 */
     fun isFont(name: String): Boolean =
         name.endsWith(".ttf", ignoreCase = true) ||
-        name.endsWith(".otf", ignoreCase = true) ||
-        name.endsWith(".woff", ignoreCase = true) ||
-        name.endsWith(".woff2", ignoreCase = true)
+            name.endsWith(".otf", ignoreCase = true) ||
+            name.endsWith(".woff", ignoreCase = true) ||
+            name.endsWith(".woff2", ignoreCase = true)
 
     /** fonts 目录：rime/fonts/，存放用户导入的自定义字体。 */
     fun getFontsDir(context: Context): File =
@@ -1292,14 +1305,27 @@ internal val BUILTIN_SCHEMAS = listOf(
                 name.removeSuffix(".txt")
             name.endsWith(".dict.yaml.txt", ignoreCase = true) ->
                 name.removeSuffix(".txt")
+            name.endsWith(".txt", ignoreCase = true) -> {
+                val withoutTxt = name.removeSuffix(".txt")
+                if (LexiconFormats.findByFileName(withoutTxt) != null) withoutTxt else name
+            }
             else -> name
         }
     }
 
+    /** yaml / txt 视为 Rime 配置，.gram 视为语法模型，其余算普通文件。 */
+    fun configKind(name: String): ImportKind = when {
+        name.endsWith(".gram", ignoreCase = true) -> ImportKind.CONFIG
+        name.endsWith(".yaml", ignoreCase = true) || name.endsWith(".yml", ignoreCase = true) ||
+            name.endsWith(".txt", ignoreCase = true) -> ImportKind.CONFIG
+        else -> ImportKind.FILE
+    }
+
     /**
      * 统一保存导入的文件：
-     * - 压缩包（zip/tar.gz/tgz）→ market/{importId}/，等待用户手动安装
-     * - 非压缩包（yaml/txt/bin 等）→ 直接放入 rime/
+     * - 已注册的外部词库（.scel/.bdict/.dict/.bin/.txt 中的词库）→ 解析并生成派生词典；
+     * - 压缩包（zip/tar.gz/tgz）→ market/{importId}/，等待用户手动安装；
+     * - 非压缩包（yaml/txt/bin 等）→ 直接放入 rime/。
      * 所有导入路径（文件选择器、无线导入、URL 下载等）最终都汇聚于此。
      */
     suspend fun saveImportedFile(
@@ -1309,8 +1335,161 @@ internal val BUILTIN_SCHEMAS = listOf(
         autoEnable: Boolean = true,
         /** 压缩包导入时用户自定义的包名（为空则用时间戳 ID）。 */
         packageName: String? = null,
+        /** 词库导入时用户已选择的方案；为空表示先入库不挂载（网页/URL/分享）。 */
+        lexiconSchemeIds: List<String> = emptyList(),
     ): ImportResult = withContext(Dispatchers.IO) {
         val name = sanitizeDisplayName(displayName)
+        if (LexiconFormats.candidates(name).isNotEmpty()) {
+            return@withContext importLexiconCandidate(
+                context, name, inputStream, autoEnable, lexiconSchemeIds
+            )
+        }
+        saveRegularFile(context, name, inputStream, autoEnable, packageName)
+    }
+
+    /** 扩展名像词库的文件：先按内容在候选格式里选解析器。 */
+    private suspend fun importLexiconCandidate(
+        context: Context,
+        name: String,
+        inputStream: InputStream,
+        autoEnable: Boolean,
+        schemeIds: List<String>,
+    ): ImportResult = withContext(Dispatchers.IO) {
+        val head = try {
+            inputStream.readAtMost(LEXICON_SNIFF_BYTES)
+        } catch (e: Exception) {
+            runCatching { inputStream.close() }
+            return@withContext ImportResult(
+                false,
+                message = tr(R.string.s_daorushibai_2, e.message ?: tr(R.string.s_daorushibai)),
+                kind = ImportKind.LEXICON,
+            )
+        }
+        val kind = LexiconImportDetector.detect(name, head)
+        if (kind == null) {
+            if (schemeIds.isNotEmpty()) {
+                runCatching { inputStream.close() }
+                return@withContext ImportResult(
+                    false,
+                    message = tr(R.string.s_daoruciku_buzhichi, LexiconImportDetector.supportedDescription()),
+                    kind = ImportKind.LEXICON,
+                )
+            }
+            return@withContext saveRegularFile(
+                context, name,
+                java.io.SequenceInputStream(java.io.ByteArrayInputStream(head), inputStream),
+                autoEnable, null,
+            )
+        }
+        val limit = when (kind) {
+            is LexiconImportDetector.Kind.Standard -> kind.parser.maxBytes
+            LexiconImportDetector.Kind.Xunfei -> XunfeiDictImporter.MAX_BYTES
+            LexiconImportDetector.Kind.RimeTable -> 64 * 1024 * 1024
+        }
+        val bytes = try {
+            UserDictIoManager.readAllBytesLimited(
+                java.io.SequenceInputStream(java.io.ByteArrayInputStream(head), inputStream),
+                limit,
+            )
+        } catch (e: Exception) {
+            return@withContext ImportResult(
+                false,
+                message = tr(R.string.s_daorushibai_2, e.message ?: tr(R.string.s_daorushibai)),
+                kind = ImportKind.LEXICON,
+            )
+        }
+        if (bytes.size > limit) {
+            return@withContext ImportResult(
+                false,
+                message = tr(R.string.s_daorushibai_2, tr(R.string.s_ciku_wenjianguoda)),
+                kind = ImportKind.LEXICON,
+            )
+        }
+        val parsed = try {
+            LexiconImportDetector.parse(context, name, bytes, kind)
+        } catch (e: LexiconFormatException) {
+            return@withContext ImportResult(
+                false,
+                message = tr(R.string.s_daorushibai_2, tr(R.string.s_ciku_geshibuzhengque, e.message ?: "")),
+                kind = ImportKind.LEXICON,
+            )
+        } catch (e: Exception) {
+            return@withContext ImportResult(
+                false,
+                message = tr(R.string.s_daorushibai_2, e.message ?: tr(R.string.s_daorushibai)),
+                kind = ImportKind.LEXICON,
+            )
+        }
+        importLexiconFile(
+            context, name, parsed, schemeIds,
+            displayName = if (kind == LexiconImportDetector.Kind.Xunfei) {
+                XunfeiDictImporter.suggestedName(name)
+            } else {
+                null
+            },
+        )
+    }
+
+    /** 已识别格式的词库 -> 派生词典管线。 */
+    private suspend fun importLexiconFile(
+        context: Context,
+        name: String,
+        parsed: ParsedLexicon,
+        schemeIds: List<String>,
+        displayName: String? = null,
+    ): ImportResult {
+        return ImportedDictManager.importLexicon(
+            context = context,
+            parsed = parsed,
+            sourceName = name,
+            schemeIds = schemeIds,
+            // 网页 / URL / 分享等入口没有方案选择器：先入库，等用户到「词库管理」里挂载。
+            allowUnbound = schemeIds.isEmpty(),
+            displayName = displayName,
+        ).fold(
+            onSuccess = { record ->
+                val schemeId = record.attachedSchemas.firstOrNull()
+                val message = if (schemeId == null) {
+                    tr(R.string.s_ciku_daoru_daiguali, record.displayName, record.entryCount)
+                } else {
+                    val schemeName = getSchemaDisplayName(context, schemeId) ?: schemeId
+                    val base = tr(
+                        R.string.s_ciku_daoruchenggong,
+                        record.displayName,
+                        record.entryCount,
+                        schemeName,
+                    )
+                    if (record.droppedCount > 0) {
+                        base + tr(R.string.s_ciku_bianyi_shaoshi, record.droppedCount)
+                    } else {
+                        base
+                    }
+                }
+                ImportResult(
+                    success = true,
+                    installedDirect = true,
+                    message = message,
+                    kind = ImportKind.LEXICON,
+                )
+            },
+            onFailure = { e ->
+                ImportResult(
+                    false,
+                    message = tr(R.string.s_daorushibai_2, e.message ?: tr(R.string.s_daorushibai)),
+                    kind = ImportKind.LEXICON,
+                )
+            },
+        )
+    }
+
+    /** 旧的普通文件落盘流程（字体/图片/压缩包/配置文件）。 */
+    private suspend fun saveRegularFile(
+        context: Context,
+        name: String,
+        inputStream: InputStream,
+        autoEnable: Boolean,
+        packageName: String?,
+    ): ImportResult = withContext(Dispatchers.IO) {
         if (isFont(name)) {
             // 字体文件：保存到 rime/fonts/，供自定义字体功能使用
             val fontsDir = getFontsDir(context)
@@ -1321,7 +1500,7 @@ internal val BUILTIN_SCHEMAS = listOf(
                     target.outputStream().use { output -> input.copyTo(output) }
                 }
                 FileLogger.i(TAG, "Imported $name -> rime/fonts/")
-                ImportResult(true)
+                ImportResult(true, kind = ImportKind.FONT)
             } catch (e: Exception) {
                 FileLogger.e(TAG, "Failed to import font $name", e)
                 ImportResult(false)
@@ -1336,7 +1515,7 @@ internal val BUILTIN_SCHEMAS = listOf(
                     target.outputStream().use { output -> input.copyTo(output) }
                 }
                 FileLogger.i(TAG, "Imported $name -> rime/themes/")
-                ImportResult(true)
+                ImportResult(true, kind = ImportKind.IMAGE)
             } catch (e: Exception) {
                 FileLogger.e(TAG, "Failed to import image $name", e)
                 ImportResult(false)
@@ -1352,7 +1531,7 @@ internal val BUILTIN_SCHEMAS = listOf(
                     archiveFile.outputStream().use { output -> input.copyTo(output) }
                 }
                 FileLogger.i(TAG, "Imported $name -> $importId (not installed yet)")
-                ImportResult(true)
+                ImportResult(true, kind = ImportKind.SCHEME_PACKAGE)
             } catch (e: Exception) {
                 FileLogger.e(TAG, "Failed to import archive $name", e)
                 try { if (pkgDir.exists()) pkgDir.deleteRecursively() } catch (_: Exception) {}
@@ -1414,7 +1593,7 @@ internal val BUILTIN_SCHEMAS = listOf(
                         )
                     }
                     FileLogger.i(TAG, "Imported $name -> rime/ (direct${if (tracked) ", tracked" else ""})")
-                    ImportResult(true, installedDirect = true)
+                    ImportResult(true, installedDirect = true, kind = configKind(name))
                 } finally {
                     stagedFile?.delete()
                 }
@@ -1424,6 +1603,19 @@ internal val BUILTIN_SCHEMAS = listOf(
             }
         }
     }
+
+    private fun InputStream.readAtMost(limit: Int): ByteArray {
+        val out = ByteArrayOutputStream(minOf(limit, 8 * 1024))
+        val chunk = ByteArray(8 * 1024)
+        while (out.size() < limit) {
+            val n = read(chunk, 0, minOf(chunk.size, limit - out.size()))
+            if (n < 0) break
+            out.write(chunk, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private const val LEXICON_SNIFF_BYTES = 64 * 1024
 
     suspend fun importSchemaFile(context: Context, uri: Uri): ImportResult {
         return withContext(Dispatchers.IO) {
@@ -1669,9 +1861,12 @@ internal val BUILTIN_SCHEMAS = listOf(
         expectedSha256: String? = null,
         archiveName: String? = null,
         onProgress: (Long, Long) -> Unit = { _, _ -> },
+        lexiconSchemeIds: List<String> = emptyList(),
     ): ImportResult = withContext(Dispatchers.IO) {
         try {
-            val fileName = archiveName ?: url.substringAfterLast("/").takeIf { it.isNotBlank() }
+            val fileName = archiveName
+                ?: url.substringBefore('?').substringBefore('#')
+                    .substringAfterLast("/").takeIf { it.isNotBlank() }
                 ?: "download"
             val tmpFile = File.createTempFile("import_", ".tmp", context.cacheDir)
 
@@ -1715,7 +1910,10 @@ internal val BUILTIN_SCHEMAS = listOf(
                 if (!sha256Ok) return@withContext ImportResult(false)
 
                 // 通过统一函数保存
-                val result = saveImportedFile(context, fileName, tmpFile.inputStream())
+                val result = saveImportedFile(
+                    context, fileName, tmpFile.inputStream(),
+                    lexiconSchemeIds = lexiconSchemeIds,
+                )
                 Log.i(TAG, "Imported from url $url -> ${if (result.installedDirect) "rime/" else "market/"} ($fileName)")
                 result
             } finally {

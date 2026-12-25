@@ -1,13 +1,16 @@
 package com.kingzcheung.xime.settings
 
+import com.kingzcheung.xime.lexicon.LexiconFormatException
+import com.kingzcheung.xime.lexicon.LexiconFormats
+import com.kingzcheung.xime.lexicon.SogouScelLexiconParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 搜狗细胞词库解析：用真实 `.scel` 的截断片段（保留完整头部与拼音表）跑，
- * 校验词条数、拼音与词长一致性、以及坏输入的拒绝行为。
+ * 搜狗细胞词库解析：统一走 lexicon-core 的 [SogouScelLexiconParser]，
+ * 用真实 `.scel` 的截断片段（保留完整头部与拼音表）跑，校验条数、拼音与坏输入拒绝。
  */
 class SogouScelParserTest {
 
@@ -18,94 +21,84 @@ class SogouScelParserTest {
     }
 
     @Test
+    fun `注册表按扩展名认领 scel`() {
+        assertEquals(SogouScelLexiconParser, LexiconFormats.findByFileName("ciku.scel"))
+        assertEquals(SogouScelLexiconParser, LexiconFormats.findByFileName("CIKU.SCEL"))
+    }
+
+    @Test
     fun `解析高校词库并读出标题与词条`() {
-        val result = SogouScelParser.parse(fixture("sogou-university-subset.scel"))
-        assertTrue("标题应含「高等院校」：${result.dictionaryName}", result.dictionaryName.contains("高等院校"))
-        assertEquals(40, result.entries.size)
-        val first = result.entries.first()
+        val parsed = SogouScelLexiconParser.parse(
+            "sogou-university-subset.scel",
+            fixture("sogou-university-subset.scel"),
+        )
+        assertEquals(40, parsed.entries.size)
+        val first = parsed.entries.first()
         assertEquals("阿巴嘎旗委党校", first.word)
-        assertEquals("abagaqiweidangxiao", first.code)
-        assertEquals("abgqwdx", first.abbreviation)
-        assertTrue(result.entries.all { it.word.isNotEmpty() && it.code.isNotEmpty() })
+        assertEquals("a ba ga qi wei dang xiao", first.code)
+        assertTrue(parsed.entries.all { it.word.isNotEmpty() && it.code.isNotEmpty() })
     }
 
     @Test
     fun `解析 ECS 词库并保留同音词组`() {
-        val result = SogouScelParser.parse(fixture("sogou-network-neologisms-ecs-subset.scel"))
-        assertTrue("标题应含「网络流行新词」：${result.dictionaryName}", result.dictionaryName.contains("网络流行新词"))
-        assertEquals(64, result.entries.size)
-        val first = result.entries.first()
+        val parsed = SogouScelLexiconParser.parse(
+            "sogou-network-neologisms-ecs-subset.scel",
+            fixture("sogou-network-neologisms-ecs-subset.scel"),
+        )
+        assertEquals(64, parsed.entries.size)
+        val first = parsed.entries.first()
         assertEquals("阿斌", first.word)
-        assertEquals("abin", first.code)
-        assertEquals("qingqing", result.entries.first { it.word == "轻轻" }.code)
-        val qingqing = result.entries.filter { it.code == "qingqing" }.map { it.word }
+        assertEquals("a bin", first.code)
+        assertEquals("qing qing", parsed.entries.first { it.word == "轻轻" }.code)
+        val qingqing = parsed.entries.filter { it.code == "qing qing" }.map { it.word }
         assertTrue("同音词组的每个词都应保留：$qingqing", qingqing.containsAll(listOf("晴晴", "清清", "轻轻")))
     }
 
     @Test
     fun `解析多词同音组的 DCS 词库`() {
-        val result = SogouScelParser.parse(fixture("sogou-errenzhuan.scel"))
-        assertEquals(2615, result.entries.size)
-        assertEquals("矮子步", result.entries.first().word)
-        assertEquals("aizibu", result.entries.first().code)
-        assertEquals("坐中央", result.entries.last().word)
-        assertEquals("zuozhongyang", result.entries.last().code)
+        val parsed = SogouScelLexiconParser.parse("sogou-errenzhuan.scel", fixture("sogou-errenzhuan.scel"))
+        assertEquals(2615, parsed.entries.size)
+        assertEquals("矮子步", parsed.entries.first().word)
+        assertEquals("ai zi bu", parsed.entries.first().code)
+        assertEquals("坐中央", parsed.entries.last().word)
+        assertEquals("zuo zhong yang", parsed.entries.last().code)
     }
 
     @Test
     fun `每个词条的拼音音节数与字数一致`() {
-        // 结构错位的可靠判据：解析对了，音节数必然等于汉字数
         for (name in listOf(
             "sogou-university-subset.scel",
             "sogou-government-subset.scel",
             "sogou-network-neologisms-ecs-subset.scel",
             "sogou-errenzhuan.scel",
         )) {
-            val result = SogouScelParser.parse(fixture(name))
-            assertTrue("$name 词条数应大于 0", result.entries.isNotEmpty())
-            val mismatched = result.entries.filter { it.word.length != it.syllables.size }
+            val parsed = SogouScelLexiconParser.parse(name, fixture(name))
+            assertTrue("$name 词条数应大于 0", parsed.entries.isNotEmpty())
+            val mismatched = parsed.entries.filter { it.word.length != it.code.split(' ').size }
             assertTrue("$name 有 ${mismatched.size} 条音节数不匹配：${mismatched.take(3)}", mismatched.isEmpty())
         }
     }
 
     @Test
-    fun `已知院校解析出正确全拼`() {
-        val entries = SogouScelParser.parse(fixture("sogou-university-subset.scel")).entries
-            .associateBy { it.word }
-        // 截断片段里不一定含北大，命中则校验编码
-        entries["北京大学"]?.let { assertEquals("beijingdaxue", it.code) }
+    fun `内容识别选中 scel 解析器`() {
+        val bytes = fixture("sogou-government-subset.scel")
+        assertEquals(SogouScelLexiconParser, LexiconFormats.detect("ciku.scel", bytes))
+        assertEquals(40, LexiconFormats.detect("ciku.scel", bytes)!!.parse("ciku.scel", bytes).entries.size)
     }
 
-    @Test
-    fun `转成码表条目时丢弃空编码`() {
-        val (_, dictEntries) = SogouScelParser.parseToDictEntries(fixture("sogou-government-subset.scel"))
-        assertEquals(40, dictEntries.size)
-        assertTrue(dictEntries.all { it.word.isNotEmpty() && it.code.isNotEmpty() })
-    }
-
-    @Test
-    fun `码表条目使用连写编码`() {
-        // 回归：这条通道的翻译器拿原始键入串当查表键，编码必须连写。
-        // 曾误改成空格分词，结果表里的键与键入串逐字符对不上，导入的词一条都不出。
-        val (_, dictEntries) = SogouScelParser.parseToDictEntries(fixture("sogou-university-subset.scel"))
-        val first = dictEntries.first { it.word == "阿巴嘎旗委党校" }
-        assertEquals("abagaqiweidangxiao", first.code)
-        assertTrue("编码不能含空格", dictEntries.none { it.code.contains(' ') })
-    }
-
-    @Test(expected = IllegalArgumentException::class)
+    @Test(expected = LexiconFormatException::class)
     fun `截断的 ECS 词库被拒绝`() {
         val bytes = fixture("sogou-network-neologisms-ecs-subset.scel")
-        SogouScelParser.parse(bytes.copyOf(bytes.size - 10))
+        SogouScelLexiconParser.parse("bad.scel", bytes.copyOf(bytes.size - 10))
     }
 
-    @Test(expected = IllegalArgumentException::class)
+    @Test(expected = LexiconFormatException::class)
     fun `非搜狗文件被拒绝`() {
-        SogouScelParser.parse(ByteArray(0x2000) { 0x41 })
+        SogouScelLexiconParser.parse("bad.scel", ByteArray(0x2000) { 0x41 })
     }
 
-    @Test(expected = IllegalArgumentException::class)
+    @Test(expected = LexiconFormatException::class)
     fun `过小的文件被拒绝`() {
-        SogouScelParser.parse(ByteArray(16))
+        SogouScelLexiconParser.parse("bad.scel", ByteArray(16))
     }
 }

@@ -32,6 +32,26 @@ object XunfeiDictParser {
     private const val ASS_MESSAGE = "这是 userAss.bin，不是词库文本。请解压后选择 user_dict.txt"
     private const val BINARY_MESSAGE = "这不是可导入的讯飞文本词库。请选择 user_dict.txt，而不是 .dic 或 .bin"
 
+    /** 内容特征判断：是否像讯飞导出的 `user_dict.txt`（区别于普通文本与 Rime 码表）。 */
+    fun looksLike(bytes: ByteArray): Boolean {
+        val text = runCatching { decode(bytes) }.getOrNull() ?: return false
+        if (text.contains("讯飞") || text.contains("user_dict", ignoreCase = true)) return true
+        var body = 0
+        var matched = 0
+        for (raw in text.lineSequence()) {
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+            body++
+            val parts = line.split(WHITESPACE)
+            val word = parts.firstOrNull().orEmpty()
+            val type = parts.getOrNull(1)
+            if (parts.size == 2 && word.any { it.isLetter() } && type in setOf("0", "1")) {
+                matched++
+            }
+        }
+        return body > 0 && matched * 10 >= body * 8
+    }
+
     /** 解析 `user_dict.txt` 的原始字节（支持 UTF-8 / UTF-16 / GB18030 文本）。 */
     fun parse(bytes: ByteArray): Result = parseText(decode(bytes))
 

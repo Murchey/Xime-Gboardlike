@@ -3,16 +3,18 @@ package com.kingzcheung.xime.settings
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.kingzcheung.xime.lexicon.LexiconCodeSystem
+import com.kingzcheung.xime.lexicon.LexiconEntry
+import com.kingzcheung.xime.lexicon.LexiconFormatException
+import com.kingzcheung.xime.lexicon.ParsedLexicon
 import com.kingzcheung.xime.rime.RimeEngine
-import com.kingzcheung.xime.util.FileLogger
 import java.io.IOException
 
 /**
- * 讯飞用户词库导入：读取 `user_dict.txt`，为没有拼音码的词条生成空格音节全拼。
- * 管理副本存到 [ImportedDictStore]，同时通过 [XunfeiDictMerge] 合并进当前 Rime 用户词库。
+ * 讯飞用户词库导入：读取 `user_dict.txt`，为没有拼音码的词条生成空格音节全拼，
+ * 再交由统一的 [com.kingzcheung.xime.dictionary.ImportedDictManager] 生成派生词典并挂载。
  */
 object XunfeiDictImporter {
-    private const val TAG = "XunfeiDictImporter"
 
     /** 文本词库上限；词库容量 16384 条，正常文件远小于此值。 */
     internal const val MAX_BYTES = 16 * 1024 * 1024
@@ -100,41 +102,28 @@ object XunfeiDictImporter {
         return BuildResult(entries, unsupported, contacts)
     }
 
-    data class ImportedResult(
-        val dict: ImportedDictStore.ImportedDict,
-        /** 合并到的当前用户积累词库名。 */
-        val book: String,
-        val merged: Int,
-        val alreadyPresent: Int,
-    )
+    /** 只做内容特征探测，供统一导入入口识别 `user_dict.txt`。 */
+    fun looksLike(bytes: ByteArray): Boolean = XunfeiDictParser.looksLike(bytes)
 
-    /**
-     * 写一份管理副本，并把词条合并进当前 Rime 用户积累词库。
-     *
-     * 管理副本供查看、编辑、多选删除；合并清单记录真正由本次导入写入的词条，
-     * 用户词库中原本已有的同词同码不重复写入，也不会在删除导入词库时被误删。
-     */
-    fun importIntoUserDict(
-        context: Context,
-        dictionaryName: String,
-        entries: List<DictEntry>,
-        slug: String,
-    ): ImportedResult {
-        require(entries.isNotEmpty()) { "没有可导入的词条" }
-        if (entries.size > ImportedDictStore.MAX_ENTRIES) {
-            error("词条过多，超过 ${ImportedDictStore.MAX_ENTRIES} 条上限")
+    /** 解析成统一词条模型，交给 [ImportedDictManager] 生成派生词典并挂到方案。 */
+    fun parseLexicon(context: Context, bytes: ByteArray, sourceName: String): ParsedLexicon {
+        val parsed = XunfeiDictParser.parse(bytes)
+        if (parsed.words.isEmpty()) {
+            throw LexiconFormatException("没有在文件里找到讯飞词条。请确认选择的是 user_dict.txt")
         }
-        val source = ImportedDictStore.importManagedSource(context, dictionaryName, entries, slug)
-        try {
-            val merge = XunfeiDictMerge.mergeNew(context, slug, entries)
-            val dict = ImportedDictStore.list(context).find { it.slug == slug } ?: source.copy(xunfeiBook = merge.book)
-            FileLogger.i(TAG, "imported xunfei dict '$dictionaryName': ${dict.count} entries, merged ${merge.merged} into ${merge.book}")
-            return ImportedResult(dict, merge.book, merge.merged, merge.alreadyPresent)
-        } catch (e: Throwable) {
-            runCatching { XunfeiDictMerge.removeDictionary(context, slug) }
-            ImportedDictStore.deleteSourceOnly(context, slug)
-            throw e
+        val readings = XunfeiPinyin.readings(context)
+        val built = buildEntries(parsed.words, readings, lookupProvider())
+        if (built.entries.isEmpty()) {
+            throw LexiconFormatException("这些词条无法生成拼音编码，请确认文件内容是讯飞文本词库（user_dict.txt）")
         }
+        return ParsedLexicon(
+            formatId = "xunfei",
+            formatName = "讯飞用户词库",
+            codeSystem = LexiconCodeSystem.PINYIN,
+            entries = built.entries.map { LexiconEntry(it.word, it.code, it.weight ?: 1) },
+            skipped = parsed.skippedLines + built.unsupportedWords,
+            duplicates = parsed.duplicateWords,
+        )
     }
 
     /** 读取所选文件的展示名（保留扩展名，方便用户确认选的是 user_dict.txt）。 */

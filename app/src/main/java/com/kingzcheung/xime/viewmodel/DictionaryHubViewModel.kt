@@ -3,7 +3,7 @@ package com.kingzcheung.xime.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.kingzcheung.xime.settings.ImportedDictStore
+import com.kingzcheung.xime.dictionary.ImportedDictManager
 import com.kingzcheung.xime.settings.PersonalDictManager
 import com.kingzcheung.xime.settings.SchemaManager
 import com.kingzcheung.xime.settings.UserDictIoManager
@@ -26,7 +26,7 @@ data class DictionaryHubUiState(
     val userDictCount: Int? = null,
     /** 当前方案使用的快捷短语条数；null 表示还没数出来。 */
     val customPhraseCount: Int? = null,
-    /** 已导入的细胞词库个数；null 表示还没数出来。 */
+    /** 已导入的外部词库个数；null 表示还没数出来。 */
     val importedDictCount: Int? = null,
 )
 
@@ -48,7 +48,7 @@ class DictionaryHubViewModel(application: Application) : AndroidViewModel(applic
                 Triple(
                     UserDictIoManager.list(context).size,
                     PersonalDictManager.loadCustomPhrases(context, currentSchema).size,
-                    ImportedDictStore.list(context).size,
+                    ImportedDictManager.list(context).size,
                 )
             }
             _uiState.update {

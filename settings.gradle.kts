@@ -36,3 +36,4 @@ dependencyResolutionManagement {
 rootProject.name = "Xime"
 include(":app")
 include(":plugin-core")
+include(":lexicon-core")

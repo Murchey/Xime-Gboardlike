@@ -24,10 +24,8 @@ object SettingsRoutes {
     const val DictionaryUserDict = "dictionary_user_dict"
     const val DictionaryCustomPhrase = "dictionary_custom_phrase"
     const val DictionaryImported = "dictionary_imported"
-    /** 导入后直达某个导入词库详情（slug 为 URL 编码）。 */
+    /** 导入后直达某个导入词库详情（id 为 URL 编码）。 */
     const val DictionaryImportedOpen = "dictionary_imported/{slug}"
-    /** 导入讯飞用户词库引导页。 */
-    const val DictionaryXunfeiImport = "dictionary_xunfei_import"
     const val Plugins = "plugins"
     const val PluginSettings = "plugin_settings"
     const val SmartPrediction = "smart_prediction"
@@ -37,8 +35,8 @@ object SettingsRoutes {
     const val GrammarModel = "grammar_model"
     const val GrammarParams = "grammar_params/{language}"
 
-    fun dictionaryImportedOpen(slug: String): String =
-        "dictionary_imported/" + android.net.Uri.encode(slug)
+    fun dictionaryImportedOpen(id: String): String =
+        "dictionary_imported/" + android.net.Uri.encode(id)
 
     /** 语法参数页路由：language 为 .gram 模型名，需要 URL 编码。 */
     fun grammarParams(language: String): String =

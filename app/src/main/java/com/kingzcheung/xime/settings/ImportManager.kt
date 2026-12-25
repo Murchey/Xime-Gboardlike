@@ -34,6 +34,10 @@ object ImportManager {
             val installedDirect: Boolean,
             /** 与已安装方案同名不同内容的文件冲突；非空时导入被拒绝，用于向用户说明原因。 */
             val conflicts: List<FileConflictInfo> = emptyList(),
+            /** 非空时优先作为提示文案（词库导入会带条数与挂载方案）。 */
+            val message: String? = null,
+            /** 落点类型（词库/方案包/配置/字体/图片/普通文件），供浏览器导入区分。 */
+            val kind: ImportKind? = null,
         ) : ImportResult()
 
         /** 插件（.xipk）安装结果。 */
@@ -47,12 +51,27 @@ object ImportManager {
     fun isPluginFile(name: String): Boolean =
         name.endsWith(".xipk", ignoreCase = true)
 
+    /** 浏览器上传（web /upload）允许的文件类型。 */
+    fun isUploadSupported(name: String): Boolean = UPLOAD_SUFFIXES.any { name.endsWith(it, ignoreCase = true) }
+
+    private val UPLOAD_SUFFIXES = listOf(
+        ".schema.yaml", ".dict.yaml", ".yaml", ".yml",
+        ".gram",
+        ".zip", ".tar.gz", ".tgz",
+        ".xipk",
+        ".scel", ".bdict", ".bin", ".dict", ".txt",
+        ".jpg", ".jpeg", ".png",
+        ".ttf", ".otf", ".woff", ".woff2",
+        ".ogg", ".wav", ".mp3",
+    )
+
     /** 从 URI 导入（文件选择器、分享等）。按文件名自动路由。
      *  @param packageName 压缩包导入时的用户自定义包名；为空则用时间戳 ID。 */
     suspend fun import(
         context: Context,
         uri: Uri,
         packageName: String? = null,
+        lexiconSchemeIds: List<String> = emptyList(),
     ): ImportResult = withContext(Dispatchers.IO) {
         val displayName = queryDisplayName(context, uri)
             ?: return@withContext ImportResult.Failed(tr(R.string.s_wufashibiewenjianming))
@@ -71,8 +90,11 @@ object ImportManager {
             if (stream == null) {
                 ImportResult.Failed(tr(R.string.s_wufaduquwenjian))
             } else {
-                val r = SchemaManager.saveImportedFile(context, name, stream, packageName = packageName)
-                ImportResult.Content(r.success, r.installedDirect, r.conflicts)
+                val r = SchemaManager.saveImportedFile(
+                    context, name, stream,
+                    packageName = packageName, lexiconSchemeIds = lexiconSchemeIds,
+                )
+                ImportResult.Content(r.success, r.installedDirect, r.conflicts, r.message, r.kind)
             }
         }
     }
@@ -88,6 +110,7 @@ object ImportManager {
         name: String,
         file: File,
         autoEnable: Boolean = true,
+        lexiconSchemeIds: List<String> = emptyList(),
     ): ImportResult = withContext(Dispatchers.IO) {
         val safe = SchemaManager.sanitizeDisplayName(name)
 
@@ -97,8 +120,11 @@ object ImportManager {
                 is InstallerManager.InstallResult.Failure -> ImportResult.Failed(r.reason)
             }
         } else {
-            val r = SchemaManager.saveImportedFile(context, safe, file.inputStream(), autoEnable = autoEnable)
-            ImportResult.Content(r.success, r.installedDirect, r.conflicts)
+            val r = SchemaManager.saveImportedFile(
+                context, safe, file.inputStream(),
+                autoEnable = autoEnable, lexiconSchemeIds = lexiconSchemeIds,
+            )
+            ImportResult.Content(r.success, r.installedDirect, r.conflicts, r.message, r.kind)
         }
     }
 

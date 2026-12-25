@@ -5,6 +5,7 @@ import com.kingzcheung.xime.R
 import com.kingzcheung.xime.i18n.tr
 
 import android.content.Context
+import com.kingzcheung.xime.dictionary.ImportedDictManager
 import android.content.SharedPreferences
 import android.util.Log
 import com.kingzcheung.xime.personalngram.PersonalNgramModel
@@ -285,9 +286,9 @@ object BackupManager {
         } catch (e: Exception) {
             Log.e(TAG, "Restore: 重新镜像 schema_list 失败", e)
         }
-        if (category == BackupCategory.DICTIONARY) {
-            ImportedDictStore.rebuildMerged(context)
-            ImportedDictStore.registerTranslators(context)
+        if (category == BackupCategory.DICTIONARY || category == BackupCategory.FULL) {
+            runCatching { ImportedDictManager.reconcileManagedBlocks(context) }
+                .onFailure { Log.w(TAG, "Restore: 重建导入词库 packs 失败", it) }
         }
     }
 

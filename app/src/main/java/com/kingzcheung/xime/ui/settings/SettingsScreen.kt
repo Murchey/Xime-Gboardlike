@@ -302,7 +302,6 @@ fun SettingsScreen(
                 onNavigateToUserDict = { navController.navigate(SettingsRoutes.DictionaryUserDict) },
                 onNavigateToCustomPhrase = { navController.navigate(SettingsRoutes.DictionaryCustomPhrase) },
                 onNavigateToImported = { navController.navigate(SettingsRoutes.DictionaryImported) },
-                onNavigateToXunfei = { navController.navigate(SettingsRoutes.DictionaryXunfeiImport) },
                 onBack = { navController.popBackStack() }
             )
         }
@@ -315,7 +314,6 @@ fun SettingsScreen(
         composable(SettingsRoutes.DictionaryImported) {
             ImportedDictContent(
                 onBack = { navController.popBackStack() },
-                onNavigateToXunfei = { navController.navigate(SettingsRoutes.DictionaryXunfeiImport) },
             )
         }
         composable(
@@ -324,18 +322,7 @@ fun SettingsScreen(
         ) { entry ->
             ImportedDictContent(
                 onBack = { navController.popBackStack() },
-                initialSlug = entry.arguments?.getString("slug"),
-                onNavigateToXunfei = { navController.navigate(SettingsRoutes.DictionaryXunfeiImport) },
-            )
-        }
-        composable(SettingsRoutes.DictionaryXunfeiImport) {
-            XunfeiDictImportContent(
-                onBack = { navController.popBackStack() },
-                onOpenImported = { slug ->
-                    navController.navigate(SettingsRoutes.dictionaryImportedOpen(slug)) {
-                        popUpTo(SettingsRoutes.Dictionary) { inclusive = false }
-                    }
-                },
+                initialId = entry.arguments?.getString("slug"),
             )
         }
         composable(SettingsRoutes.SchemaDictBrowser) {

@@ -39,11 +39,19 @@
 | 上游提交 | 内容 | 为什么还没做 |
 | --- | --- | --- |
 | `2efff9b0`（后半） | `isSelfSizedWindowHeight`：自撑高窗口不算宿主预算 | 需真机复现（玻璃 + IME 窗口模糊 + 快捷发送/工具面板同时开） |
-| `b72fcab5` / `83b560a1` / `bde3f099` | 词库导入多格式（sogou scel/bin、百度 bdict/bdpy、libime bin/txt）+ URL 导入 | 成本大（新模块 + 各格式样本测试），取决于是否需要收非 `.scel` 词库 |
 | `269433dc` 等 | 玻璃主题细化 | 本分支已有 GlassEffect/glassRim/glassFill，属外观微调 |
 | `22e030dc` / `3ae2fe05` | Room 统一数据层 | 大重构、收益低（本分支仅剪贴板用 Room） |
 | `e13830d0` | 手写方案走「虚拟方案」 | 本分支无 SchemeStore 方案包机制，`assets/rime/handwriting.schema.yaml` 每次部署下发，问题不成立 |
 | `c8703190` / `ad22aa6d` | 字面数字组合模式 | 本分支布局的 `swipe_up: "1"` 是字符串简写，无 `composition` 概念 |
+
+## 2026-12-25 整合上游词库导入（`b72fcab5` / `83b560a1` / `bde3f099` / `5a0aec49`）
+
+| 上游提交 | 本分支落地 |
+| --- | --- |
+| `b72fcab5` / `83b560a1` | 引入 `lexicon-core` 模块与全部解析器（搜狗 `.scel`/`.bin`、百度 `.bdict`/`.txt`、Fcitx5/libime `.dict`/`.txt`）；`ImportedDictManager` 生成派生 `.dict.yaml`，通过 `translator/packs` 挂到所选方案；支持未挂载入库、启停、改绑、删除与部署产物校验 |
+| `bde3f099` | `ImportManager` / `SchemaManager` 按文件内容识别词库；支持 URL、浏览器（`/config` 词库模式）、分享入口统一导入；Web 上传页支持词库模式 |
+| `5a0aec49` | 部署前重建 packs 托管块；`ImportedDictManager` 的派生词典/绑定随方案包变化对齐 |
+| 本分支增强 | 保留并统一现有能力：讯飞 `user_dict.txt`、Rime 文本码表、导入词条查看/搜索/编辑/导出；旧版 `imported/<slug>.txt` + `imported_dicts.txt` 自动迁移为派生词典；移除重复的「导入讯飞词库」独立入口与「导入文本码表」菜单项 |
 
 ## 说明
 

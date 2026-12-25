@@ -507,6 +507,9 @@ object RimeConfigHelper {
             for (id in enabled) {
                 val f = File(rimeDir, "$id.schema.yaml")
                 if (f.isFile) runCatching { append(f.readText()) }
+                // 导入词库的 packs 只写在 custom.yaml 里，不纳入就会把派生词典产物当垃圾删掉
+                val custom = File(rimeDir, "$id.custom.yaml")
+                if (custom.isFile) runCatching { append(custom.readText()) }
             }
         }
         val stale = rimeDir.listFiles { f -> f.isFile && f.name.endsWith(".schema.yaml") }
