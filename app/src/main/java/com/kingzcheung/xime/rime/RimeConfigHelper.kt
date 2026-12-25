@@ -195,6 +195,10 @@ object RimeConfigHelper {
             // 全局模型可能早于这些方案启用；补齐配置后再计算 hash，不能因旧版本标记跳过。
             val gramFailures = com.kingzcheung.xime.settings.GramActivation.syncConfigured(context)
             if (gramFailures > 0) FileLogger.w(TAG, "Grammar patch sync failed for $gramFailures schema(s)")
+            // 导入词库挂载块按清单重建（修复坏档/升级格式后恢复 packs），再算部署 hash。
+            runCatching {
+                runBlocking { com.kingzcheung.xime.dictionary.ImportedDictManager.reconcileBeforeDeploy(context) }
+            }.onFailure { FileLogger.w(TAG, "reconcile imported lexicon blocks failed: ${it.message}") }
             val currentHash = computeDeploymentHash(context)
             // 产物也要齐全才算部署完成：只看 hash 会把「部分方案没编译出来」当成已部署永久跳过
             val missingBefore = missingDeploymentArtifacts(context)

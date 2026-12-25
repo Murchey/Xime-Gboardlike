@@ -12,9 +12,11 @@ import com.kingzcheung.xime.rime.RimeEngine
 import com.kingzcheung.xime.settings.DictEntry
 import com.kingzcheung.xime.settings.DictionaryHelper
 import com.kingzcheung.xime.settings.ImportedDictPatch
+import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.PinyinCodeSplitter
 import com.kingzcheung.xime.settings.SchemaCustomPatch
 import com.kingzcheung.xime.settings.SchemaManager
+import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.XunfeiDictMerge
 import com.kingzcheung.xime.ui.keyboard.isT9Schema
 import com.kingzcheung.xime.util.FileLogger
@@ -45,6 +47,9 @@ object ImportedDictManager {
     private const val LEGACY_DIR = "imported"
     private const val MANIFEST_FILE = "lexicons.json"
     private const val LEGACY_MERGED_NAME = "imported_dicts"
+
+    /** 当前线程正在由 [deploy] 应用的待落库清单；嵌套的部署前对齐不再读旧清单覆盖。 */
+    private val deployingRecords = ThreadLocal<List<ImportedDict>?>()
 
     @Serializable
     data class ImportedDict(
@@ -175,6 +180,19 @@ object ImportedDictManager {
     }
 
     /**
+     * 部署前对齐托管块；若当前正处于旧词库迁移（已持有 legacyMutex），
+     * 直接读取已落盘清单，避免再次进入 list() 造成自锁。
+     */
+    suspend fun reconcileBeforeDeploy(context: Context) {
+        if (deployingRecords.get() != null) return
+        val records = if (legacyMutex.isLocked) readRecords(context) else list(context)
+        val schemes = records.flatMap { it.attachedSchemas }.distinct()
+        if (schemes.isNotEmpty()) {
+            applyPacksForSchemes(context, schemes, records)
+        }
+    }
+
+    /**
      * 按清单重写各方案的导入词库托管块。
      *
      * 部署前调用：`custom.yaml` 坏档被守卫删除后，这里能把块重建回来；
@@ -281,12 +299,21 @@ object ImportedDictManager {
                         ?.namespaces?.get(schemeId)
                     ?: "translator"
                 val custom = File(rimeDir, "$schemeId.custom.yaml")
-                // 块外若已有同名 "packs/+"（第三方方案自带），先收编进我们的块，
-                // 否则 YAML 重复键会让其中一边静默丢失。
-                val (original, adopted) = adoptOutsideAppendPacks(
-                    SchemaCustomPatch.readText(custom),
-                    namespace,
-                )
+                // 九键原生补丁（rime_jni.cc DoEnsureT9SchemaPatches）会扫描包含
+                // "translator/packs" 的行，块状 packs/+ 会被当成畸形补丁直接删掉。
+                // T9 方案改用一行内联的 translator/packs，且把原生个人词库放在首位。
+                val isT9 = runCatching {
+                    KeysConfigHelper.loadConfig(context)
+                    isT9Schema(schemeId)
+                }.getOrDefault(false) || schemeId.contains("t9", ignoreCase = true)
+                val existingText = SchemaCustomPatch.readText(custom)
+                val (original, adopted) = if (isT9) {
+                    adoptOutsideExplicitPacks(existingText, namespace)
+                } else {
+                    // 块外若已有同名 "packs/+"（第三方方案自带），先收编进我们的块，
+                    // 否则 YAML 重复键会让其中一边静默丢失。
+                    adoptOutsideAppendPacks(existingText, namespace)
+                }
                 val packs = activePackIds(records, schemeId, namespace)
 
                 // 方案原文件里声明的 packs 可能指向不存在的词典（如 pinyin_simp 的
@@ -301,6 +328,34 @@ object ImportedDictManager {
                 }
                 val validDeclared = declared.filter { File(rimeDir, "$it.dict.yaml").isFile }
                 val hasDangling = validDeclared.size != declared.size
+
+                if (isT9) {
+                    val nativePack = "user_" + schemeId.filter {
+                        it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_'
+                    }
+                    if (nativePack.isNotEmpty()) ensureT9PackDictFile(rimeDir, nativePack)
+                    // 原生补丁要求首个 token 为合法 user_*，否则会再次判为畸形并剥离。
+                    val t9Packs = buildList {
+                        if (nativePack.isNotEmpty()) add(nativePack)
+                        addAll(validDeclared)
+                        addAll(adopted)
+                        addAll(packs)
+                    }.distinct().filter { it.matches(Regex("[A-Za-z0-9_-]+")) }
+                    if (original.isBlank() && t9Packs.isEmpty()) continue
+                    backups += CustomBackup(custom, original.ifBlank { null })
+                    SchemaCustomPatch.write(
+                        custom,
+                        upsertManagedPackBlock(
+                            original,
+                            namespace,
+                            t9Packs,
+                            replacePacks = true,
+                            inline = true,
+                        ),
+                    )
+                    continue
+                }
+
                 val finalPacks = if (hasDangling) {
                     (validDeclared + adopted + packs).distinct()
                 } else {
@@ -479,12 +534,23 @@ object ImportedDictManager {
         packNames: List<String>,
         /** true = 直接覆盖 `packs`；false = 追加到现有 `packs`。 */
         replacePacks: Boolean = false,
+        /** 写成 `"packs": ["a", "b"]` 一行内联形式（T9 原生补丁兼容）。 */
+        inline: Boolean = false,
     ): String {
         if (packNames.isEmpty()) {
             return SchemaCustomPatch.removeBlock(original, SchemaCustomPatch.IMPORTED_DICTS)
         }
         packNames.forEach {
             require(it.matches(Regex("[A-Za-z0-9_-]+"))) { "非法 packs 项：$it" }
+        }
+        if (inline) {
+            val items = packNames.distinct().joinToString(", ") { "\"$it\"" }
+            val body = "  \"$namespace/packs\": [$items]\n"
+            return SchemaCustomPatch.replaceBlock(
+                original,
+                SchemaCustomPatch.IMPORTED_DICTS,
+                body,
+            )
         }
         val key = if (replacePacks) {
             "\"$namespace/packs\""
@@ -504,6 +570,71 @@ object ImportedDictManager {
 
     internal fun removeManagedBlock(text: String): String =
         SchemaCustomPatch.removeBlock(text, SchemaCustomPatch.IMPORTED_DICTS)
+
+    /**
+     * 收编块外已有的 `<namespace>/packs`（内联 `[...]` 或块状列表）并移除原行，
+     * 供 T9 原生补丁兼容写法使用，避免同一个 YAML 键出现两份。
+     */
+    internal fun adoptOutsideExplicitPacks(
+        text: String,
+        namespace: String,
+    ): Pair<String, List<String>> {
+        val withoutOurs = SchemaCustomPatch.removeBlock(text, SchemaCustomPatch.IMPORTED_DICTS)
+        if (withoutOurs.isBlank()) return text to emptyList()
+        val keyLine = Regex(
+            """^[ ]{2}"?${Regex.escape(namespace)}/packs(?!/\+)"?[ \t]*:[ \t]*(.*)$"""
+        )
+        val items = ArrayList<String>()
+        val kept = ArrayList<String>()
+        val lines = withoutOurs.lines()
+        var i = 0
+        var found = false
+        while (i < lines.size) {
+            val m = keyLine.matchEntire(lines[i])
+            if (m != null) {
+                found = true
+                val inlineValue = m.groupValues[1].substringBefore('#').trim()
+                if (inlineValue.startsWith("[")) {
+                    inlineValue.trim('[', ']')
+                        .split(',')
+                        .map { it.trim().trim('"', '\'') }
+                        .filter { it.isNotEmpty() }
+                        .forEach { items += it }
+                } else {
+                    i++
+                    while (i < lines.size && lines[i].trim().startsWith("- ")) {
+                        items += lines[i].trim().removePrefix("- ").trim().trim('"', '\'')
+                        i++
+                    }
+                    continue
+                }
+                i++
+                continue
+            }
+            kept += lines[i]
+            i++
+        }
+        if (!found) return text to emptyList()
+        if (items.any { !it.matches(Regex("[A-Za-z0-9_-]+")) }) {
+            FileLogger.w(TAG, "skip adopting unrecognized packs block (namespace=$namespace)")
+            return text to emptyList()
+        }
+        val cleaned = kept.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trimEnd() + "\n"
+        return cleaned to items
+    }
+
+    /** 与原生 T9 补丁 EnsureT9PackDictFile 一致：确保个人词库源文件存在。 */
+    private fun ensureT9PackDictFile(rimeDir: File, packName: String) {
+        val file = File(rimeDir, "$packName.dict.yaml")
+        if (file.isFile) return
+        runCatching {
+            file.writeText(
+                "# Rime dict\n---\nname: $packName\nversion: '1.0'\n" +
+                    "sort: original\nuse_preset_vocabulary: false\n...\n",
+                Charsets.UTF_8,
+            )
+        }.onFailure { FileLogger.w(TAG, "create T9 pack dict failed: ${it.message}") }
+    }
 
     /**
      * 把托管块**之外**已有的 `<namespace>/packs/+` 收编进来。
@@ -721,8 +852,16 @@ object ImportedDictManager {
 
             // 未挂载时不写 packs，也不会有 table 产物；等用户绑定后再编译。
             if (schemeIds.isNotEmpty()) {
-                val deployed = deploy(context, existing + record)
-                val table = File(rimeDir, "build/$id.table.bin")
+                var deployed = deploy(context, existing + record)
+                var table = File(rimeDir, "build/$id.table.bin")
+                if (!table.isFile) {
+                    // 首次增量部署有时只更新了编译后的方案配置而未编出新增 pack 表；
+                    // 清掉部署 hash 再维护一次（通常走全量同步部署）即可补编。
+                    FileLogger.w(TAG, "table missing after first deploy, retrying: $id")
+                    SettingsPreferences.setDeploymentHash(context, "")
+                    deployed = deploy(context, existing + record)
+                    table = File(rimeDir, "build/$id.table.bin")
+                }
                 Log.i(TAG, "deploy ok=$deployed table=${table.isFile}")
                 if (!table.isFile) {
                     throw IOException(
@@ -857,9 +996,15 @@ object ImportedDictManager {
     private suspend fun deploy(context: Context, records: List<ImportedDict>): Boolean {
         reconcileManagedBlocks(context, records)
         ensureEngine(context)
-        val ok = runCatching { RimeConfigHelper.ensureDeployment(context) }
-            .onFailure { FileLogger.w(TAG, "deploy imported dicts failed: ${it.message}") }
-            .getOrDefault(false)
+        val previous = deployingRecords.get()
+        deployingRecords.set(records)
+        val ok = try {
+            runCatching { RimeConfigHelper.ensureDeployment(context) }
+                .onFailure { FileLogger.w(TAG, "deploy imported dicts failed: ${it.message}") }
+                .getOrDefault(false)
+        } finally {
+            if (previous != null) deployingRecords.set(previous) else deployingRecords.remove()
+        }
         runCatching {
             if (RimeEngine.isInitialized()) RimeEngine.getInstance().recreateSession()
         }.onFailure { FileLogger.w(TAG, "recreate session failed: ${it.message}") }

@@ -121,6 +121,30 @@ class ImportedDictManagerTest {
     }
 
     @Test
+    fun `t9 inline packs block keeps native user pack first`() {
+        val text = ImportedDictManager.upsertManagedPackBlock(
+            original = "patch:\n  menu/page_size: 7\n",
+            namespace = "translator",
+            packNames = listOf("user_t9_pinyin", "xime_import_ab12cd34"),
+            replacePacks = true,
+            inline = true,
+        )
+        assertTrue(text.contains("\"translator/packs\": [\"user_t9_pinyin\", \"xime_import_ab12cd34\"]"))
+        assertFalse(text.contains("packs/+"))
+    }
+
+    @Test
+    fun `adopt explicit packs line removes it and returns items`() {
+        val text = "patch:\n" +
+            "  \"translator/packs\": [\"user_t9_pinyin\"]\n" +
+            "  menu/page_size: 7\n"
+        val (cleaned, adopted) = ImportedDictManager.adoptOutsideExplicitPacks(text, "translator")
+        assertEquals(listOf("user_t9_pinyin"), adopted)
+        assertFalse(cleaned.contains("translator/packs"))
+        assertTrue(cleaned.contains("menu/page_size: 7"))
+    }
+
+    @Test
     fun `activePackIds respects enabled state scheme and namespace`() {
         val records = listOf(
             ImportedDictManager.ImportedDict("a", "a", 1, listOf("rime_ice"), mapOf("rime_ice" to "translator"), enabled = true),
