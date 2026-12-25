@@ -30,10 +30,27 @@ import kotlinx.coroutines.withContext
  * 承载按键派发（handleKeyPress）、长按退格合并、候选选择/翻页、计算器候选等逻辑。
  * 所有共享状态通过 service 引用访问（同模块 internal 成员）。
  */
+/**
+ * 把带「纠错」标注的候选整体插到首个正常候选之后；其余正常候选顺延。
+ * 动作列表逐位映射回引擎原始索引（actions 为空 = 引擎语义即位置索引）。
+ * 仅当正常候选与纠错候选同时存在时才重排；空码救回（只有纠错候选）保持原样。
+ */
+internal fun promoteCorrectionCandidates(
+    candidates: List<RimeCandidate>,
+    actions: List<CandidateAction>,
+): Pair<Array<RimeCandidate>, List<CandidateAction>>? {
+    val correctionIdx = candidates.indices.filter { candidates[it].comment == CORRECTION_CANDIDATE_COMMENT }
+    if (correctionIdx.isEmpty()) return null
+    val normalIdx = candidates.indices.filter { candidates[it].comment != CORRECTION_CANDIDATE_COMMENT }
+    if (normalIdx.isEmpty()) return null
+    val order = listOf(normalIdx.first()) + correctionIdx + normalIdx.drop(1)
+    val newCandidates = order.map { candidates[it] }.toTypedArray()
+    val newActions = order.map { if (actions.isEmpty()) CandidateAction.engine(it) else actions[it] }
+    return newCandidates to newActions
+}
+
 internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     private companion object {
-        /** 纠错插件产出候选的标注（correction_translator 的 SimpleCandidate comment）。 */
-        const val CORRECTION_COMMENT = "纠错"
         /** 引擎未就绪时缓存按键的上限，防止异常堆积。 */
         const val MAX_PENDING_KEYS = 64
     }
@@ -142,7 +159,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         if (KeyTapLogger.enabled) {
             KeyTapLogger.recordComposition(
                 result.committedText.length, result.isAsciiMode,
-                result.candidates.map { it.comment == CORRECTION_COMMENT }
+                result.candidates.map { it.comment == CORRECTION_CANDIDATE_COMMENT }
             )
         }
 
@@ -151,9 +168,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         // 编码为空/不一致时清空先验，插件拿不到对齐先验会直接返回空 → 结构性不误纠。
         CorrectionPriors.syncWithComposition(result.inputText)
 
-        // 纠错候选升位：引擎把纠错候选排在末尾（插件 quality=-1000），展示层把它提到
-        // 首选之后（二选起）。语义：首选必须留给正常候选（无法确认用户真的按错了），
-        // 但纠错埋到几十名开外就失去了意义。
+        // 纠错候选升位：渲染层把纠错候选提到首选之后（二选起）。语义：首选必须留给
+        // 正常候选（无法确认用户真的按错了），但纠错埋到几十名开外就失去了意义。
         val baseCandidates = transformed?.candidates ?: result.candidates.toList()
         val baseActions = transformed?.actions ?: emptyList()
         val promoted = promoteCorrectionCandidates(baseCandidates, baseActions)
@@ -166,25 +182,6 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             )
             if (afterUpdate != null) afterUpdate()
         }
-    }
-
-    /**
-     * 把带「纠错」标注的候选整体插到首个正常候选之后；其余正常候选顺延。
-     * 动作列表逐位映射回引擎原始索引（actions 为空 = 引擎语义即位置索引）。
-     * 仅当正常候选与纠错候选同时存在时才重排；空码救回（只有纠错候选）保持原样。
-     */
-    private fun promoteCorrectionCandidates(
-        candidates: List<RimeCandidate>,
-        actions: List<CandidateAction>,
-    ): Pair<Array<RimeCandidate>, List<CandidateAction>>? {
-        val correctionIdx = candidates.indices.filter { candidates[it].comment == CORRECTION_COMMENT }
-        if (correctionIdx.isEmpty()) return null
-        val normalIdx = candidates.indices.filter { candidates[it].comment != CORRECTION_COMMENT }
-        if (normalIdx.isEmpty()) return null
-        val order = listOf(normalIdx.first()) + correctionIdx + normalIdx.drop(1)
-        val newCandidates = order.map { candidates[it] }.toTypedArray()
-        val newActions = order.map { if (actions.isEmpty()) CandidateAction.engine(it) else actions[it] }
-        return newCandidates to newActions
     }
 
     internal fun handleKeyPress(key: String, isShifted: Boolean, sentenceAutoShift: Boolean = false) {

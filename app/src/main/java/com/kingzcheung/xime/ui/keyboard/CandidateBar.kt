@@ -187,6 +187,7 @@ fun CandidateBar(
     val iconButtonTint = MaterialTheme.colorScheme.onSurfaceVariant
     val showComments = SettingsPreferences.showCandidateComments(context) ||
         (state as? CandidateBarState.ChineseCandidates)?.forceComments == true
+    val alwaysShowComment = (state as? CandidateBarState.ChineseCandidates)?.alwaysShowComment.orEmpty()
     // 分割线开关：关掉后与上游排版一致（不占那 1dp，一屏多显示一两个候选）
     val showDivider = SettingsPreferences.showCandidateDivider(context)
     // 每页候选词数（默认 50，设置里可调 5~100）；候选栏与引擎分页同口径
@@ -532,6 +533,14 @@ fun CandidateBar(
                             if (hasFollowing && showDivider) CandidateBarDivider(visuals.dividerColor)
                         }
                     } else {
+                        val rawComment = when (val s = state) {
+                            is CandidateBarState.ChineseCandidates -> s.comments.getOrElse(index) { "" }
+                            is CandidateBarState.EnglishCandidates -> s.comments.getOrElse(index) { "" }
+                            else -> ""
+                        }
+                        val visibleComment = if (
+                            shouldShowCandidateComment(showComments, alwaysShowComment, rawComment)
+                        ) rawComment else ""
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CandidateItem(
                                 text = candidate,
@@ -541,13 +550,7 @@ fun CandidateBar(
                                     { callbacks.onCandidateLongPress(index) }
                                 } else null,
                                 textColor = visuals.textColor,
-                                comment = if (showComments) {
-                                    when (val s = state) {
-                                        is CandidateBarState.ChineseCandidates -> s.comments.getOrElse(index) { "" }
-                                        is CandidateBarState.EnglishCandidates -> s.comments.getOrElse(index) { "" }
-                                        else -> ""
-                                    }
-                                } else "",
+                                comment = visibleComment,
                                 isSelected = index == 0 && visuals.highlightFirstCandidate,
                                 accentColor = visuals.accentColor,
                                 selectedTextColor = visuals.selectedTextColor,

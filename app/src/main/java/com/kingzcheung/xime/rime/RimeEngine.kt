@@ -181,6 +181,11 @@ class RimeEngine {
     @Volatile
     private var userDataDir: String = ""
 
+    /** 初始化时补齐/刷新应用托管补丁是否有文件变化；有则升级后也必须增量部署一遍。 */
+    @Volatile
+    var managedPatchesChangedOnInit: Boolean = false
+        private set
+
     /**
      * 管理路径（初始化/部署/会话创建/方案切换等）：阻塞等待锁。
      * 这类调用在后台线程执行，等待部署/编译完成是预期行为。
@@ -226,7 +231,7 @@ class RimeEngine {
                         // 部署后主动触发：为已部署目录中所有 T9 方案打九键特有补丁
                         // （t9 四要素 + 个人词库 packs 兜底），保证第三方九键方案
                         // 首次使用前 custom.yaml 健康、用户词典生效。
-                        ensureT9SchemaPatchesForDeployedSchemas(userDataDir)
+                        managedPatchesChangedOnInit = ensureT9SchemaPatchesForDeployedSchemas(userDataDir)
 
                         // startup 只初始化引擎，不创建 session
                         // session 在第一次使用时延迟创建（ensureSession）
@@ -672,7 +677,9 @@ class RimeEngine {
             // 部署时 librime 才会编译对应的 user_<schemaId>.table.bin。
             // 幂等：补丁已就位时 native 侧直接 skip，开销极小。
             ensureT9SchemaPatchesForDeployedSchemas(userDataDir)
-            return nativeDeploy()
+            val ok = nativeDeploy()
+            if (ok) managedPatchesChangedOnInit = false
+            return ok
         }
     }
 
@@ -701,6 +708,7 @@ class RimeEngine {
             }
             // 维护完成后更新 last_build_time，避免下次启动增量检测误判需重编译
             nativeUpdateLastBuildTime()
+            managedPatchesChangedOnInit = false
             return true
         }
     }
@@ -977,17 +985,19 @@ class RimeEngine {
      * 首次部署时序冲突引发 SIGSEGV（新装引导页场景）。词库编译统一由
      * 引导页/设置页的部署流程（build 缺失或用户显式部署）负责。
      */
-    private fun ensureT9SchemaPatchesForDeployedSchemas(userDataDir: String) {
+    private fun ensureT9SchemaPatchesForDeployedSchemas(userDataDir: String): Boolean {
         val schemas = File(userDataDir).listFiles { f ->
             f.isFile && f.name.endsWith(".schema.yaml")
-        }?.map { it.name.removeSuffix(".schema.yaml") } ?: return
+        }?.map { it.name.removeSuffix(".schema.yaml") } ?: return false
+        var changed = false
         // 实验候选重排：sync native n-best 预算；关闭时只撤本工具标记，用户自写 max_sentences 不动。
         try {
             com.kingzcheung.xime.XimeApplication.instance?.let { app ->
                 val enabled = com.kingzcheung.xime.rerank.CandidateRerankActivation.isEnabled(app)
-                com.kingzcheung.xime.rerank.CandidateRerankSchemaPatch.ensureAll(userDataDir, enabled) { id ->
+                val n = com.kingzcheung.xime.rerank.CandidateRerankSchemaPatch.ensureAll(userDataDir, enabled) { id ->
                     !com.kingzcheung.xime.ui.keyboard.isT9Schema(id)
                 }
+                if (n > 0) changed = true
             }
         } catch (_: Throwable) {
         }
@@ -995,7 +1005,9 @@ class RimeEngine {
         try {
             com.kingzcheung.xime.XimeApplication.instance?.let { app ->
                 val enabled = com.kingzcheung.xime.settings.SettingsPreferences.isWubiChainedInput(app)
-                com.kingzcheung.xime.settings.WubiChainedInputPatch.syncAll(File(userDataDir), enabled)
+                if (com.kingzcheung.xime.settings.WubiChainedInputPatch.syncAll(File(userDataDir), enabled) > 0) {
+                    changed = true
+                }
             }
         } catch (_: Throwable) {
         }
@@ -1009,23 +1021,30 @@ class RimeEngine {
             // （xime.yaml correction.schemas，含 xime.custom.yaml 扩展；幂等，未声明跳过）
             try {
                 if (com.kingzcheung.xime.correction.CorrectionPriors.isCorrectionSchema(schemaId)) {
-                    com.kingzcheung.xime.correction.CorrectionNative.ensureSchemaPatch(schemaId, userDataDir)
+                    if (com.kingzcheung.xime.correction.CorrectionNative.ensureSchemaPatch(schemaId, userDataDir)) {
+                        changed = true
+                    }
                 }
             } catch (_: Throwable) {
             }
             // rime_ice 额外启用 Rime 原生拼写纠错（translator/enable_correction，邻键替换后重新组句）；只写该方案的 custom。
             if (schemaId == com.kingzcheung.xime.correction.SpellingCorrectionPatch.SCHEMA_ID) {
                 try {
-                    com.kingzcheung.xime.correction.SpellingCorrectionPatch.ensure(userDataDir)
+                    if (com.kingzcheung.xime.correction.SpellingCorrectionPatch.ensure(userDataDir)) {
+                        changed = true
+                    }
                 } catch (_: Throwable) {
                 }
             }
             // 五笔方案：候选注释改写为完整五笔编码（反向查方案主词典）。
             try {
-                com.kingzcheung.xime.settings.WubiCodeHintPatch.ensure(userDataDir, schemaId)
+                if (com.kingzcheung.xime.settings.WubiCodeHintPatch.ensure(userDataDir, schemaId)) {
+                    changed = true
+                }
             } catch (_: Throwable) {
             }
         }
+        return changed
     }
     private external fun nativeStartMaintenance(full: Boolean): Boolean
     private external fun nativeSyncUserData(): Boolean

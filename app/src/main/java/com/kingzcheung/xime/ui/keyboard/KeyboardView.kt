@@ -74,6 +74,7 @@ import com.kingzcheung.xime.keyboard.ToolbarButtonItem
 import com.kingzcheung.xime.keyboard.isBuiltinToolbarButtonAvailable
 import com.kingzcheung.xime.keyboard.resolveToolbarButtonItem
 import com.kingzcheung.xime.rime.T9InputController
+import com.kingzcheung.xime.service.CORRECTION_CANDIDATE_COMMENT
 import com.kingzcheung.xime.service.CandidateState
 import com.kingzcheung.xime.service.visibleAssociations
 import com.kingzcheung.xime.service.ExpandedCandidatePager
@@ -437,6 +438,7 @@ fun KeyboardView(
                         preeditCaretPos = cs.preeditCaretPos,
                         isLoading = cs.isGlideDecoding,
                         forceComments = cs.forceCandidateComments,
+                        alwaysShowComment = CORRECTION_CANDIDATE_COMMENT,
                         clipboardItems = if (cs.isShowingRecentClipboard && railExpanded.isEmpty()) state.recentClipboardItems else emptyList(),
                         // 剪贴板态：与 cs.candidates 同序同长，非图片位为 null（展开态数据源不同则不带图片）
                         clipboardImages = if (cs.isShowingRecentClipboard && railExpanded.isEmpty()) {

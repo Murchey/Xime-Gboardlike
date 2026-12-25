@@ -20,6 +20,7 @@ class CandidateBarStateMachineTest {
         hasNextPage: Boolean = false,
         isCalculatorActive: Boolean = false,
         preeditCaretPos: Int = -1,
+        alwaysShowComment: String = "",
     ) = CandidateBarState.from(
         candidates = candidates,
         candidateComments = comments,
@@ -30,6 +31,7 @@ class CandidateBarStateMachineTest {
         hasNextPage = hasNextPage,
         isCalculatorActive = isCalculatorActive,
         preeditCaretPos = preeditCaretPos,
+        alwaysShowComment = alwaysShowComment,
     )
 
     @Test
@@ -106,5 +108,21 @@ class CandidateBarStateMachineTest {
         val chinese = state as CandidateBarState.ChineseCandidates
         assertEquals(listOf("ni"), chinese.comments)
         assertEquals(2, chinese.preeditCaretPos)
+    }
+
+    @Test
+    fun `纠错注释在全局注释关闭时仍然可见`() {
+        val state = from(
+            candidates = listOf("帝个", "这个"),
+            comments = listOf("", "纠错"),
+            inputText = "upwh",
+            isComposing = true,
+            alwaysShowComment = "纠错",
+        ) as CandidateBarState.ChineseCandidates
+        assertEquals("纠错", state.alwaysShowComment)
+        assertTrue(shouldShowCandidateComment(false, state.alwaysShowComment, "纠错"))
+        assertTrue(!shouldShowCandidateComment(false, state.alwaysShowComment, ""))
+        assertTrue(shouldShowCandidateComment(true, state.alwaysShowComment, "wqiy"))
+        assertTrue(!shouldShowCandidateComment(false, "", "纠错"))
     }
 }

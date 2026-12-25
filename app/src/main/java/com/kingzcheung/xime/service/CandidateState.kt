@@ -2,6 +2,9 @@ package com.kingzcheung.xime.service
 
 import com.kingzcheung.xime.rime.RimeCandidate
 
+/** 纠错插件产出候选的注释标记；候选栏据此在不开启全局注释时仍显示“纠错”提示。 */
+internal const val CORRECTION_CANDIDATE_COMMENT = "纠错"
+
 data class CandidateState(
     val candidates: List<String> = emptyList(),
     val candidateComments: List<String> = emptyList(),

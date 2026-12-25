@@ -21,6 +21,8 @@ sealed interface CandidateBarState {
         val isLoading: Boolean = false,
         /** 临时显示候选注释（五笔反查/连打不受全局“编码注释”开关影响）。 */
         val forceComments: Boolean = false,
+        /** 无论全局“编码注释”是否开启，注释等于该值时必须显示（如纠错候选的“纠错”）。 */
+        val alwaysShowComment: String = "",
     ) : CandidateBarState
 
     data class AssociationOnly(
@@ -72,6 +74,7 @@ sealed interface CandidateBarState {
             /** 滑动解码进行中（候选栏底部滚动 loading 条）。 */
             isLoading: Boolean = false,
             forceComments: Boolean = false,
+            alwaysShowComment: String = "",
         ): CandidateBarState {
             val hasCandidates = candidates.isNotEmpty()
             val hasAssociations = associationCandidates.isNotEmpty()
@@ -95,6 +98,7 @@ sealed interface CandidateBarState {
                         preeditCaretPos = preeditCaretPos,
                         isLoading = isLoading,
                         forceComments = forceComments,
+                        alwaysShowComment = alwaysShowComment,
                     )
                 !isComposing && !hasInput && hasAssociations && !hasCandidates ->
                     AssociationOnly(
@@ -114,12 +118,20 @@ sealed interface CandidateBarState {
                         preeditCaretPos = preeditCaretPos,
                         isLoading = isLoading,
                         forceComments = forceComments,
+                        alwaysShowComment = alwaysShowComment,
                     )
                 else -> Idle
             }
         }
     }
 }
+
+/** 候选注释是否显示：全局/强制显示，或命中需常显的标记（如纠错）。 */
+internal fun shouldShowCandidateComment(
+    showComments: Boolean,
+    alwaysShowComment: String,
+    comment: String,
+): Boolean = showComments || (alwaysShowComment.isNotEmpty() && comment == alwaysShowComment)
 
 /**
  * 候选栏展示数据：候选栏各状态到「实际渲染条目」的唯一映射。

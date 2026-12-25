@@ -5,8 +5,10 @@ import com.kingzcheung.xime.R
 import com.kingzcheung.xime.i18n.tr
 
 import android.content.Context
+import com.kingzcheung.xime.rime.RimeConfigHelper
 import com.kingzcheung.xime.rime.RimeEngine
 import com.kingzcheung.xime.settings.KeysConfigHelper
+import com.kingzcheung.xime.settings.SchemaManager
 import com.kingzcheung.xime.util.FileLogger
 import java.io.File
 import java.util.ArrayDeque
@@ -412,6 +414,35 @@ object CorrectionPriors {
         val written = CorrectionNative.ensureSchemaPatch(schema, userDataDir)
         if (written) FileLogger.i(TAG, "injected patch into $schema.custom.yaml")
         return written
+    }
+
+    /** 为所有已部署且支持纠错的方案写入/刷新补丁；返回发生变化的方案数。 */
+    fun ensurePatchesForAllSchemas(): Int {
+        val ctx = appContext ?: return 0
+        val rimeDir = SchemaManager.getRimeDir(ctx)
+        val schemas = rimeDir.listFiles { f ->
+            f.isFile && f.name.endsWith(".schema.yaml")
+        }?.map { it.name.removeSuffix(".schema.yaml") } ?: return 0
+        var changed = 0
+        for (schema in schemas) {
+            if (!isCorrectionSchema(schema)) continue
+            if (ensureSchemaPatch(schema, rimeDir.absolutePath)) changed++
+        }
+        return changed
+    }
+
+    /**
+     * 设置页打开开关后调用：确保方案补丁齐全，并在补丁或编译产物有变化时增量部署使其立即生效。
+     * 返回 false 表示部署失败。
+     */
+    fun syncAfterToggle(context: Context): Boolean {
+        if (!enabled) return true
+        val changed = ensurePatchesForAllSchemas()
+        val appCtx = context.applicationContext
+        if (!RimeEngine.isInitialized()) return true
+        if (changed <= 0 && RimeConfigHelper.isDeploymentComplete(appCtx)) return true
+        FileLogger.i(TAG, "syncAfterToggle: changed=$changed, redeploying")
+        return RimeConfigHelper.deployInstalledSchema(appCtx)
     }
 
     /**

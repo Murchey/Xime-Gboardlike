@@ -32,18 +32,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import android.widget.Toast
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.correction.CorrectionPriors
 import com.kingzcheung.xime.settings.SettingsPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CorrectionSettingsContent(onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(SettingsPreferences.isCorrectorEnabled(context)) }
+    var applying by remember { mutableStateOf(false) }
     var engine by remember { mutableStateOf(SettingsPreferences.getCorrectionEngine(context)) }
 
     // 页面进入时把持久化值同步到运行时，避免冷启动后引擎回落到默认
@@ -84,11 +91,32 @@ fun CorrectionSettingsContent(onBack: () -> Unit) {
                         title = tr(R.string.s_qiyongzhinengjiucuo),
                         subtitle = tr(R.string.s_ancuoxianglinjianshi_zaihouxua_df488),
                         checked = enabled,
-                        onCheckedChange = {
-                            enabled = it
-                            SettingsPreferences.setCorrectorEnabled(context, it)
-                            // 插件版：开/关先验推送器（立即生效，无需重启）
-                            CorrectionPriors.enabled = it
+                        onCheckedChange = { checked ->
+                            if (!applying && checked != enabled) {
+                                enabled = checked
+                                SettingsPreferences.setCorrectorEnabled(context, checked)
+                                // 插件版：开/关先验推送器（立即生效，无需重启）
+                                CorrectionPriors.enabled = checked
+                                if (checked) {
+                                    // 旧版本升级后方案可能缺纠错补丁或未重编：打开开关时补齐并部署
+                                    applying = true
+                                    val appContext = context.applicationContext
+                                    scope.launch {
+                                        val ok = withContext(Dispatchers.IO) {
+                                            runCatching { CorrectionPriors.syncAfterToggle(appContext) }
+                                                .getOrDefault(false)
+                                        }
+                                        applying = false
+                                        if (!ok) {
+                                            Toast.makeText(
+                                                appContext,
+                                                tr(R.string.s_traditional_redeploy_failed),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            }
                         }
                     )
                     Text(
