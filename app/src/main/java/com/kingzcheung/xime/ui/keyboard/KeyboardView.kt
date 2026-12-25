@@ -430,11 +430,13 @@ fun KeyboardView(
                         preeditText = cs.preeditText,
                         isComposing = cs.isComposing,
                         associationCandidates = cs.visibleAssociations(englishSuggestions),
+                        associationComments = cs.associationComments,
                         isShowingRecentClipboard = cs.isShowingRecentClipboard,
                         hasNextPage = cs.hasNextPage,
                         isCalculatorActive = state.isCalculatorMode,
                         preeditCaretPos = cs.preeditCaretPos,
                         isLoading = cs.isGlideDecoding,
+                        forceComments = cs.forceCandidateComments,
                         clipboardItems = if (cs.isShowingRecentClipboard && railExpanded.isEmpty()) state.recentClipboardItems else emptyList(),
                         // 剪贴板态：与 cs.candidates 同序同长，非图片位为 null（展开态数据源不同则不带图片）
                         clipboardImages = if (cs.isShowingRecentClipboard && railExpanded.isEmpty()) {

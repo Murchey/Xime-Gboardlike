@@ -13,10 +13,14 @@ sealed interface CandidateBarState {
         val preeditText: String = "",
         val hasMore: Boolean = false,
         val associationCandidates: List<String> = emptyList(),
+        /** 与 [associationCandidates] 平行的注释（五笔连打：词后编码）。 */
+        val associationComments: List<String> = emptyList(),
         /** 编码显示串中的光标偏移（字符，-1 = 末尾/不适用），编码编辑光标可视化用。 */
         val preeditCaretPos: Int = -1,
         /** 滑动解码进行中：候选栏底部叠加滚动 loading 条。 */
         val isLoading: Boolean = false,
+        /** 临时显示候选注释（五笔反查/连打不受全局“编码注释”开关影响）。 */
+        val forceComments: Boolean = false,
     ) : CandidateBarState
 
     data class AssociationOnly(
@@ -57,6 +61,7 @@ sealed interface CandidateBarState {
             preeditText: String = "",
             isComposing: Boolean,
             associationCandidates: List<String>,
+            associationComments: List<String> = emptyList(),
             isShowingRecentClipboard: Boolean,
             hasNextPage: Boolean,
             isCalculatorActive: Boolean = false,
@@ -66,6 +71,7 @@ sealed interface CandidateBarState {
             clipboardItems: List<ClipboardItem> = emptyList(),
             /** 滑动解码进行中（候选栏底部滚动 loading 条）。 */
             isLoading: Boolean = false,
+            forceComments: Boolean = false,
         ): CandidateBarState {
             val hasCandidates = candidates.isNotEmpty()
             val hasAssociations = associationCandidates.isNotEmpty()
@@ -85,12 +91,15 @@ sealed interface CandidateBarState {
                         preeditText = preeditText,
                         hasMore = hasCandidates && hasNextPage,
                         associationCandidates = associationCandidates,
+                        associationComments = associationComments,
                         preeditCaretPos = preeditCaretPos,
                         isLoading = isLoading,
+                        forceComments = forceComments,
                     )
                 !isComposing && !hasInput && hasAssociations && !hasCandidates ->
                     AssociationOnly(
                         candidates = associationCandidates,
+                        comments = associationComments,
                         hasMore = hasNextPage,
                     )
                 hasCandidates || hasInput ->
@@ -100,8 +109,11 @@ sealed interface CandidateBarState {
                         inputText = inputText,
                         preeditText = preeditText,
                         hasMore = hasCandidates && hasNextPage,
+                        associationCandidates = associationCandidates,
+                        associationComments = associationComments,
                         preeditCaretPos = preeditCaretPos,
                         isLoading = isLoading,
+                        forceComments = forceComments,
                     )
                 else -> Idle
             }

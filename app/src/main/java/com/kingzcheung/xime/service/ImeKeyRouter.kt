@@ -47,6 +47,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     /** 五笔 z 键拼音反查：当前反查编码（空串 = 不在反查模式）。 */
     @Volatile private var wubiReverseLookupInput = ""
 
+    /** 离开输入会话/切换编辑框/切方案时清掉 Z 反查状态，避免下次输入拼进旧串。 */
+    internal fun resetWubiReverseLookup() {
+        wubiReverseLookupInput = ""
+    }
+
     /** 五笔方案自己的词典只有字根码；拼音反查改查随包 pinyin_simp 词表。 */
     private fun wubiReverseCandidates(pinyinQuery: String): Array<RimeCandidate> {
         val words = WubiPinyinReverse.lookup(service, pinyinQuery, 50)
@@ -494,13 +499,12 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     resetEnterLikeCandidates(state.currentSchemaId)
                 }
                 "space" -> {
-                    // 五笔连打：空格把累积的整句一次性上屏（连打时它才是"结束这句"的动作）
-                    if (service.chainedCommit.isEmpty.not() || service.isChainedInputActive()) {
-                        if (service.chainedCommit.isEmpty.not()) {
-                            withContext(Dispatchers.Main) { service.drainChainedBuffer() }
-                            needsUIUpdate = true
-                            return@launch
-                        }
+                    // 五笔连打：组合中（候选栏仍有词）时先选词并继续攒句；
+                    // 只有不在组合态且缓冲有内容时，空格才把整句一次性上屏。
+                    if (!candState.isComposing && service.chainedCommit.isEmpty.not()) {
+                        withContext(Dispatchers.Main) { service.drainChainedBuffer() }
+                        needsUIUpdate = true
+                        return@launch
                     }
                     val pendingEnglish = candState.pendingEnglishText
                     val now = SystemClock.uptimeMillis()
@@ -782,6 +786,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                     candidateComments = results.map { it.comment },
                                     hasNextPage = false,
                                     hasPrevPage = false,
+                                    associationCandidates = emptyList(),
+                                    associationComments = emptyList(),
+                                    forceCandidateComments = SettingsPreferences.isWubiReverseLookupShowCode(service),
                                 )
                                 return@launch
                             }
@@ -803,6 +810,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                         isComposing = true,
                                         candidates = emptyList(),
                                         candidateComments = emptyList(),
+                                        associationCandidates = emptyList(),
+                                        associationComments = emptyList(),
+                                        forceCandidateComments = SettingsPreferences.isWubiReverseLookupShowCode(service),
                                     )
                                 }
                                 return@launch
@@ -894,9 +904,16 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                         sendTransformedResult(result) { if (service.calculatorEngine.isActive()) updateCalculatorCandidates() }
                                     } else {
                                         if (committed.isNotEmpty()) {
-                                            // 五笔连打：满码先攒进候选栏，不逐字上屏
+                                            // 五笔连打：满码先攒进候选栏，不逐字上屏；
+                                            // 反查完整五笔码在后台线程做，主线程只更新缓冲展示。
+                                            val chainedCode = if (service.isChainedInputActive()) {
+                                                service.wubiCodeFor(
+                                                    committed,
+                                                    candState.inputText + char.lowercase(),
+                                                )
+                                            } else ""
                                             withContext(Dispatchers.Main) {
-                                                if (!service.appendToChainedBuffer(committed)) {
+                                                if (!service.appendToChainedBuffer(committed, chainedCode)) {
                                                     service.commitText(committed)
                                                 }
                                             }
@@ -1313,6 +1330,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         isComposing = false,
                         candidates = emptyList(),
                         candidateComments = emptyList(),
+                        associationCandidates = emptyList(),
+                        associationComments = emptyList(),
+                        forceCandidateComments = false,
                     )
                 } else {
                     val pinyinQuery = newRl.substring(1)
@@ -1321,8 +1341,12 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     service.candidateState.value = service.candidateState.value.copy(
                         inputText = newRl,
                         preeditText = "$newRl〔拼音〕",
+                        isComposing = true,
                         candidates = results.map { it.text },
                         candidateComments = results.map { it.comment },
+                        associationCandidates = emptyList(),
+                        associationComments = emptyList(),
+                        forceCandidateComments = SettingsPreferences.isWubiReverseLookupShowCode(service),
                     )
                 }
             }
@@ -1598,25 +1622,48 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     append(candidatePinyin)
                 }
             }
+            val chainedWubi = !isT9 && service.isChainedInputActive()
+            val chainedCode = if (chainedWubi) {
+                service.wubiCodeFor(fullCommitText, service.candidateState.value.inputText)
+            } else ""
             withContext(Dispatchers.Main) {
                 // 采集：滑动候选确认上屏 → 给对应轨迹记一条「确认文本」标注（可被手动标记覆盖）
                 com.kingzcheung.xime.glide.GlideTraceRecorder.labelConfirmed(
                     service.glideLastTraceId(), fullCommitText, service.candidateState.value.inputText)
-                service.commitText(if (isT9) fullCommitText else service.spaceEnglishRimeSelection(fullCommitText, service.uiState.value.currentSchemaId))
+                if (chainedWubi) {
+                    // 五笔连打：选词也先攒进连打缓冲，不逐字落盘
+                    service.candidateState.value = service.candidateState.value.copy(
+                        inputText = "",
+                        preeditText = "",
+                        candidates = emptyList(),
+                        candidateComments = emptyList(),
+                        isComposing = false,
+                        hasNextPage = false,
+                        hasPrevPage = false,
+                        isShowingRecentClipboard = false
+                    )
+                    if (!service.appendToChainedBuffer(fullCommitText, chainedCode)) {
+                        service.commitText(fullCommitText)
+                    }
+                } else {
+                    service.commitText(if (isT9) fullCommitText else service.spaceEnglishRimeSelection(fullCommitText, service.uiState.value.currentSchemaId))
+                }
                 service.t9PartialSegments.clear()
                 // 编码已随候选整串上屏：退出编码编辑态（光标复位到末尾语义）
                 service.editingCaretPos = -1
                 service.editingCaretInput = ""
-                service.candidateState.value = service.candidateState.value.copy(
-                    inputText = "",
-                    preeditText = "",
-                    candidates = emptyList(),
-                    candidateComments = emptyList(),
-                    isComposing = false,
-                    hasNextPage = false,
-                    hasPrevPage = false,
-                    isShowingRecentClipboard = false
-                )
+                if (!chainedWubi) {
+                    service.candidateState.value = service.candidateState.value.copy(
+                        inputText = "",
+                        preeditText = "",
+                        candidates = emptyList(),
+                        candidateComments = emptyList(),
+                        isComposing = false,
+                        hasNextPage = false,
+                        hasPrevPage = false,
+                        isShowingRecentClipboard = false
+                    )
+                }
                 service.clearGlideSession()
                 service.uiState.value = service.uiState.value.copy(
                     t9ResetSignal = service.uiState.value.t9ResetSignal + 1,
@@ -1730,6 +1777,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             candidates = emptyList(),
             candidateComments = emptyList(),
             associationCandidates = emptyList(),
+            associationComments = emptyList(),
+            forceCandidateComments = false,
             pendingEnglishText = "",
             inputText = "",
             preeditText = "",
@@ -1792,6 +1841,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     isComposing = false,
                     candidates = emptyList(),
                     candidateComments = emptyList(),
+                    associationCandidates = emptyList(),
+                    associationComments = emptyList(),
+                    forceCandidateComments = false,
                 )
             }
             return
@@ -1959,8 +2011,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         service.predictionManager.recordInputPair(lastChar, committedText)
                     }
                 }
+                val chainedWubi = service.isChainedInputActive()
+                val chainedCode = if (chainedWubi) {
+                    service.wubiCodeFor(committedText, service.candidateState.value.inputText)
+                } else ""
                 withContext(Dispatchers.Main) {
-                    service.commitText(service.spaceEnglishRimeSelection(committedText, service.uiState.value.currentSchemaId))
                     service.candidateState.value = service.candidateState.value.copy(
                         inputText = "",
                         preeditText = "",
@@ -1973,6 +2028,13 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         expandedCandidates = emptyList(),
                         expandedActions = emptyList()
                     )
+                    if (chainedWubi) {
+                        if (!service.appendToChainedBuffer(committedText, chainedCode)) {
+                            service.commitText(committedText)
+                        }
+                    } else {
+                        service.commitText(service.spaceEnglishRimeSelection(committedText, service.uiState.value.currentSchemaId))
+                    }
                 }
             } else {
                 // 引擎未产生 commit（选中后继续组句的多段场景）：刷新组合态

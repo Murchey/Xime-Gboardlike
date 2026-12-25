@@ -96,4 +96,22 @@ class ChainedCommitBufferTest {
         assertTrue(buf.isEmpty)
         assertFalse(buf.text.isNotEmpty())
     }
+
+    @Test
+    fun `每段保留五笔编码且与词平行`() {
+        val buf = ChainedCommitBuffer()
+        buf.append("这个", "ypwh")
+        buf.append("你好", "wqvb")
+        assertEquals(listOf("这个", "你好"), buf.items.map { it.text })
+        assertEquals(listOf("ypwh", "wqvb"), buf.codes)
+    }
+
+    @Test
+    fun `部分退格后清空该段编码`() {
+        val buf = ChainedCommitBuffer()
+        buf.append("你好", "wqvb")
+        buf.deleteLast()
+        assertEquals(listOf("你"), buf.items.map { it.text })
+        assertEquals(listOf(""), buf.codes)
+    }
 }

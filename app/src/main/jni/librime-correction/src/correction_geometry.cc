@@ -1,7 +1,9 @@
 #include "correction_geometry.h"
 
 #include <cmath>
-#include <mutex>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
 
 namespace rime {
 namespace correction {
@@ -36,29 +38,13 @@ const std::array<KeyGeom, 26> kKeyCenters = {{
     {0.1997f, 0.6299f},  // z
 }};
 
-namespace {
-
-std::mutex g_geometry_mutex;
-std::array<KeyGeom, 26> g_centers = kKeyCenters;
-float g_avg_key_w = kKeyW;
-float g_avg_key_h = kKeyH;
-float g_row_pitch = kRowPitch;
-
-}  // namespace
-
 const NeighborTable& NeighborTable::Instance() {
   static NeighborTable table;
   return table;
 }
 
 NeighborTable::NeighborTable() {
-  Rebuild();
-}
-
-void NeighborTable::Rebuild() const {
-  std::lock_guard<std::mutex> lock(neighbors_mutex_);
   for (int i = 0; i < 26; ++i) {
-    neighbors_[i].clear();
     for (int j = 0; j < 26; ++j) {
       if (i == j)
         continue;
@@ -69,43 +55,105 @@ void NeighborTable::Rebuild() const {
 }
 
 float NeighborTable::Distance(int a, int b) const {
-  std::lock_guard<std::mutex> lock(g_geometry_mutex);
-  const float dx = (g_centers[a].x - g_centers[b].x) / g_avg_key_w;
-  const float dy = (g_centers[a].y - g_centers[b].y) / g_avg_key_h;
+  const float dx = (kKeyCenters[a].x - kKeyCenters[b].x) / kKeyW;
+  const float dy = (kKeyCenters[a].y - kKeyCenters[b].y) / kKeyH;
   return std::sqrt(dx * dx + dy * dy);
 }
 
-bool SameRow(int a, int b) {
-  std::lock_guard<std::mutex> lock(g_geometry_mutex);
-  return std::fabs(g_centers[a].y - g_centers[b].y) < 0.5f * g_row_pitch;
+FreqTable& FreqTable::Instance() {
+  static FreqTable table;
+  return table;
 }
 
-void SetKeyGeometry(const float* centers_xy, const float* sizes_wh, int n) {
-  if (!centers_xy || !sizes_wh || n < 52)
-    return;
-  std::array<KeyGeom, 26> centers;
-  float sum_w = 0.0f, sum_h = 0.0f;
-  for (int i = 0; i < 26; ++i) {
-    const float x = centers_xy[i * 2];
-    const float y = centers_xy[i * 2 + 1];
-    const float w = sizes_wh[i * 2];
-    const float h = sizes_wh[i * 2 + 1];
-    if (!std::isfinite(x) || !std::isfinite(y) ||
-        !std::isfinite(w) || !std::isfinite(h) || w <= 0.0f || h <= 0.0f) {
-      return;  // 缺键：整张表不切，避免真实/静态混用
+bool FreqTable::Load(const std::string& path) {
+  if (loaded_ || tried_)
+    return loaded_;   // 只尝试一次：失败后不再每次 Query 重试（否则日志被刷爆）
+  tried_ = true;
+  FILE* f = fopen(path.c_str(), "rb");
+  if (!f)
+    return false;
+  char magic[4] = {0};
+  uint32_t n = 0;
+  if (fread(magic, 1, 4, f) != 4 ||
+      (std::memcmp(magic, "WFQ3", 4) != 0 && std::memcmp(magic, "WFQ2", 4) != 0)) {
+    fclose(f);
+    return false;
+  }
+  uint8_t name_len = 0;
+  if (fread(&name_len, 1, 1, f) != 1) {
+    fclose(f);
+    return false;
+  }
+  const bool has_mass = std::memcmp(magic, "WFQ3", 4) == 0;
+  name_.resize(name_len);
+  if (name_len > 0 && fread(&name_[0], 1, name_len, f) != name_len) {
+    fclose(f);
+    return false;
+  }
+  if (fread(&n, 4, 1, f) != 1) {
+    fclose(f);
+    return false;
+  }
+  std::string code;
+  auto read_block = [&](std::unordered_map<std::string, float>* dst, uint32_t count) {
+    dst->reserve(static_cast<size_t>(count) * 2);
+    for (uint32_t i = 0; i < count; ++i) {
+      uint8_t len = 0;
+      if (fread(&len, 1, 1, f) != 1)
+        return false;
+      code.resize(len);
+      if (len > 0 && fread(&code[0], 1, len, f) != len)
+        return false;
+      float lf = 0.0f;
+      if (fread(&lf, 4, 1, f) != 1)
+        return false;
+      (*dst)[code] = lf;
     }
-    centers[i] = {x, y};
-    sum_w += w;
-    sum_h += h;
+    return true;
+  };
+  bool ok = read_block(&freq_, n);
+  if (ok && has_mass) {
+    uint32_t nm = 0;
+    ok = fread(&nm, 4, 1, f) == 1 && read_block(&mass_, nm);
   }
-  {
-    std::lock_guard<std::mutex> lock(g_geometry_mutex);
-    g_centers = centers;
-    g_avg_key_w = sum_w / 26.0f;
-    g_avg_key_h = sum_h / 26.0f;
-    g_row_pitch = g_avg_key_h * 1.186f;
-  }
-  NeighborTable::Instance().Rebuild();
+  fclose(f);
+  loaded_ = !freq_.empty();
+  return loaded_;
+}
+
+float FreqTable::Freq(const std::string& code) const {
+  auto it = freq_.find(code);
+  return it == freq_.end() ? 0.0f : it->second;
+}
+
+float FreqTable::Mass(const std::string& code) const {
+  auto it = mass_.find(code);
+  return it == mass_.end() ? 0.0f : it->second;
+}
+
+float FreqTable::LangScore(const std::string& code) const {
+  auto it = freq_.find(code);
+  if (it != freq_.end())
+    return it->second;
+  return Mass(code);
+}
+
+bool SameRow(int a, int b) {
+  return std::fabs(kKeyCenters[a].y - kKeyCenters[b].y) < 0.5f * kRowPitch;
+}
+
+KeyDelta DeltaOf(int from, int to) {
+  return KeyDelta{(kKeyCenters[to].x - kKeyCenters[from].x) / kKeyW,
+                  (kKeyCenters[to].y - kKeyCenters[from].y) / kKeyH};
+}
+
+TapDir DirOf(int pressed, int intended) {
+  const KeyDelta d = DeltaOf(pressed, intended);
+  if (std::fabs(d.dy) * kKeyH < 0.5f * kRowPitch)
+    return TapDir::kHoriz;
+  if (std::fabs(d.dx) < 0.35f)
+    return TapDir::kVert;
+  return TapDir::kDiag;
 }
 
 }  // namespace correction

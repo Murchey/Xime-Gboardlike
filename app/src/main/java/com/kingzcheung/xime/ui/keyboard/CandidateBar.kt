@@ -185,7 +185,8 @@ fun CandidateBar(
         0.15f
     )
     val iconButtonTint = MaterialTheme.colorScheme.onSurfaceVariant
-    val showComments = SettingsPreferences.showCandidateComments(context)
+    val showComments = SettingsPreferences.showCandidateComments(context) ||
+        (state as? CandidateBarState.ChineseCandidates)?.forceComments == true
     // 分割线开关：关掉后与上游排版一致（不占那 1dp，一屏多显示一两个候选）
     val showDivider = SettingsPreferences.showCandidateDivider(context)
     // 每页候选词数（默认 50，设置里可调 5~100）；候选栏与引擎分页同口径
@@ -226,6 +227,11 @@ fun CandidateBar(
     val hasAnyMore = content.hasAnyMore
     val showLeftIcon = content.showLeftIcon
 
+    val associationComments: List<String> = when (val s = state) {
+        is CandidateBarState.ChineseCandidates -> s.associationComments
+        is CandidateBarState.AssociationOnly -> s.comments
+        else -> emptyList()
+    }
     val displayAssociation: List<String> = when (val s = state) {
         is CandidateBarState.ChineseCandidates -> remember(
             s.associationCandidates, displayCandidates, s.inputText, textMeasurer
@@ -564,7 +570,7 @@ fun CandidateBar(
                             index = -1,
                             onClick = { callbacks.onAssociationSelect?.invoke(index) },
                             textColor = visuals.textColor,
-                            comment = displayComments.getOrElse(index) { "" },
+                            comment = associationComments.getOrElse(index) { "" },
                             isSelected = assocState?.highlightIndex == index,
                             accentColor = visuals.accentColor,
                             selectedTextColor = visuals.selectedTextColor,

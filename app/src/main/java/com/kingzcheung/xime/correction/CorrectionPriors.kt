@@ -55,6 +55,13 @@ object CorrectionPriors {
     private const val MIN_N_GLOBAL = 300      // 全局也不足 → 不校准（冷启动直通）
     private const val OFF_GATE = 0.55f        // 越界疑似误触，不进窗口（中位数本身也稳健，双保险）
     private const val PERSIST_MIN_MS = 60_000L
+    private const val MIN_N_SCALE = 400       // 估信道宽度（σ）所需的最小击键数
+    private const val SCALE_MIN = 0.15f       // σ 合理区间（键宽/键高单位）；越界视为不可信
+    private const val SCALE_MAX = 0.40f
+
+    /** 端上自校准的信道宽度（MAD 稳健估计）；NaN = 未校准，插件用实测默认值。 */
+    private var scaleX = Float.NaN
+    private var scaleY = Float.NaN
 
     private var appContext: Context? = null
     private val letters = ArrayDeque<Char>(MAX_TAPS)
@@ -190,12 +197,15 @@ object CorrectionPriors {
             return false
         }
         loadState()
-        // 语言分与出词均来自各方案自己的 rime 词典（wubi86 词典已补 weight 列），
-        // 无独立码表资产。
-        FileLogger.i(TAG, "channel=$modelPath")
-        CorrectionNative.setModelPaths(modelPath)
+        val freqPath = CorrectionNative.ensureFreqTable(ctx)
+        if (freqPath == null) {
+            FileLogger.e(TAG, "freq table unavailable -> language score would be flat")
+        }
+        FileLogger.i(TAG, "channel=$modelPath freq=$freqPath")
+        CorrectionNative.setModelPaths(modelPath, freqPath ?: "")
         CorrectionNative.setEnabled(true)
         nativeActive = true
+        pushChannelParams()
         return true
     }
 
@@ -226,6 +236,16 @@ object CorrectionPriors {
                 if (actX[i].isNaN() && !gx.isNaN()) {
                     actX[i] = gx
                     actY[i] = gy
+                }
+            }
+            (obj["sigma"] as? JsonArray)?.let { a ->
+                if (a.size >= 2) {
+                    val sx = a[0].jsonPrimitive.floatOrNull ?: Float.NaN
+                    val sy = a[1].jsonPrimitive.floatOrNull ?: Float.NaN
+                    if (sx.isFinite() && sy.isFinite()) {
+                        scaleX = sx
+                        scaleY = sy
+                    }
                 }
             }
             stateActive = n > 0 || !gx.isNaN()
@@ -270,7 +290,46 @@ object CorrectionPriors {
             }
         }
         stateActive = changed > 0 || !globalX.isNaN()
+        estimateScale()
+        pushChannelParams()
         appContext?.let { persist(it) }
+    }
+
+    /** 用 MAD（中位数绝对偏差）稳健估计落点散布 —— 结构化信道核的 σ。 */
+    private fun estimateScale() {
+        if (ringTotal < MIN_N_SCALE) return
+        val allX = FloatArray(ringTotal)
+        val allY = FloatArray(ringTotal)
+        var kx = 0
+        for (i in 0..25) {
+            val rx = ringX[i]
+            val ry = ringY[i]
+            for (j in 0 until rx.size) {
+                if (kx >= allX.size) break
+                allX[kx] = rx.elementAt(j)
+                allY[kx] = ry.elementAt(j)
+                kx++
+            }
+        }
+        if (kx < MIN_N_SCALE) return
+        val sx = robustScale(allX.copyOf(kx))
+        val sy = robustScale(allY.copyOf(kx))
+        scaleX = if (sx in SCALE_MIN..SCALE_MAX) sx else Float.NaN
+        scaleY = if (sy in SCALE_MIN..SCALE_MAX) sy else Float.NaN
+        FileLogger.i(TAG, "channel scale: sx=$scaleX sy=$scaleY (n=$kx)")
+    }
+
+    private fun robustScale(values: FloatArray): Float {
+        if (values.size < MIN_N_SCALE) return Float.NaN
+        val med = medianOf(values.copyOf())
+        for (i in values.indices) values[i] = abs(values[i] - med)
+        return 1.4826f * medianOf(values)
+    }
+
+    private fun pushChannelParams() {
+        if (!nativeActive) return
+        if (scaleX.isNaN() || scaleY.isNaN()) return
+        CorrectionNative.setChannelParams(scaleX, scaleY)
     }
 
     private fun persist(ctx: Context) {
@@ -297,6 +356,12 @@ object CorrectionPriors {
                     put("global", buildJsonArray {
                         add(JsonPrimitive(round2(globalX)))
                         add(JsonPrimitive(round2(globalY)))
+                    })
+                }
+                if (scaleX.isFinite() && scaleY.isFinite()) {
+                    put("sigma", buildJsonArray {
+                        add(JsonPrimitive(round2(scaleX)))
+                        add(JsonPrimitive(round2(scaleY)))
                     })
                 }
                 put("keys", keys)

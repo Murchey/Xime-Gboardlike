@@ -14,6 +14,7 @@ import java.io.File
 object CorrectionNative {
     private const val TAG = "CorrectionNative"
     private const val ASSET = "corrector/channel.mnn"
+    private const val FREQ_ASSET = "corrector/wubi_freq.bin"
 
     private val loaded: Boolean by lazy {
         try {
@@ -53,12 +54,40 @@ object CorrectionNative {
         }
     }
 
-    fun setModelPaths(channelPath: String) {
+    /**
+     * 把插件自带的词频表（真实 ln 频次）解出到 filesDir。
+     * 五笔词典的 weight 列只有 {10,20}，语言分近似常数；语言项的真实来源是这份表。
+     */
+    fun ensureFreqTable(context: Context): String? {
+        return try {
+            val dst = File(context.filesDir, "corrector/wubi_freq.bin")
+            dst.parentFile?.mkdirs()
+            context.assets.open(FREQ_ASSET).use { input ->
+                dst.outputStream().use { output -> input.copyTo(output) }
+            }
+            dst.absolutePath
+        } catch (e: Exception) {
+            FileLogger.e(TAG, "extract freq table failed: ${e.message}")
+            null
+        }
+    }
+
+    fun setModelPaths(channelPath: String, freqPath: String) {
         if (!loaded) return
         try {
-            nativeSetModelPaths(channelPath, "")
+            nativeSetModelPaths(channelPath, freqPath)
         } catch (e: Throwable) {
             Log.e(TAG, "nativeSetModelPaths failed", e)
+        }
+    }
+
+    /** 端上自校准的信道宽度（键宽/键高单位，σ）。 */
+    fun setChannelParams(sigmaX: Float, sigmaY: Float) {
+        if (!loaded) return
+        try {
+            nativeSetChannelParams(sigmaX, sigmaY)
+        } catch (e: Throwable) {
+            FileLogger.e(TAG, "setChannelParams failed: ${e.message}")
         }
     }
 
@@ -137,6 +166,7 @@ object CorrectionNative {
     private external fun nativeSetTaps(letters: ByteArray, offX: FloatArray, offY: FloatArray)
     private external fun nativeSetKeyGeometry(centers: FloatArray, sizes: FloatArray)
     private external fun nativeClearTaps()
+    private external fun nativeSetChannelParams(sigmaX: Float, sigmaY: Float)
     private external fun nativeSetEnabled(enabled: Boolean)
     private external fun nativeSetModelPaths(channelPath: String, codeTablePath: String)
     private external fun nativeEnsureCorrectedSchemaPatch(schema: String, userDataDir: String): Boolean

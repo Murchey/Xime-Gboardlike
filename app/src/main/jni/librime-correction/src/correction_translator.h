@@ -29,19 +29,12 @@
 
 namespace rime {
 
-// 一次字母按键的几何信息（Kotlin 侧 KeyButton 采集）。
-// P2：每键可携带空间候选（按下键 + 邻键），native 侧据此混合打分，
-//     兼容旧路径——candidates 为空时回退静态邻键表。
+// 一次字母按键的几何信息（Kotlin 侧 KeyButton 采集）
 struct TapInfo {
   char letter;      // 按下的字母（小写）
   float off_x;      // (触点x - 按下键心x) / 键宽
   float off_y;      // (触点y - 按下键心y) / 键高
   bool has_offset;  // 是否有真实触点坐标
-  struct Candidate {
-    char letter;    // 候选字母（小写）
-    float score;    // 空间概率（0~1，softmax 归一）
-  };
-  std::vector<Candidate> candidates;  // 可空 = 无空间信息
 };
 
 // 插件配置（schema 的 correction/ 命名空间）
@@ -51,26 +44,50 @@ struct CorrectionConfig {
   float lambda = 1.0f;           // 语言项权重
   float margin = 2.0f;           // 触发所需最小增益（nats）
   int max_candidates = 3;        // 最多给出几个纠错候选
-  // 偏移幅度下限（键尺寸单位，Kotlin 侧已做每键校准，作用于校准后残差）。
-  // 0.3 ≈ 校准后干净击键残差（中位 ~0.16）的 2σ；0 = 关闭该门。
-  float min_off = 0.3f;
   int min_code_length = 2;
-  // 跨行方向先验（nats）：diff 位替换跨行时 gain 加此项。
-  // 依据：TSI 真实误触 81% 同行 / 19% 跨行，而信道对纵向偏移的响应更陡
-  // （TSI 归一化 y 噪声 0.164 < x 0.226），纵向候选被系统性高估——真机重放
-  // 实测误纠候选 58% 是跨行。-0.7 使跨行误报约减半，跨行真错误召回仅
-  // -1.7pp（TSI 噪声仿真 8000 样本）。0 = 关闭。
-  float cross_row_penalty = -0.7f;
-  // 前缀态几何门：原码是合法前缀且无完整词条时（用户大概率还要继续打字），
-  // 要求候选的几何增益 > 0 才允许触发。前缀基线是常数 -6，任何邻码词都能靠
-  // 词频压过它——真机实测 54% 的候选是这种「打对了还推生僻词」的噪音；
-  // 按对时信道强烈支持原字母（geo 增益深负），按偏时有真实偏移信号（正）。
-  bool prefix_geo_gate = true;
-  // P2：混合打分权重。spatial_weight > 0 且 tap 携带候选时，
-  // score = channel_weight * log(p_channel) + spatial_weight * log(p_spatial) + lambda * lang。
-  // 默认 0 = 不叠加空间分（与旧版行为完全一致）。
-  float spatial_weight = 0.0f;
-  float channel_weight = 1.0f;
+
+  // ── 结构化信道核（默认路径）──
+  // 增益 = log p(落点 | 意图键) − log p(落点 | 按下键)，两者用**同一个**各向异性高斯核：
+  //   log p = −½[ (Δx−off_x)²/σx² + (Δy−off_y)²/σy² ]
+  // 其中 Δ = 意图键心 − 按下键心（键宽/键高单位），off = 落点 − 按下键心。
+  // 关键：**所有候选共用同一核**，方向差异只由 Δ 本身承担——横向邻键 Δx≈1.12、
+  // 纵向 Δy≈1.19，谁"更近"就由几何自己说话。旧实现用 TSI 训练的 MLP 输出直接当
+  // 证据，而 MLP 学到的各向异性（干净 tap 横向 sd 0.226 > 纵向 0.164）会把"横向
+  // 偏移"解释成正常抖动、把"纵向偏移"解释成误触，于是横向纠错偏少、纵向偏多——
+  // 这正是真机反馈的现象。σ 由端上自校准（MAD）给出，见 correction_set_channel_params。
+  float sigma_x = 0.272f;        // 横向 σ（键宽单位）；默认 = TSI 实测 30.5px / 本机键宽 112px
+  float sigma_y = 0.206f;        // 纵向 σ（键高单位）；默认 = TSI 实测 33.8px / 本机键高 164px
+  // 方向先验（nats）：log P(误触方向) − log P(同行)。TSI 43,735 次真实 tap 实测
+  // 同行 78% / 斜向 17% / 跨行 6% → log(0.17/0.78)=−1.52、log(0.06/0.78)=−2.56。
+  // 这是**先验**而不是补丁：它和几何似然正交，改它不会扭曲落点证据。
+  float dir_prior_h = 0.0f;
+  float dir_prior_d = -1.52f;
+  float dir_prior_v = -2.56f;
+  // 方向性投影门：off 沿"到该邻键"方向的投影比例（1 = 正好落在邻键心，0 = 原键心）。
+  // 取代旧的 |off| ≥ min_off ——旧的是各向同性欧氏模长，在 112×164 的键上对横向
+  // 比对纵向苛刻 1.46 倍，本身就是"横低竖高"的来源之一。
+  // **按原码的语言状态分三档**（真机实测：wubi86 的语言分是 log 绝对频次，
+  // 词条 8~14、合法前缀 −6、空码 −30；"前缀码→邻码是词"的语言差高达 +14 nats，
+  // 语言项在那里几乎是常数，能区分"真按错"和"还没打完"的只剩落点几何）：
+  float min_frac_empty = 0.0f;    // 空码：候选栏本来就是空的，救回是纯增益 → 不设几何门
+  // 空码/死路态的触发阈值：候选栏空白时"能显示一个词"本身就比"什么都没有"强，
+  // 因此只要比"无词"更好就给（gain>0），不必再要 1 nats 的优势。
+  float margin_empty = 0.0f;
+  // 死路判定：码长 >= 该值且没有完整词条时，认为用户已经打完、只是这条码没词。
+  // 仅对"词典 weight 退化"的四码型码表（freq 包生效的 wubi86 等）启用——
+  // 这类码表在打完整码之前候选栏通常是空的。
+  int dead_end_len = 4;
+  // 四码型码表死路态允许两处邻键替换（五笔注入 4；其余方案注入 0 关闭）。
+  int double_error_len = 0;
+  float min_frac_prefix = 0.50f;  // 合法前缀：用户多半只是还没打完 → 只有越过半程才算数
+  float min_frac_word = 0.20f;    // 完整词：靠语言项区分，几何要求适中
+
+  // 叠用 TSI 训练的 ONNX 信道（作为似然的补充项，默认关闭；开启时与高斯核相加）
+  bool use_mlp = false;
+
+  // ── 旧参数（保留兼容；新配置不再使用）──
+  float min_off = 0.0f;
+  float cross_row_penalty = 0.0f;
 };
 
 // ---- 侧信道：Kotlin → 插件（线程安全，单例） ----
@@ -83,13 +100,17 @@ class CorrectionPriors {
 
   // 与 Rime 当前组合编码对齐的按键序列（右对齐截断到最近 max_taps 个）
   void SetTaps(const std::vector<TapInfo>& taps);
-  // P2：携带空间候选的版本（TapInfo::candidates 非空时生效）
-  void SetTapsEx(const std::vector<TapInfo>& taps);
   void Clear();
 
-  // 信道模型路径（语言分与出词均来自 schema 自己的词典，见 dict_）
-  void SetModelPaths(const std::string& channel_path);
+  // 模型路径：channel_path 仅 use_mlp 时需要；freq_path 是插件自带的词频表（WFQ1）
+  void SetModelPaths(const std::string& channel_path,
+                     const std::string& freq_path = std::string());
   bool LoadModels();
+
+  // 端上自校准的信道宽度（键宽/键高单位）。App 未校准时保持 TSI 实测默认值。
+  void SetChannelParams(float sigma_x, float sigma_y);
+  float sigma_x() const;
+  float sigma_y() const;
 
   // 取与给定编码长度匹配的 tap 序列；不匹配返回 false（宁可不用先验，不用错位的）
   bool TapsFor(const std::string& code, std::vector<TapInfo>* out) const;
@@ -101,7 +122,11 @@ class CorrectionPriors {
   bool enabled_ = false;
   std::vector<TapInfo> taps_;
   std::string channel_path_;
+  std::string freq_path_;
   bool models_requested_ = false;
+  float sigma_x_ = 0.0f;   // 0 = 未校准，用插件配置里的默认值
+  float sigma_y_ = 0.0f;
+  bool calibrated_ = false;
 };
 
 // schema 补丁（Kotlin 侧经 JNI 使用；与 T9 插件的 GetT9SchemaPatches 同款）
@@ -118,6 +143,9 @@ class CorrectionTranslator : public Translator, public TranslatorOptions {
   CorrectionConfig config_;
   // 与 table_translator 用同一套组件加载同一份词典 / 用户词典（配置里指定 dictionary:）
   the<Dictionary> dict_;  the<UserDictionary> user_dict_;
+  std::string dict_name_;    // 方案主词典名（translator/dictionary）
+  bool freq_applies_ = false;  // 词频包是否对本方案生效（词典同名才用）
+  bool freq_logged_ = false;   // 词频判定只记一次日志
 };
 
 class CorrectionTranslatorComponent : public CorrectionTranslator::Component {
@@ -133,18 +161,11 @@ extern "C" {
 // 设置几何先验：letters/off_x/off_y 等长；off 可为 NaN（无真实坐标）
 void correction_set_taps(const char* letters, const float* off_x,
                          const float* off_y, int n);
-// P2：携带空间候选的先验（cand_* 为 n*kMaxSpatialCand 的扁平数组，
-//  每键最多 kMaxSpatialCand 个候选，cand_counts[i] 为该键实际数量）
-void correction_set_taps_ex(const char* letters, const float* off_x,
-                            const float* off_y, const char* cand_letters,
-                            const float* cand_scores, const int* cand_counts,
-                            int n, int max_cand);
-// 设置 26 键真实几何（各 52 个 float：x/y 或 w/h）
-void correction_set_key_geometry(const float* centers_xy,
-                                 const float* sizes_wh, int n);
 void correction_set_enabled(int enabled);
 void correction_clear_taps();
 void correction_set_model_paths(const char* channel_path, const char* code_table_path);
+// 端上自校准的信道宽度（键宽/键高单位）；<=0 表示回退默认值
+void correction_set_channel_params(float sigma_x, float sigma_y);
 // 插件日志文件路径（Kotlin 侧送入；不依赖 logcat，见 correction_translator.cc）
 void correction_set_log_file(const char* path);
 }

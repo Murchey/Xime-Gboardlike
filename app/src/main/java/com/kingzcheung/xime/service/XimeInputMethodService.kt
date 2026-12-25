@@ -4292,6 +4292,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         calculatorEngine.clear()
         rimeEngine.clearComposition()
         t9PartialSegments.clear()
+        chainedCommit.clear()
+        keyRouter.resetWubiReverseLookup()
         // 输入法隐藏/结束输入：静默停止语音会话，丢弃未识别文本，避免迟到结果写入新输入框
         if (uiState.value.isVoiceMode || voiceRecordingStarted) {
             voiceRecognitionHandler.abandonSession()
@@ -4322,8 +4324,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             isComposing = false,
             isShowingRecentClipboard = false,
             associationCandidates = emptyList(),
+            associationComments = emptyList(),
             englishNextWords = emptyList(),
             pendingEnglishText = "",
+            forceCandidateComments = false,
             hasNextPage = false,
             hasPrevPage = false,
             englishReplaceSupported = true,
@@ -4785,25 +4789,39 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         WubiSchemas.isChainedEnabledFor(this, SettingsPreferences.getCurrentSchema(this))
 
     /**
+     * 查词的五笔完整编码（key-processing 线程调用；反查失败时退回 [fallback]）。
+     * 短码选词/连打自动上屏时 inputText 只有已消费前缀，需要回查词典拿完整码。
+     */
+    internal fun wubiCodeFor(text: String, fallback: String): String {
+        if (text.isEmpty()) return fallback.trim()
+        return runCatching { rimeEngine.lookupText(text) }.getOrNull()
+            .orEmpty().ifEmpty { fallback.trim() }
+    }
+
+    /**
      * 连打模式下把文本攒进缓冲并刷新候选栏，而不是直接落盘。
      *
      * 返回 true 表示已被连打接管（调用方不要再 commitText）。
      */
-    internal fun appendToChainedBuffer(text: String): Boolean {
+    internal fun appendToChainedBuffer(text: String, codeHint: String = ""): Boolean {
         if (!isChainedInputActive() || text.isEmpty()) return false
-        chainedCommit.append(text)
+        chainedCommit.append(text, codeHint.trim())
         refreshChainedCandidates()
         return true
     }
 
-    /** 把连打缓冲刷新到候选栏：整句作为唯一"候选"，同时保留引擎的后续候选。 */
+    /** 把连打缓冲刷新到候选栏：每个已攒词作为候选并附上五笔编码注释。 */
     internal fun refreshChainedCandidates() {
         val staged = chainedCommit.text
+        val items = chainedCommit.items
         val current = candidateState.value
         candidateState.value = current.copy(
-            associationCandidates = if (staged.isEmpty()) emptyList() else listOf(staged),
+            associationCandidates = items.map { it.text },
+            associationComments = items.map { it.code },
             // 连打时编码区显示已攒内容，用户能直观看到"这句话还差什么"
             preeditText = staged,
+            // 连打/反查的词后编码属于功能本身，不受全局“编码注释”开关影响
+            forceCandidateComments = items.isNotEmpty(),
         )
     }
 

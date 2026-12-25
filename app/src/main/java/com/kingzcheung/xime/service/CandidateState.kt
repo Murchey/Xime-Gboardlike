@@ -11,6 +11,8 @@ data class CandidateState(
     val hasNextPage: Boolean = false,
     val hasPrevPage: Boolean = false,
     val associationCandidates: List<String> = emptyList(),
+    /** 与 [associationCandidates] 平行的注释（五笔连打显示每个词的编码）。 */
+    val associationComments: List<String> = emptyList(),
     val englishNextWords: List<String> = emptyList(),
     val pendingEnglishText: String = "",
     val isShowingRecentClipboard: Boolean = false,
@@ -29,6 +31,8 @@ data class CandidateState(
     val preeditCaretPos: Int = -1,
     /** 滑动解码进行中（抬手结果确定前为 true）：候选栏底部显示滚动 loading 条。 */
     val isGlideDecoding: Boolean = false,
+    /** 临时强制显示候选注释（五笔 Z 反查 / 五笔连打：不受全局“编码注释”开关影响）。 */
+    val forceCandidateComments: Boolean = false,
 )
 
 /**

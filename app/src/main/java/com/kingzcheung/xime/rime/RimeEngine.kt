@@ -1012,6 +1012,11 @@ class RimeEngine {
                 } catch (_: Throwable) {
                 }
             }
+            // 五笔方案：候选注释改写为完整五笔编码（反向查方案主词典）。
+            try {
+                com.kingzcheung.xime.settings.WubiCodeHintPatch.ensure(userDataDir, schemaId)
+            } catch (_: Throwable) {
+            }
         }
     }
     private external fun nativeStartMaintenance(full: Boolean): Boolean
