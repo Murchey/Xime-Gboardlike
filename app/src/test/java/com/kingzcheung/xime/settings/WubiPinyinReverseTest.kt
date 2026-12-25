@@ -45,4 +45,14 @@ class WubiPinyinReverseTest {
         assertEquals("nue", WubiPinyinReverse.normalizeQuery("nve"))
         assertTrue(WubiPinyinReverse.normalizeQuery(" ").isEmpty())
     }
+
+    @Test
+    fun `primary code picks the longest full code`() {
+        assertEquals("wqiy", WubiPinyinReverse.primaryCode("wq wqi wqiy"))
+        assertEquals("wqvb", WubiPinyinReverse.primaryCode("wqvb"))
+        assertEquals("", WubiPinyinReverse.primaryCode(""))
+        assertEquals("", WubiPinyinReverse.primaryCode("   "))
+        assertEquals("abcd", WubiPinyinReverse.primaryCode("ab,abcd;abc"))
+        assertEquals("efgh", WubiPinyinReverse.primaryCode("abc\tefgh"))
+    }
 }

@@ -65,7 +65,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         if (words.isEmpty()) return emptyArray()
         val showCode = SettingsPreferences.isWubiReverseLookupShowCode(service)
         return words.map { word ->
-            RimeCandidate(word, if (showCode) service.rimeEngine.lookupText(word) else "")
+            RimeCandidate(
+                word,
+                if (showCode) WubiPinyinReverse.primaryCode(service.rimeEngine.lookupText(word)) else "",
+            )
         }.toTypedArray()
     }
 

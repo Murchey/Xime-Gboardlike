@@ -50,6 +50,14 @@ object WubiPinyinReverse {
             .replace("lve", "lue")
             .replace("nve", "nue")
 
+    /** 从引擎返回的多个编码（简码/全码以空白等分隔）中取完整码，同长取第一个。 */
+    internal fun primaryCode(raw: String): String =
+        raw.split(' ', '\t', ',', ';')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .maxByOrNull { it.length }
+            .orEmpty()
+
     /** 解析并整理成可查询的索引：同码按权重从高到低，同词去重。 */
     internal fun parseIndex(lines: Sequence<String>): Map<String, List<Word>> =
         parse(lines).mapValues { (_, entries) ->
