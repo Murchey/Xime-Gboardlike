@@ -423,6 +423,24 @@ class KeyboardConfigSyntaxCoverageTest {
     }
 
     @Test
+    fun `五笔字根下滑提示覆盖全部字母键且 M 键不缺`() {
+        val text = assetXimeYaml()
+        for (section in listOf("qwerty", "qwerty_tablet")) {
+            val keys = KeysConfigHelper.parseKeyboardYamlSection(text, section)
+            assertNotNull("xime.yaml 缺少 $section", keys)
+            for (ch in 'a'..'y') {
+                val binding = keys!![ch.toString()]
+                assertNotNull("$section 缺少 $ch 键", binding)
+                val down = binding!!.swipeDown
+                assertNotNull("$section 的 $ch 键缺少五笔字根下滑提示", down)
+                assertEquals("$section 的 $ch 键字根动作应为 none", GestureAction.NONE, down!!.action)
+                assertTrue("$section 的 $ch 键字根标签为空", down.label.isNotEmpty())
+            }
+            assertEquals("山由贝冂冎几", keys!!["m"]!!.swipeDown!!.label)
+        }
+    }
+
+    @Test
     fun `内置资产其余 keyboard 段解析不抛异常`() {
         val text = assetXimeYaml()
         val en = KeysConfigHelper.parseKeyboardYamlSection(text, "qwerty_en")

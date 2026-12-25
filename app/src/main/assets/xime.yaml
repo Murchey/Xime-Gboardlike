@@ -248,7 +248,7 @@ keyboard:
       v: { tap: "v", swipe_up: "？", swipe_down: { label: "女刀九臼巛彐", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["？"] } }
       b: { tap: "b", swipe_up: "！", swipe_down: { label: "子耳了也阝卩㔾凵", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["！"] } }
       n: { tap: "n", swipe_up: "～", swipe_down: { label: "已己巳心忄羽乙𠃜", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["～"] } }
-      m: { tap: "m", swipe_up: "\\", long_press: { display: "bubble", values: ["、"] } }
+      m: { tap: "m", swipe_up: "\\", swipe_down: { label: "山由贝冂冎几", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["、"] } }
       # shift：单击切单击态、双击锁定大写；命令值走键盘按键路由（shift_single / shift_caps）
       shift: { width: 1.4, tap: { action: command, value: shift_single }, double_tap: { action: command, value: shift_caps } }
       # delete：单击删除、长按重复删、上滑清空、下滑撤回、左右滑清空输入
@@ -393,7 +393,7 @@ keyboard:
       v: { tap: { value: "v", bubble: false }, swipe_up: "？", swipe_down: { label: "女刀九臼巛彐", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["？"] } }
       b: { tap: { value: "b", bubble: false }, swipe_up: "！", swipe_down: { label: "子耳了也阝卩㔾凵", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["！"] } }
       n: { tap: { value: "n", bubble: false }, swipe_up: "～", swipe_down: { label: "已己巳心忄羽乙𠃜", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["～"] } }
-      m: { tap: { value: "m", bubble: false }, swipe_up: "\\", long_press: { display: "bubble", values: ["、"] } }
+      m: { tap: { value: "m", bubble: false }, swipe_up: "\\", swipe_down: { label: "山由贝冂冎几", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["、"] } }
       # 逗号/句号独立成键（value 经 rime 引擎，中文态自动转全角）
       comma: { width: 1, tap: {  label: "，", value: ",", bubble: false } }
       period: { width: 1, tap: {  label: "。", value: ".", bubble: false } }

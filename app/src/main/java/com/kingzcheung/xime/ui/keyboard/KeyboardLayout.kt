@@ -137,6 +137,9 @@ internal val LocalShowLetterHintSymbols = staticCompositionLocalOf { true }
 /** 符号不显示：仅保留数字角标，其余键位上方提示隐藏。 */
 internal val LocalHideKeySymbols = staticCompositionLocalOf { false }
 
+/** 五笔字根提示：开启时字母键下滑显示五笔字根气泡。 */
+internal val LocalWubiRadicalHintsEnabled = staticCompositionLocalOf { true }
+
 /** 当前双拼方案键位韵母；空表示不替换符号。 */
 internal val LocalDoublePinyinFinals = staticCompositionLocalOf<Map<Char, String>> { emptyMap() }
 
@@ -282,6 +285,9 @@ fun KeyboardLayout(
     var hideKeySymbols by remember {
         mutableStateOf(SettingsPreferences.isKeySymbolsHidden(context))
     }
+    var wubiRadicalHintsEnabled by remember {
+        mutableStateOf(SettingsPreferences.isWubiRadicalHintsEnabled(context))
+    }
     var showDoublePinyinFinals by remember {
         mutableStateOf(SettingsPreferences.showDoublePinyinFinals(context))
     }
@@ -318,6 +324,9 @@ fun KeyboardLayout(
                         showLetterHintSymbols = SettingsPreferences.showLetterHintSymbols(context)
                     SettingsPreferences.KEY_HIDE_KEY_SYMBOLS ->
                         hideKeySymbols = SettingsPreferences.isKeySymbolsHidden(context)
+                    SettingsPreferences.KEY_WUBI_RADICAL_HINTS ->
+                        wubiRadicalHintsEnabled =
+                            SettingsPreferences.isWubiRadicalHintsEnabled(context)
                     "show_double_pinyin_finals" ->
                         showDoublePinyinFinals = SettingsPreferences.showDoublePinyinFinals(context)
                     SettingsPreferences.KEY_GLIDE_TYPING ->
@@ -457,6 +466,7 @@ fun KeyboardLayout(
     CompositionLocalProvider(
         LocalShowLetterHintSymbols provides showLetterHintSymbols,
         LocalHideKeySymbols provides hideKeySymbols,
+        LocalWubiRadicalHintsEnabled provides wubiRadicalHintsEnabled,
         LocalDoublePinyinFinals provides doublePinyinFinals,
         LocalSemicolonFinal provides semicolonFinal,
         LocalLetterCaseSetting provides letterCaseSetting,
@@ -2238,6 +2248,7 @@ fun KeyboardRowWithConfig(
         SettingsPreferences.SYMBOL_HINT_GBOARD
     val showLetterHintSymbols = LocalShowLetterHintSymbols.current
     val hideKeySymbols = LocalHideKeySymbols.current
+    val wubiRadicalHintsEnabled = LocalWubiRadicalHintsEnabled.current
     val doublePinyinFinals = LocalDoublePinyinFinals.current
     val letterCase = LocalLetterCaseSetting.current
     keys.forEachIndexed { index, key ->
@@ -2269,8 +2280,12 @@ fun KeyboardRowWithConfig(
             val swipeDownValue = swipeDownRaw?.value
             val swipeDownDisplay = swipeDownRaw?.display ?: DisplayMode.BOTH
             val swipeDownBubble = swipeDownRaw?.bubble ?: true
-            val swipeDownKeyLabel = if (swipeDownDisplay == DisplayMode.BUBBLE) "" else swipeDownLabel
-            val swipeDownText = if (swipeDownBubble) swipeDownLabel else null
+            // 五笔字根提示由偏好控制：action:none 且带 label 的下滑提示视为字根气泡。
+            // 关闭时仅隐藏气泡/键面提示，onSwipeDown 仍保留以吸收下滑手势，避免误触字母。
+            val isWubiRadicalHint = swipeDownAction == GestureAction.NONE && !swipeDownLabel.isNullOrEmpty()
+            val showSwipeDownHint = wubiRadicalHintsEnabled || !isWubiRadicalHint
+            val swipeDownKeyLabel = if (swipeDownDisplay == DisplayMode.BUBBLE || !showSwipeDownHint) "" else swipeDownLabel
+            val swipeDownText = if (swipeDownBubble && showSwipeDownHint) swipeDownLabel else null
 
             // 长按选项
             val longPressConfig = KeysConfigHelper.longPressForStyle(key, isAsciiMode)

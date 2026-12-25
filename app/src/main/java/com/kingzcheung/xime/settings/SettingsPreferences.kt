@@ -625,8 +625,11 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
     /** 底部工具条右侧按钮功能。 */
     const val KEY_BOTTOM_BAR_RIGHT = "bottom_bar_right"
 
-    /** 五笔连打：打出的字先攒在候选栏，不逐字上屏（默认关闭）。 */
+    /** 五笔连打：连续输入多码匹配词组/整句（默认关闭）。 */
     const val KEY_WUBI_CHAINED_INPUT = "wubi_chained_input"
+
+    /** 五笔字根提示：五笔模式下按键下滑显示对应字根气泡（默认开启）。 */
+    const val KEY_WUBI_RADICAL_HINTS = "wubi_radical_hints"
 
     /** 五笔 z 键拼音反查：输入 z 后进入全拼反查模式（默认关闭）。 */
     const val KEY_WUBI_Z_REVERSE_LOOKUP = "wubi_z_reverse_lookup"
@@ -857,7 +860,7 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
     const val BOTTOM_BAR_DEFAULT_RIGHT = "CLIPBOARD"
 
     /**
-     * 五笔连打：满码不直接上屏，先在候选栏累积成一句，空格/回车时一次性提交。
+     * 五笔连打：连续输入多码组成词组/整句候选，空格或点选上屏。
      * 默认关闭——它与"打完一个字立刻想要那个字"的传统五笔手感不同。
      */
     fun isWubiChainedInput(context: Context): Boolean =
@@ -865,6 +868,14 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
 
     fun setWubiChainedInput(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_WUBI_CHAINED_INPUT, enabled).apply()
+    }
+
+    /** 五笔字根提示：五笔模式下按键下滑是否弹出字根气泡（默认开启）。 */
+    fun isWubiRadicalHintsEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_WUBI_RADICAL_HINTS, true)
+
+    fun setWubiRadicalHintsEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_WUBI_RADICAL_HINTS, enabled).apply()
     }
 
     fun isWubiZReverseLookupEnabled(context: Context): Boolean =

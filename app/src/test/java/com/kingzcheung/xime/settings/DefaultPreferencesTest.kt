@@ -127,6 +127,19 @@ class DefaultPreferencesTest {
     }
 
     @Test
+    fun `五笔字根提示默认开启且可关闭`() {
+        val prefs = FakePrefs()
+        val context = context(prefs)
+        assertTrue(SettingsPreferences.isWubiRadicalHintsEnabled(context))
+
+        SettingsPreferences.setWubiRadicalHintsEnabled(context, false)
+        assertFalse(SettingsPreferences.isWubiRadicalHintsEnabled(context))
+
+        SettingsPreferences.setWubiRadicalHintsEnabled(context, true)
+        assertTrue(SettingsPreferences.isWubiRadicalHintsEnabled(context))
+    }
+
+    @Test
     fun `英文首字母自动大写默认开启且可关闭`() {
         val prefs = FakePrefs()
         val context = context(prefs)

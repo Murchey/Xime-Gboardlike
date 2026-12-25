@@ -1162,6 +1162,8 @@ internal object UiTextFallback {
         R.string.s_houxuanfengexian to "候选分隔竖线",
         R.string.s_houxuanfengexian_fu to "在候选之间显示竖线（Gboard 风格）。关闭后与上游排版一致，一屏可多显示候选。",
         R.string.s_wubi_lianda to "五笔连打",
+        R.string.s_wubi_zigen_tishi to "五笔字根提示",
+        R.string.s_wubi_zigen_tishi_fu to "五笔模式下按键下滑显示对应字根气泡；关闭后下滑不再弹出字根提示。",
         R.string.s_wubi_lianda_fu to "连续输入多个五笔编码时自动匹配词组和整句候选，支持两字、三字及多字词全码连打；切换后会自动重新部署方案。",
         R.string.os_section to "对象存储",
         R.string.os_notice to "当前仅支持 XimeGboard 的 Android 版本之间互相同步数据，暂无电脑版，不能与电脑同步。",

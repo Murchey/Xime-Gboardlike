@@ -1461,6 +1461,8 @@
     <string name="s_houxuanfengexian">候选分隔竖线</string>
     <string name="s_houxuanfengexian_fu">在候选之间显示竖线（Gboard 风格）。关闭后与上游排版一致，一屏可多显示候选。</string>
     <string name="s_wubi_lianda">五笔连打</string>
+    <string name="s_wubi_zigen_tishi">五笔字根提示</string>
+    <string name="s_wubi_zigen_tishi_fu">五笔模式下按键下滑显示对应字根气泡；关闭后下滑不再弹出字根提示。</string>
     <string name="s_wubi_settings">五笔设置</string>
     <string name="s_wubi_z_fancha">Z 键拼音反查</string>
     <string name="s_wubi_z_fancha_fu">五笔模式下按 Z 键进入全拼反查，可通过拼音打出字</string>

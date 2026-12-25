@@ -1160,6 +1160,8 @@
     <string name="s_houxuanfengexian">候選分隔豎線</string>
     <string name="s_houxuanfengexian_fu">在候選之間顯示豎線（Gboard 風格）。關閉後與上游排版一致，一屏可多顯示候選。</string>
     <string name="s_wubi_lianda">五筆連打</string>
+    <string name="s_wubi_zigen_tishi">五筆字根提示</string>
+    <string name="s_wubi_zigen_tishi_fu">五筆模式下按鍵下滑顯示對應字根氣泡；關閉後下滑不再彈出字根提示。</string>
     <string name="s_wubi_lianda_fu">連續輸入多個五筆編碼時自動匹配詞組和整句候選，支援兩字、三字及多字詞全碼連打；切換後會自動重新部署方案。</string>
     <string name="os_section">物件儲存</string>
     <string name="os_notice">目前僅支援 XimeGboard 的 Android 版本之間互相同步資料，暫無電腦版，不能與電腦同步。</string>

@@ -201,6 +201,15 @@ object LayoutDisplaySettingsSpecs {
             },
         ),
         SettingSpec.Switch(
+            key = SettingsPreferences.KEY_WUBI_RADICAL_HINTS,
+            titleRes = R.string.s_wubi_zigen_tishi,
+            descriptionRes = R.string.s_wubi_zigen_tishi_fu,
+            default = true,
+            visibility = SettingVisibility.whenTrue {
+                WubiSchemas.isWubi(currentSchema)
+            },
+        ),
+        SettingSpec.Switch(
             key = SettingsPreferences.KEY_WUBI_Z_REVERSE_LOOKUP,
             titleRes = R.string.s_wubi_z_fancha,
             descriptionRes = R.string.s_wubi_z_fancha_fu,

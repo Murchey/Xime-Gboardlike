@@ -384,6 +384,11 @@ fun SchemaSettingsContent(
                                 SettingsPreferences.isWubiChainedInput(context)
                             )
                         }
+                        var radicalHints by androidx.compose.runtime.remember {
+                            androidx.compose.runtime.mutableStateOf(
+                                SettingsPreferences.isWubiRadicalHintsEnabled(context)
+                            )
+                        }
                         var zReverse by androidx.compose.runtime.remember {
                             androidx.compose.runtime.mutableStateOf(
                                 SettingsPreferences.isWubiZReverseLookupEnabled(context)
@@ -431,6 +436,16 @@ fun SchemaSettingsContent(
                                             ).show()
                                         }
                                     }
+                                },
+                            )
+                            SettingsToggleItem(
+                                icon = Icons.TwoTone.Keyboard,
+                                title = tr(R.string.s_wubi_zigen_tishi),
+                                subtitle = tr(R.string.s_wubi_zigen_tishi_fu),
+                                checked = radicalHints,
+                                onCheckedChange = { checked ->
+                                    radicalHints = checked
+                                    SettingsPreferences.setWubiRadicalHintsEnabled(context, checked)
                                 },
                             )
                             SettingsToggleItem(
