@@ -991,6 +991,14 @@ class RimeEngine {
             }
         } catch (_: Throwable) {
         }
+        // 五笔连打：按偏好为所有五笔方案写入/移除句子组合补丁。
+        try {
+            com.kingzcheung.xime.XimeApplication.instance?.let { app ->
+                val enabled = com.kingzcheung.xime.settings.SettingsPreferences.isWubiChainedInput(app)
+                com.kingzcheung.xime.settings.WubiChainedInputPatch.syncAll(File(userDataDir), enabled)
+            }
+        } catch (_: Throwable) {
+        }
         for (schemaId in schemas) {
             try {
                 nativeEnsureT9SchemaPatches(schemaId)

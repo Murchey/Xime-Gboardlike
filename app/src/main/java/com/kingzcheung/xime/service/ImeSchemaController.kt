@@ -556,7 +556,6 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     }
     
     private suspend fun resetAfterSchemaSwitch() {
-        service.chainedCommit.clear()
         service.keyRouter.resetWubiReverseLookup()
         service.t9PartialSegments.clear()
         service.lastSpaceCommitAt = 0L

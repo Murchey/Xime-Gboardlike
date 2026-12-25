@@ -159,6 +159,30 @@ fun LayoutDisplaySettingsContent(
                             if (spec.key == SettingsPreferences.KEY_LANDSCAPE_AUTO_FLOAT_ENABLED && value is SettingValue.Flag) {
                                 SettingsPreferences.setLandscapeAutoFloatEnabled(context, value.value)
                             }
+                            if (spec.key == SettingsPreferences.KEY_WUBI_CHAINED_INPUT && value is SettingValue.Flag) {
+                                val appContext = context.applicationContext
+                                traditionalScope.launch {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        tr(R.string.s_traditional_redeploy_progress),
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                    val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        runCatching {
+                                            com.kingzcheung.xime.settings.WubiChainedInputPatch
+                                                .applyAndDeploy(appContext, value.value)
+                                        }.getOrDefault(false)
+                                    }
+                                    android.widget.Toast.makeText(
+                                        appContext,
+                                        tr(
+                                            if (ok) R.string.s_bushuwancheng
+                                            else R.string.s_traditional_redeploy_failed
+                                        ),
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
                         },
                         // 打开滑动输入时默认连带打开神经解码；之后仍可单独关闭神经解码
                         linkedWrites = { spec, value ->

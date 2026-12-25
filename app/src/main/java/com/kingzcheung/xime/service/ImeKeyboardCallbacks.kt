@@ -77,77 +77,62 @@ internal fun rememberImeKeyboardCallbacks(
             },
             onAssociationSelect = { index ->
                 service.feedbackManager.performKeyPressEffect(view = view)
-                run {
-                    // 五笔连打：候选栏里的“联想词”其实是尚未上屏的连打缓冲，点它=确认整句
-                    if (service.chainedCommit.isEmpty.not()) {
-                        service.drainChainedBuffer()
-                        service.updateUI()
-                        return@run
-                    }
-                    val cs = service.candidateState.value
-                    val adjustedCandidates = cs.visibleAssociations(SettingsPreferences.isEnglishSuggestionsEnabled(service))
-                    if (index >= 0 && index < adjustedCandidates.size) {
-                        val text = adjustedCandidates[index]
-                        val pendingEnglish = cs.pendingEnglishText
-                        if (cs.englishNextWords.isNotEmpty()) {
-                            service.selectEnglishNextWord(text)
-                        } else if (pendingEnglish.isNotEmpty()) {
-                            // 英文直接上屏模式：编码已逐字落盘，选中候选词时需回删屏上编码再提交候选词。
-                            // 第 0 项即当前已键入文本本身（上屏确认），无需替换。
-                            if (index == 0 && text == pendingEnglish) {
-                                service.appendEnglishSelectionSpace(pendingEnglish)
-                                service.candidateState.value = service.candidateState.value.copy(
-                                    pendingEnglishText = "",
-                                    associationCandidates = emptyList(),
-                                    englishNextWords = emptyList()
-                                )
-                                service.refreshEnglishNextWords(allowWordEnd = true)
-                            } else {
-                                // 内部编辑器（快捷发送/工具面板）与宿主 InputConnection 统一走
-                                // service 层重定向，避免编码回删/替换作用到错误的屏上文本。
-                                val replaced = service.replaceBeforeCursor(pendingEnglish, text + service.englishSelectionSuffix(text))
-                                FileLogger.d(
-                                    XimeInputMethodService.TAG,
-                                    "english candidate replace: replaced=$replaced, expected=${pendingEnglish.length} chars"
-                                )
-                                service.candidateState.value = service.candidateState.value.copy(
-                                    pendingEnglishText = "",
-                                    associationCandidates = emptyList(),
-                                    englishNextWords = emptyList()
-                                )
-                                if (replaced) service.refreshEnglishNextWords(allowWordEnd = true)
-                            }
+                val cs = service.candidateState.value
+                val adjustedCandidates = cs.visibleAssociations(SettingsPreferences.isEnglishSuggestionsEnabled(service))
+                if (index >= 0 && index < adjustedCandidates.size) {
+                    val text = adjustedCandidates[index]
+                    val pendingEnglish = cs.pendingEnglishText
+                    if (cs.englishNextWords.isNotEmpty()) {
+                        service.selectEnglishNextWord(text)
+                    } else if (pendingEnglish.isNotEmpty()) {
+                        // 英文直接上屏模式：编码已逐字落盘，选中候选词时需回删屏上编码再提交候选词。
+                        // 第 0 项即当前已键入文本本身（上屏确认），无需替换。
+                        if (index == 0 && text == pendingEnglish) {
+                            service.appendEnglishSelectionSpace(pendingEnglish)
+                            service.candidateState.value = service.candidateState.value.copy(
+                                pendingEnglishText = "",
+                                associationCandidates = emptyList(),
+                                englishNextWords = emptyList()
+                            )
+                            service.refreshEnglishNextWords(allowWordEnd = true)
                         } else {
-                            // 单次联想模式（仅中文模式——英文 commitText 不触发推理，
-                            // 否则抑制标志会悬挂并吞掉下次切回中文后的首轮推理）：
-                            // 联想候选上屏前先置抑制标志——commitText 触发的下一轮自动推理
-                            // 被跳过并清空联想候选（只推理一次）。
-                            // 连续联想模式：不抑制，commitText 自动推理新联想（一直上屏一直推理）。
-                            if (!service.uiState.value.isAsciiMode && SettingsPreferences.isSingleAssociationMode(service)) {
-                                service.predictionManager.suppressNextPredictionOnce()
-                            }
-                            service.commitText(text)
-                            service.updateUI()
+                            // 内部编辑器（快捷发送/工具面板）与宿主 InputConnection 统一走
+                            // service 层重定向，避免编码回删/替换作用到错误的屏上文本。
+                            val replaced = service.replaceBeforeCursor(pendingEnglish, text + service.englishSelectionSuffix(text))
+                            FileLogger.d(
+                                XimeInputMethodService.TAG,
+                                "english candidate replace: replaced=$replaced, expected=${pendingEnglish.length} chars"
+                            )
+                            service.candidateState.value = service.candidateState.value.copy(
+                                pendingEnglishText = "",
+                                associationCandidates = emptyList(),
+                                englishNextWords = emptyList()
+                            )
+                            if (replaced) service.refreshEnglishNextWords(allowWordEnd = true)
                         }
+                    } else {
+                        // 单次联想模式（仅中文模式——英文 commitText 不触发推理，
+                        // 否则抑制标志会悬挂并吞掉下次切回中文后的首轮推理）：
+                        // 联想候选上屏前先置抑制标志——commitText 触发的下一轮自动推理
+                        // 被跳过并清空联想候选（只推理一次）。
+                        // 连续联想模式：不抑制，commitText 自动推理新联想（一直上屏一直推理）。
+                        if (!service.uiState.value.isAsciiMode && SettingsPreferences.isSingleAssociationMode(service)) {
+                            service.predictionManager.suppressNextPredictionOnce()
+                        }
+                        service.commitText(text)
+                        service.updateUI()
                     }
                 }
             },
             onClearAssociation = {
-                if (service.chainedCommit.isEmpty.not()) {
-                    // 五笔连打：候选栏的“联想词”是连打缓冲，清空即丢弃尚未上屏的整句
-                    service.chainedCommit.clear()
-                    service.refreshChainedCandidates()
-                    service.updateUI()
-                } else {
-                    service.dismissEnglishSuggestions()
-                    // 清空英文联想候选，并结束英文输入态：pendingEnglish 清空后，
-                    // 后续刷新不再触发联想异步回填（否则"清了又冒出来"，见
-                    // ImeSessionController/updateUIWithResult 的在途回填校验）。
-                    service.candidateState.value = service.candidateState.value.copy(
-                        associationCandidates = emptyList(),
-                        pendingEnglishText = ""
-                    )
-                }
+                service.dismissEnglishSuggestions()
+                // 清空英文联想候选，并结束英文输入态：pendingEnglish 清空后，
+                // 后续刷新不再触发联想异步回填（否则"清了又冒出来"，见
+                // ImeSessionController/updateUIWithResult 的在途回填校验）。
+                service.candidateState.value = service.candidateState.value.copy(
+                    associationCandidates = emptyList(),
+                    pendingEnglishText = ""
+                )
             },
             onToggleDarkMode = { service.toggleDarkMode() },
             onClipboard = {},

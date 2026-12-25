@@ -111,6 +111,8 @@ fun SchemaSettingsContent(
     // 方案分类筛选：合并键（14/17/18）单独一类，不和全拼/双拼混在一张长列表里
     var schemaFilter by remember { mutableStateOf(SchemaCategory.ALL) }
     var showRebuildDialog by remember { mutableStateOf(false) }
+    val wubiChainedScope = rememberCoroutineScope()
+    var wubiChainedApplying by remember { mutableStateOf(false) }
 
     if (showClearCacheDialog) {
         AlertDialog(
@@ -402,8 +404,33 @@ fun SchemaSettingsContent(
                                 subtitle = tr(R.string.s_wubi_lianda_fu),
                                 checked = chained,
                                 onCheckedChange = { checked ->
-                                    chained = checked
-                                    SettingsPreferences.setWubiChainedInput(context, checked)
+                                    if (!wubiChainedApplying && checked != chained) {
+                                        chained = checked
+                                        wubiChainedApplying = true
+                                        wubiChainedScope.launch {
+                                            Toast.makeText(
+                                                context,
+                                                tr(R.string.s_traditional_redeploy_progress),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                            val appContext = context.applicationContext
+                                            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                runCatching {
+                                                    com.kingzcheung.xime.settings.WubiChainedInputPatch
+                                                        .applyAndDeploy(appContext, checked)
+                                                }.getOrDefault(false)
+                                            }
+                                            wubiChainedApplying = false
+                                            Toast.makeText(
+                                                context,
+                                                tr(
+                                                    if (ok) R.string.s_bushuwancheng
+                                                    else R.string.s_traditional_redeploy_failed
+                                                ),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    }
                                 },
                             )
                             SettingsToggleItem(

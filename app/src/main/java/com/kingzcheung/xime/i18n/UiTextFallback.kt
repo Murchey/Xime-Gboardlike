@@ -1162,7 +1162,7 @@ internal object UiTextFallback {
         R.string.s_houxuanfengexian to "候选分隔竖线",
         R.string.s_houxuanfengexian_fu to "在候选之间显示竖线（Gboard 风格）。关闭后与上游排版一致，一屏可多显示候选。",
         R.string.s_wubi_lianda to "五笔连打",
-        R.string.s_wubi_lianda_fu to "打出的字先留在候选栏攒成一句，按空格或回车一次性上屏；退格逐字删。适合整句输入后再改。",
+        R.string.s_wubi_lianda_fu to "连续输入多个五笔编码时自动匹配词组和整句候选，支持两字、三字及多字词全码连打；切换后会自动重新部署方案。",
         R.string.os_section to "对象存储",
         R.string.os_notice to "当前仅支持 XimeGboard 的 Android 版本之间互相同步数据，暂无电脑版，不能与电脑同步。",
         R.string.os_configure to "配置对象存储",
