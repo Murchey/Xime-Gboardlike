@@ -39,8 +39,16 @@ class T9LandscapeSplitTest {
     @Test
     fun letterPanelCoversTwoToNinePlusSymbol() {
         assertEquals(
-            listOf("2", "3", "4", "5", "6", "7", "8", "9", "symbol"),
+            listOf("symbol", "2", "3", "4", "5", "6", "7", "8", "9"),
             t9SplitLetterOrder(),
         )
+    }
+
+    @Test
+    fun symbolKeyTakesAbcSlotInLandscapeLetterPanel() {
+        val order = t9SplitLetterOrder()
+        assertEquals("symbol", order.first())
+        assertEquals("2", order[1])
+        assertFalse(order.last() == "symbol")
     }
 }
