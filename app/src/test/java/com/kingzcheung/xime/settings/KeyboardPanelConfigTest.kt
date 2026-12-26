@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.res.AssetManager
 import com.kingzcheung.xime.keyboard.GestureAction
 import com.kingzcheung.xime.keyboard.KeyActionRegistry
-import com.kingzcheung.xime.ui.keyboard.englishSymbolPanelLayout
+import com.kingzcheung.xime.ui.keyboard.isFullShapeEnabled
+import com.kingzcheung.xime.ui.keyboard.symbolPanelLayout
+import com.kingzcheung.xime.viewmodel.SchemaSwitchUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -195,20 +197,57 @@ class KeyboardPanelConfigTest {
     // ═══ 3. 设备档变体（<section>_tablet）与自定义覆盖 ═══
 
     @Test
-    fun `英文模式常用符号面板转换为半角`() {
+    fun `常用符号面板半角模式全部转换为半角`() {
         val text = assetXimeYaml()
         val mobile = KeysConfigHelper.parsePanelLayoutYamlText(text, "common_symbols")!!
-        val english = englishSymbolPanelLayout(mobile)
-        assertTrue("@ 应为半角", "@" in english.rows[1])
-        assertTrue("/ 应为半角", "/" in english.rows[1])
-        assertTrue("不应残留全角 ＠", "＠" !in english.rows.flatten())
-        assertEquals("\"", english.rows[2][2])
-        assertEquals("'", english.rows[2][3])
+        val half = symbolPanelLayout(mobile, fullwidth = false)
+        assertTrue("@ 应为半角", "@" in half.rows[1])
+        assertTrue("/ 应为半角", "/" in half.rows[1])
+        assertTrue("$ 应为半角", "$" in half.rows[1])
+        assertTrue("- 应为半角", "-" in half.rows[1])
+        assertTrue("# 应为半角", "#" in half.rows[1])
+        assertTrue("不应残留全角字符", half.rows.flatten().none { row -> row.any { it in '\uFF01'..'\uFF5E' } })
+        assertEquals("\"", half.rows[2][2])
+        assertEquals("'", half.rows[2][3])
+        assertEquals("!", half.rows[2][4])
+        assertEquals("?", half.rows[2][5])
 
         val tablet = KeysConfigHelper.parsePanelLayoutYamlText(text, "common_symbols_tablet")!!
-        val englishTablet = englishSymbolPanelLayout(tablet)
-        assertEquals(":", englishTablet.rows[2][4])
-        assertEquals(";", englishTablet.rows[2][5])
+        val halfTablet = symbolPanelLayout(tablet, fullwidth = false)
+        assertEquals(":", halfTablet.rows[2][4])
+        assertEquals(";", halfTablet.rows[2][5])
+        assertEquals("$", halfTablet.rows[1][3])
+        assertEquals("-", halfTablet.rows[1][6])
+    }
+
+    @Test
+    fun `常用符号面板全角模式符号转为全角且数字保持半角`() {
+        val text = assetXimeYaml()
+        val mobile = KeysConfigHelper.parsePanelLayoutYamlText(text, "common_symbols")!!
+        val full = symbolPanelLayout(mobile, fullwidth = true)
+        assertTrue("＄ 应为全角", "＄" in full.rows[1])
+        assertTrue("－ 应为全角", "－" in full.rows[1])
+        assertTrue("＠ 应为全角", "＠" in full.rows[1])
+        assertTrue("＿ 应为全角", "＿" in full.rows[1])
+        assertTrue("／ 应为全角", "／" in full.rows[1])
+        assertTrue("＊ 应为全角", "＊" in full.rows[2])
+        assertTrue("， 与 。 应为全角", "，" in full.rows[2] && "。" in full.rows[2])
+        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), full.rows[0])
+
+        val tablet = KeysConfigHelper.parsePanelLayoutYamlText(text, "common_symbols_tablet")!!
+        val fullTablet = symbolPanelLayout(tablet, fullwidth = true)
+        assertTrue("：； 应为全角", "：" in fullTablet.rows[2] && "；" in fullTablet.rows[2])
+        assertTrue("＄ 应为全角", "＄" in fullTablet.rows[1])
+    }
+
+    @Test
+    fun `仅 full_shape 开关为全角时启用全角符号`() {
+        val half = SchemaSwitchUiState(name = "full_shape", states = listOf("半角", "全角"), currentIndex = 0)
+        val full = SchemaSwitchUiState(name = "full_shape", states = listOf("半角", "全角"), currentIndex = 1)
+        val other = SchemaSwitchUiState(name = "traditionalization", states = listOf("简", "繁"), currentIndex = 1)
+        assertTrue(!isFullShapeEnabled(listOf(half, other)))
+        assertTrue(isFullShapeEnabled(listOf(full, other)))
+        assertTrue(!isFullShapeEnabled(listOf(other)))
     }
 
     @Test
