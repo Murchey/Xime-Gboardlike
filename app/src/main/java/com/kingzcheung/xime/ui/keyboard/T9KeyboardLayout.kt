@@ -210,9 +210,9 @@ internal fun t9UsesLandscapeSplit(isLandscape: Boolean, isTablet: Boolean): Bool
 internal fun t9SplitDigitOrder(): List<String> =
     listOf("1", "2", "3", "4", "5", "6", "7", "8", "9")
 
-/** 横屏右侧字母盘顺序（2–9，1 为分词键不参与）。 */
+/** 横屏右侧字母盘顺序：符号键占左上角 ABC 的位置，2–9 依次后移一格（1 为分词键不参与）。 */
 internal fun t9SplitLetterOrder(): List<String> =
-    listOf("2", "3", "4", "5", "6", "7", "8", "9", "symbol")
+    listOf("symbol", "2", "3", "4", "5", "6", "7", "8", "9")
 
 internal fun t9HasLeftRail(isLandscape: Boolean, isTablet: Boolean): Boolean = !isLandscape || isTablet
 
@@ -956,7 +956,7 @@ private fun T9LandscapeSplitContent(
     val allRows = t9Layout.rows
     // 数字盘：Gboard PIN 盘同款 3×4（1–9 三行 + 居中 0），占左半 75% 宽度并居中。
     val digitRows = t9SplitDigitOrder().chunked(3)
-    // 字母盘 3×3：ABC/DEF/GHI、JKL/MNO/PQRS、TUV/WXYZ/符号。
+    // 字母盘 3×3：符号/ABC/DEF、GHI/JKL/MNO、PQRS/TUV/WXYZ。
     val letterRows = t9SplitLetterOrder().chunked(3)
     // 底行：配置 rows 的最后一行，剔除数字键后只保留 空格/地球 等功能键。
     val bottomRow = allRows.lastOrNull().orEmpty().filterNot { it.length == 1 && it[0] in '0'..'9' }
