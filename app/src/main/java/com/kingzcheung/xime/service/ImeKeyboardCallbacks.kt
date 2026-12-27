@@ -242,15 +242,9 @@ internal fun rememberImeKeyboardCallbacks(
                     service.uiState.value = service.uiState.value.copy(
                         showKeyboardResize = true,
                         floatingResize = floating,
-                        // 悬浮卡片高度初值：由当前卡片缩放后的高反推回缩放前的值
                         resizePreviewHeightDp = if (floating) {
-                            val screenHeight = (service.resources.displayMetrics.heightPixels / service.resources.displayMetrics.density).roundToInt() -
-                                tryGetStatusBarHeightDp(service, service.window.window)
-                            FloatingCardGeometry.floatingKeyboardHeightDp(
-                                SettingsPreferences.getFloatingHeightDp(service),
-                                SettingsPreferences.getKeyboardHeightDp(service, false),
-                                screenHeight,
-                            )
+                            // 悬浮初值必须与当前渲染高度同一公式，否则点击「调节」会尺寸跳变
+                            service.floatingDisplayHeightDp()
                         } else {
                             SettingsPreferences.getKeyboardHeightDp(service, isLandscape)
                         },
@@ -409,22 +403,16 @@ internal fun rememberImeKeyboardCallbacks(
                 val newX = (s.floatingOffsetX + dx).roundToInt().coerceIn(-halfMargin, halfMargin)
                 // 悬浮卡片恒为竖屏形态：有效屏高 = 物理高 - 状态栏（与 setContent 一致）
                 val screenH = if (s.isFloatingMode) {
-                    val metrics = service.resources.displayMetrics
-                    (metrics.heightPixels / metrics.density).roundToInt() -
-                        tryGetStatusBarHeightDp(service, service.window.window)
+                    service.floatingAvailableHeightDp()
                 } else config.screenHeightDp
                 // 卡高以实测（onCardPositioned）为唯一真源，首帧实测前走几何兜底
                 val cardHeightDp = if (service.currentFloatingCardHeightDp > 0) {
                     service.currentFloatingCardHeightDp
                 } else {
                     FloatingCardGeometry.fallbackCardHeightDp(
-                        FloatingCardGeometry.floatingKeyboardHeightDp(
-                            userHeightDp = SettingsPreferences.getFloatingHeightDp(service),
-                            dockedHeightDp = SettingsPreferences.getKeyboardHeightDp(service, false)
-                                .coerceAtMost((config.screenHeightDp * 8) / 10),
-                            availableHeightDp = screenH,
-                        ),
+                        service.floatingDisplayHeightDp(screenH),
                         s.keyboardBottomPaddingDp,
+                        isLandscape = screenW > config.screenHeightDp,
                     )
                 }
                 val rawY = (s.floatingOffsetY - dy).roundToInt()

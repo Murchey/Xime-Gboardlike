@@ -39,8 +39,6 @@ import androidx.compose.ui.unit.dp
 
 import kotlin.math.roundToInt
 
-private val DRAG_BAR_HEIGHT_DP = FloatingCardGeometry.DRAG_BAR_HEIGHT_DP
-
 /**
  * 悬浮键盘卡片容器：卡片宽 = [FloatingCardGeometry.widthFraction] × 窗口宽，
  * 高 = 父容器（服务层内容 Box）高，位置由 offsetX/offsetY 控制
@@ -64,6 +62,7 @@ fun FloatingKeyboardContainer(
     onDragEnd: () -> Unit,
     onRestore: () -> Unit,
     onAdjust: () -> Unit,
+    dragBarHeightDp: Int = FloatingCardGeometry.DRAG_BAR_HEIGHT_DP,
     onCardPositioned: (left: Int, top: Int, right: Int, bottom: Int) -> Unit = { _: Int, _: Int, _: Int, _: Int -> },
     keyboardContent: @Composable () -> Unit,
 ) {
@@ -108,6 +107,7 @@ fun FloatingKeyboardContainer(
                     }
                 }
                 DragBar(
+                    heightDp = dragBarHeightDp,
                     onDrag = { change, dragAmount ->
                         change.consume()
                         val dxDp = with(density) { dragAmount.x.toDp().value }
@@ -125,26 +125,31 @@ fun FloatingKeyboardContainer(
 
 @Composable
 private fun DragBar(
+    heightDp: Int,
     onDrag: (change: androidx.compose.ui.input.pointer.PointerInputChange, dragAmount: androidx.compose.ui.geometry.Offset) -> Unit,
     onDragEnd: () -> Unit,
     onRestore: () -> Unit,
     onAdjust: () -> Unit,
 ) {
+    val compact = heightDp < FloatingCardGeometry.DRAG_BAR_HEIGHT_DP
+    val handleSize = if (compact) 32.dp else 48.dp
+    val handleIconSize = if (compact) 18.dp else 24.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(DRAG_BAR_HEIGHT_DP.dp),
+            .height(heightDp.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FloatingControlLabel(
             label = tr(R.string.s_huifu),
+            compact = compact,
             onClick = onRestore,
             modifier = Modifier.weight(1f),
         )
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(handleSize)
                 .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
                 .pointerInput(Unit) {
                     detectDragGestures(
@@ -159,11 +164,12 @@ private fun DragBar(
                 imageVector = Icons.Default.OpenWith,
                 contentDescription = tr(R.string.s_xuanfumoshi),
                 tint = Color.White,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(handleIconSize),
             )
         }
         FloatingControlLabel(
             label = tr(R.string.s_tiaojie),
+            compact = compact,
             onClick = onAdjust,
             modifier = Modifier.weight(1f),
         )
@@ -175,21 +181,25 @@ private fun FloatingControlLabel(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     Box(
         modifier = modifier
-            .height(48.dp)
+            .height(if (compact) 32.dp else 48.dp)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             color = Color.White,
-            fontSize = 16.sp,
+            fontSize = if (compact) 13.sp else 16.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier
                 .background(Color(0xFF292B2F), RoundedCornerShape(24.dp))
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(
+                    horizontal = if (compact) 12.dp else 16.dp,
+                    vertical = if (compact) 4.dp else 8.dp,
+                ),
             maxLines = 1,
         )
     }

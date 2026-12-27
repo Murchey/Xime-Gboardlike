@@ -17,8 +17,14 @@ object FloatingCardGeometry {
     /** 卡片缩放系数：宽度、键盘内容高与字号统一按此比例缩小 */
     const val CARD_SCALE = 0.85f
 
-    /** 卡片底部控制栏高度（dp），与 FloatingKeyboardContainer 共用 */
+    /** 卡片底部控制栏高度（dp，竖屏），与 FloatingKeyboardContainer 的拖条渲染共用 */
     const val DRAG_BAR_HEIGHT_DP = 56
+
+    /** 横屏悬浮键盘可用高度小，控制栏用紧凑高度，少占底部空间 */
+    const val DRAG_BAR_COMPACT_HEIGHT_DP = 36
+
+    fun dragBarHeightDp(isLandscape: Boolean): Int =
+        if (isLandscape) DRAG_BAR_COMPACT_HEIGHT_DP else DRAG_BAR_HEIGHT_DP
 
     /** 悬浮卡片矩形（窗口坐标，px），由 onGloballyPositioned 实测回传 */
     data class CardBounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
@@ -52,10 +58,10 @@ object FloatingCardGeometry {
     }
 
     /** 悬浮键盘高度的可调区间（缩放前的键盘高，dp）：卡高占可用高的 25%~[MAX_CARD_HEIGHT_FRACTION] */
-    fun floatingHeightBoundsDp(availableHeightDp: Int): IntRange {
+    fun floatingHeightBoundsDp(availableHeightDp: Int, isLandscape: Boolean = false): IntRange {
         if (availableHeightDp <= 0) return 120..400
         val low = (availableHeightDp * 0.25f / CARD_SCALE).toInt()
-        val high = maxKeyboardHeightDp(availableHeightDp)
+        val high = maxKeyboardHeightDp(availableHeightDp, isLandscape)
         return low.coerceAtLeast(1)..high.coerceAtLeast(low + 1)
     }
 
@@ -77,18 +83,22 @@ object FloatingCardGeometry {
     /** 卡片总高度上限，包含底部控制栏。 */
     const val MAX_CARD_HEIGHT_FRACTION = 0.75f
 
-    private fun maxKeyboardHeightDp(availableHeightDp: Int): Int {
+    private fun maxKeyboardHeightDp(availableHeightDp: Int, isLandscape: Boolean): Int {
         val maxCardHeight = minOf(
             availableHeightDp * MAX_CARD_HEIGHT_FRACTION,
             (availableHeightDp - 18).coerceAtLeast(1).toFloat(),
         )
-        return ((maxCardHeight - DRAG_BAR_HEIGHT_DP).coerceAtLeast(1f) / CARD_SCALE).toInt()
+        return ((maxCardHeight - dragBarHeightDp(isLandscape)).coerceAtLeast(1f) / CARD_SCALE).toInt()
     }
 
     /** 悬浮键盘高度按可用高度封顶（缩放前的键盘高，dp）；可用高度未知时原样返回 */
-    fun capKeyboardHeightDp(keyboardHeightDp: Int, availableHeightDp: Int): Int {
+    fun capKeyboardHeightDp(
+        keyboardHeightDp: Int,
+        availableHeightDp: Int,
+        isLandscape: Boolean = false,
+    ): Int {
         if (availableHeightDp <= 0) return keyboardHeightDp
-        val maxDp = maxKeyboardHeightDp(availableHeightDp)
+        val maxDp = maxKeyboardHeightDp(availableHeightDp, isLandscape)
         return keyboardHeightDp.coerceAtMost(maxDp)
     }
 
@@ -100,15 +110,44 @@ object FloatingCardGeometry {
         userHeightDp: Int,
         dockedHeightDp: Int,
         availableHeightDp: Int,
+        isLandscape: Boolean = false,
     ): Int = if (userHeightDp > 0) {
-        userHeightDp.coerceIn(floatingHeightBoundsDp(availableHeightDp))
+        userHeightDp.coerceIn(floatingHeightBoundsDp(availableHeightDp, isLandscape))
     } else {
-        capKeyboardHeightDp(dockedHeightDp, availableHeightDp)
+        capKeyboardHeightDp(dockedHeightDp, availableHeightDp, isLandscape)
+    }
+
+    /**
+     * 悬浮键盘当前显示高度（缩放前的键盘内容高）。
+     *
+     * 渲染、拖动/触摸区兜底与进入「调节」时的预览初值必须共用同一公式：
+     * 未单独调过悬浮高度时，停靠基准高取「竖屏已存高度 > 横屏已存高度 > 竖屏屏高×默认占比」，
+     * 不能按当前横屏配置的 screenHeightDp 重新算默认值（那样点击调节键盘会突然缩成一半）。
+     */
+    fun floatingDisplayHeightDp(
+        userHeightDp: Int,
+        storedPortraitDockedHeightDp: Int,
+        storedLandscapeDockedHeightDp: Int,
+        portraitScreenHeightDp: Int,
+        availableHeightDp: Int,
+        defaultHeightPercent: Int = 35,
+        isLandscape: Boolean = false,
+    ): Int {
+        val dockedHeightDp = (when {
+            storedPortraitDockedHeightDp > 0 -> storedPortraitDockedHeightDp
+            storedLandscapeDockedHeightDp > 0 -> storedLandscapeDockedHeightDp
+            else -> portraitScreenHeightDp * defaultHeightPercent / 100
+        }).coerceAtMost(portraitScreenHeightDp * 8 / 10)
+        return floatingKeyboardHeightDp(userHeightDp, dockedHeightDp, availableHeightDp, isLandscape)
     }
 
     /** 首帧实测前的兜底卡高（dp）；悬浮卡片不包含停靠键盘留白 */
-    fun fallbackCardHeightDp(keyboardHeightDp: Int, @Suppress("UNUSED_PARAMETER") bottomPaddingDp: Int): Int =
-        (keyboardHeightDp * CARD_SCALE).roundToInt() + DRAG_BAR_HEIGHT_DP
+    fun fallbackCardHeightDp(
+        keyboardHeightDp: Int,
+        @Suppress("UNUSED_PARAMETER") bottomPaddingDp: Int,
+        isLandscape: Boolean = false,
+    ): Int =
+        (keyboardHeightDp * CARD_SCALE).roundToInt() + dragBarHeightDp(isLandscape)
 
     /**
      * 垂直位置钳制：offsetY 是"卡片底边离窗口底边的距离"，下界 [minY]（导航栏高，

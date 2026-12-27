@@ -108,6 +108,80 @@ class FloatingCardGeometryTest {
     }
 
     @Test
+    fun `landscape drag bar is compact and leaves more room for keys`() {
+        assertEquals(56, FloatingCardGeometry.dragBarHeightDp(isLandscape = false))
+        assertEquals(36, FloatingCardGeometry.dragBarHeightDp(isLandscape = true))
+        // 横屏可用高度 358dp：紧凑控制栏让键盘内容上限比竖屏控制栏高
+        val portraitBarBounds = FloatingCardGeometry.floatingHeightBoundsDp(358, isLandscape = false)
+        val compactBarBounds = FloatingCardGeometry.floatingHeightBoundsDp(358, isLandscape = true)
+        assertEquals(250, portraitBarBounds.last)
+        assertEquals(273, compactBarBounds.last)
+        assertEquals(105, compactBarBounds.first)
+        assertEquals(274, FloatingCardGeometry.fallbackCardHeightDp(280, 0, isLandscape = true))
+    }
+
+    @Test
+    fun `floating display height matches resize preview in landscape without user height`() {
+        // 横屏默认：悬浮高度未单独调过，基准高取竖屏长边 × 默认占比（837 × 35% = 292），
+        // 再按横屏可用高度 358dp 封顶到 273dp；不能按横屏短边 341dp 重算成 119dp。
+        val display = FloatingCardGeometry.floatingDisplayHeightDp(
+            userHeightDp = 0,
+            storedPortraitDockedHeightDp = -1,
+            storedLandscapeDockedHeightDp = -1,
+            portraitScreenHeightDp = 837,
+            availableHeightDp = 358,
+            defaultHeightPercent = 35,
+            isLandscape = true,
+        )
+        assertEquals(273, display)
+        // 旧逻辑按横屏短边 341dp 重算默认高（341*35%=119dp），点击调节会瞬间缩成一半
+        assertEquals(
+            119,
+            FloatingCardGeometry.floatingKeyboardHeightDp(0, 341 * 35 / 100, 358, isLandscape = true),
+        )
+        assertTrue(display > 119)
+        // 同一内容高在横屏紧凑控制栏下的卡片总高：232 + 36 = 268dp
+        assertEquals(268, FloatingCardGeometry.fallbackCardHeightDp(display, 0, isLandscape = true))
+    }
+
+    @Test
+    fun `floating display height prefers user height then stored docked heights`() {
+        assertEquals(
+            200,
+            FloatingCardGeometry.floatingDisplayHeightDp(
+                userHeightDp = 200,
+                storedPortraitDockedHeightDp = 330,
+                storedLandscapeDockedHeightDp = 180,
+                portraitScreenHeightDp = 837,
+                availableHeightDp = 358,
+                isLandscape = true,
+            ),
+        )
+        assertEquals(
+            250,
+            FloatingCardGeometry.floatingDisplayHeightDp(
+                userHeightDp = 0,
+                storedPortraitDockedHeightDp = 250,
+                storedLandscapeDockedHeightDp = 180,
+                portraitScreenHeightDp = 837,
+                availableHeightDp = 358,
+                isLandscape = true,
+            ),
+        )
+        assertEquals(
+            180,
+            FloatingCardGeometry.floatingDisplayHeightDp(
+                userHeightDp = 0,
+                storedPortraitDockedHeightDp = -1,
+                storedLandscapeDockedHeightDp = 180,
+                portraitScreenHeightDp = 837,
+                availableHeightDp = 358,
+                isLandscape = true,
+            ),
+        )
+    }
+
+    @Test
     fun `floating height falls back to capped docked height`() {
         assertEquals(
             FloatingCardGeometry.capKeyboardHeightDp(302, 369),

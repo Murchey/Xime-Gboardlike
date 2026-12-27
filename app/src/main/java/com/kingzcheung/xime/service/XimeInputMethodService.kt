@@ -897,6 +897,38 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     internal val asciiModeController = AsciiModeController(this)
 
     internal val textCommit = ImeTextCommit(this)
+
+    /** 悬浮键盘可用高度（dp）：物理屏高 − 状态栏，与悬浮布局渲染共用。 */
+    internal fun floatingAvailableHeightDp(): Int {
+        val density = resources.displayMetrics.density
+        val physicalScreenDp = (resources.displayMetrics.heightPixels / density).roundToInt()
+        val statusBarHeightDp = tryGetStatusBarHeightDp(this, window.window)
+        return (physicalScreenDp - statusBarHeightDp).coerceAtLeast(1)
+    }
+
+    /**
+     * 悬浮键盘当前显示高度（缩放前的键盘内容高）。
+     * 渲染、拖动/触摸区兜底与进入「调节」的预览初值共用同一公式，
+     * 未单独调过悬浮高度时沿用停靠键盘基准高，避免点击调节时尺寸跳变。
+     */
+    internal fun floatingDisplayHeightDp(
+        availableHeightDp: Int = floatingAvailableHeightDp(),
+        userHeightDp: Int = SettingsPreferences.getFloatingHeightDp(this),
+    ): Int {
+        val config = resources.configuration
+        val isLandscape = config.screenWidthDp > config.screenHeightDp
+        val portraitScreenHeightDp = maxOf(config.screenWidthDp, config.screenHeightDp)
+        val prefs = SettingsPreferences.getPrefsPublic(this)
+        return FloatingCardGeometry.floatingDisplayHeightDp(
+            userHeightDp = userHeightDp,
+            storedPortraitDockedHeightDp = prefs.getInt("keyboard_height_dp", -1),
+            storedLandscapeDockedHeightDp = prefs.getInt("keyboard_height_dp_landscape", -1),
+            portraitScreenHeightDp = portraitScreenHeightDp,
+            availableHeightDp = availableHeightDp,
+            defaultHeightPercent = SettingsPreferences.DEFAULT_KEYBOARD_HEIGHT_PERCENT,
+            isLandscape = isLandscape,
+        )
+    }
     
     private val inlineSuggestionManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         InlineSuggestionManager(this)
@@ -914,12 +946,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             screenW, portraitWidth, SettingsPreferences.getFloatingWidthPercent(this),
         )
         val effectiveH = if (isFloatingMode) (resources.displayMetrics.heightPixels / resources.displayMetrics.density).roundToInt() - tryGetStatusBarHeightDp(this, window.window) else screenH
-        val kbH = FloatingCardGeometry.floatingKeyboardHeightDp(
-            SettingsPreferences.getFloatingHeightDp(this),
-            SettingsPreferences.getKeyboardHeightDp(this, false),
-            effectiveH,
-        )
-        val cardH = FloatingCardGeometry.fallbackCardHeightDp(kbH, 0)
+        val kbH = if (isFloatingMode) {
+            floatingDisplayHeightDp(effectiveH)
+        } else {
+            SettingsPreferences.getKeyboardHeightDp(this, isLandscape).coerceAtMost((screenH * 8) / 10)
+        }
+        val cardH = FloatingCardGeometry.fallbackCardHeightDp(kbH, 0, isLandscape)
         val navBarDp = tryGetNavBarHeightDp(this, window.window)
         val physicalH = resources.displayMetrics.heightPixels / resources.displayMetrics.density
         val navBarAlreadyExcluded = (physicalH - screenH) >=
@@ -2171,27 +2203,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
                 val screenWidthDp = resources.configuration.screenWidthDp
                 val screenIsLandscape = screenWidthDp > screenHeightDp
-                val portraitScreenHeightDp = if (screenIsLandscape) screenWidthDp else screenHeightDp
                 val isLandscape = !state.isFloatingMode && screenIsLandscape
-                val orientationHeight = if (state.isFloatingMode) {
-                    val prefs = SettingsPreferences.getPrefsPublic(this@XimeInputMethodService)
-                    val storedPortrait = prefs.getInt("keyboard_height_dp", -1)
-                    if (storedPortrait > 0) storedPortrait else {
-                        val storedLandscape = prefs.getInt("keyboard_height_dp_landscape", -1)
-                        if (storedLandscape > 0) storedLandscape else portraitScreenHeightDp * SettingsPreferences.DEFAULT_KEYBOARD_HEIGHT_PERCENT / 100
-                    }
+                // 悬浮：统一由 floatingDisplayHeightDp 按“悬浮高度 > 停靠基准高 > 按可用高封顶”计算；
+                // 非悬浮：当前方向的停靠高度（横屏/竖屏各用各的存值与默认值）再按屏高封顶
+                val displayHeight = if (state.isFloatingMode) {
+                    floatingDisplayHeightDp(effectiveScreenH)
                 } else {
                     SettingsPreferences.getKeyboardHeightDp(this@XimeInputMethodService, screenIsLandscape)
-                }
-                // 悬浮卡片有自己的尺寸：用户调过就用调过的值，没调过沿用停靠键盘高再按可用高封顶
-                val displayHeight = if (state.isFloatingMode) {
-                    FloatingCardGeometry.floatingKeyboardHeightDp(
-                        userHeightDp = SettingsPreferences.getFloatingHeightDp(this@XimeInputMethodService),
-                        dockedHeightDp = orientationHeight.coerceAtMost(portraitScreenHeightDp * 8 / 10),
-                        availableHeightDp = effectiveScreenH,
-                    )
-                } else {
-                    orientationHeight.coerceAtMost(screenHeightDp * 8 / 10)
+                        .coerceAtMost(screenHeightDp * 8 / 10)
                 }
                 val oneHandedActive = !state.isFloatingMode &&
                     state.oneHandedMode != com.kingzcheung.xime.settings.OneHandedMode.OFF
@@ -2213,7 +2232,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     displayHeight
                 }
                 val floatScale = if (state.isFloatingMode) FloatingCardGeometry.CARD_SCALE else 1f
-                val floatingDragBarHeight = if (state.isFloatingMode) FloatingCardGeometry.DRAG_BAR_HEIGHT_DP else 0
+                val floatingDragBarHeight = if (state.isFloatingMode) {
+                    FloatingCardGeometry.dragBarHeightDp(screenIsLandscape)
+                } else 0
 
                 val density = LocalDensity.current
                 // 实测：根容器底边与键面底边（px，窗口内坐标），用于算底部可用空白
@@ -2727,7 +2748,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                   marginEndDp = state.resizePreviewMarginEndDp,
                                   // 悬浮卡片的高度区间按可用高算，不用停靠键盘的屏高百分比
                                   heightBoundsOverride = if (state.isFloatingMode) {
-                                      FloatingCardGeometry.floatingHeightBoundsDp(effectiveScreenH)
+                                      FloatingCardGeometry.floatingHeightBoundsDp(effectiveScreenH, screenIsLandscape)
                                   } else null,
                                   // 悬浮遮罩实际高 = 缩放后的键盘内容高，与可调高度不是同一个量
                                   overlayHeightDp = if (state.isFloatingMode) (state.resizePreviewHeightDp * FloatingCardGeometry.CARD_SCALE).roundToInt() else state.resizePreviewHeightDp,
@@ -2746,8 +2767,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                   onReset = {
                                       uiState.value = uiState.value.copy(
                                           resizePreviewHeightDp = if (state.isFloatingMode) {
-                                              // 悬浮「重置」回到跟随停靠键盘高
-                                              SettingsPreferences.getKeyboardHeightDp(this@XimeInputMethodService, false)
+                                              // 悬浮「重置」回到跟随停靠键盘高（与当前显示高度同一公式）
+                                              floatingDisplayHeightDp(effectiveScreenH, userHeightDp = 0)
                                           } else SettingsPreferences.getDefaultKeyboardHeightDp(this@XimeInputMethodService, isLandscape),
                                           keyboardBottomPaddingDp = if (state.isFloatingMode) uiState.value.keyboardBottomPaddingDp else 0,
                                           resizePreviewMarginStartDp = 0,
@@ -4813,13 +4834,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                             SettingsPreferences.getFloatingWidthPercent(this@XimeInputMethodService),
                         ),
                         cardHeightDp = FloatingCardGeometry.fallbackCardHeightDp(
-                            FloatingCardGeometry.floatingKeyboardHeightDp(
-                                userHeightDp = SettingsPreferences.getFloatingHeightDp(this@XimeInputMethodService),
-                                dockedHeightDp = SettingsPreferences.getKeyboardHeightDp(this@XimeInputMethodService, false)
-                                    .coerceAtMost((config.screenHeightDp * 8) / 10),
-                                availableHeightDp = (windowHeightPx / density).toInt(),
-                            ),
+                            floatingDisplayHeightDp((windowHeightPx / density).toInt()),
                             state.keyboardBottomPaddingDp,
+                            isLandscape = config.screenWidthDp > config.screenHeightDp,
                         ),
                         density = density,
                     )

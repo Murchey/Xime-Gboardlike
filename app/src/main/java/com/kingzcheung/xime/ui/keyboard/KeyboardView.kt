@@ -308,6 +308,7 @@ fun KeyboardView(
     val screenW = LocalConfiguration.current.screenWidthDp
     val screenH = LocalConfiguration.current.screenHeightDp
     val portraitScreenWidth = minOf(screenW, screenH)
+    val dragBarHeightDp = FloatingCardGeometry.dragBarHeightDp(screenW > screenH)
     val cardWidthDp = FloatingCardGeometry.floatingCardWidthDp(portraitScreenWidth, screenW, state.floatingWidthPercent)
     val floatScaleFactor = if (state.isFloatingMode) FloatingCardGeometry.widthFraction(portraitScreenWidth, screenW, state.floatingWidthPercent)
         else FloatingCardGeometry.CARD_SCALE
@@ -329,7 +330,8 @@ fun KeyboardView(
         isFloatingMode = state.isFloatingMode,
         scaleFactor = floatScaleFactor,
         fontScaleFactor = floatFontScale,
-        cardHeightDp = state.keyboardHeightDp + FloatingCardGeometry.DRAG_BAR_HEIGHT_DP,
+        cardHeightDp = state.keyboardHeightDp + dragBarHeightDp,
+        dragBarHeightDp = dragBarHeightDp,
         offsetX = state.floatingOffsetX,
         offsetY = state.floatingOffsetY,
         onDrag = { dx, dy -> callbacks.onFloatingKeyboardDrag?.invoke(dx, dy) },
