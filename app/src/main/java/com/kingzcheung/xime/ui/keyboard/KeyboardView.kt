@@ -276,6 +276,8 @@ fun KeyboardView(
     val kbColors = KeysConfigHelper.getKeyboardColors()
     val kbShadow = KeysConfigHelper.getKeyboardShadow()
     val kbKey = KeysConfigHelper.getKeyboardKeyConfig()
+    val keyBgImage = rememberKeyBackgroundImage(state.isDarkTheme, state.themeId)
+    val specialKeyBgImage = rememberSpecialKeyBackgroundImage(state.isDarkTheme)
     // 按键外观固定为 Gboard 风格（样式切换开关已移除，见 PROGRESS 记录）
     val longToColor: (Long) -> androidx.compose.ui.graphics.Color = { if (it > 0xFFFFFF) androidx.compose.ui.graphics.Color(it) else androidx.compose.ui.graphics.Color(0xFF000000 or it) }
     val keyboardBgColor = KeyboardThemes.getKeyboardBackgroundColor(state.themeId, state.isDarkTheme)
@@ -1258,6 +1260,8 @@ fun KeyboardView(
                             LocalCursorGestureActive provides cursorGestureActive,
                             LocalKeyFontScale provides keyboardTextScale,
                             LocalGlassSplitReporter provides callbacks.onGlassSplitChanged,
+                            LocalKeyBackgroundImage provides keyBgImage,
+                            LocalSpecialKeyBackgroundImage provides specialKeyBgImage,
                         ) {
                             KeyboardLayoutScreen(
                                 keyboardState = keyboardState,

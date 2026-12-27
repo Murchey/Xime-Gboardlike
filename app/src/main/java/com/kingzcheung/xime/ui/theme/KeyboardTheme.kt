@@ -713,12 +713,16 @@ object KeyboardThemes {
     fun normalizeThemeSelection(context: Context) {
         val available = themesMapCache.keys
         if (available.isEmpty()) return
-        val fallbackLight = SettingsPreferences.defaultKeyboardTheme
-            .takeIf { it in available }
+        val layoutLight = KeysConfigHelper.loadThemeIdForMode(context, isDark = false).takeIf { it in available }
+        val layoutDark = KeysConfigHelper.loadThemeIdForMode(context, isDark = true).takeIf { it in available }
+        val fallbackLight = layoutLight
+            ?: SettingsPreferences.defaultKeyboardTheme
+                .takeIf { it in available }
             ?: "gboard_gray".takeIf { it in available }
             ?: available.first()
-        val fallbackDark = SettingsPreferences.defaultDarkKeyboardTheme
-            .takeIf { it in available }
+        val fallbackDark = layoutDark
+            ?: SettingsPreferences.defaultDarkKeyboardTheme
+                .takeIf { it in available }
             ?: "gboard_black".takeIf { it in available }
             ?: available.last()
         SettingsPreferences.defaultKeyboardTheme = fallbackLight
@@ -751,8 +755,21 @@ object KeyboardThemes {
             .filterNotNull()
         // 3) 用户自定义配色直接用原始色值构建，避免再次派生覆盖深色强调色
         val customThemes = customSchemes.map { it.toKeyboardColorScheme() }
-        themesCache = overridden + newThemes + customThemes
-        themesMapCache = themesCache.associateBy { it.id }
+        val customIdsFromStore = customThemes.map { it.id }.toSet()
+        val all = overridden + newThemes + customThemes
+        // 自定义布局声明了 color_schemes 时，主题列表只保留该布局自带的配色，
+        // 避免在布局内混选内置默认主题导致配色/布局割裂；未声明时仍用内置配色表。
+        val declaredSchemeIds = KeysConfigHelper.loadCustomColorSchemeIds(context)
+        val inheritDefaults = KeysConfigHelper.loadInheritDefaultColorSchemes(context)
+        val scoped = if (declaredSchemeIds != null && !inheritDefaults) {
+            val keep = declaredSchemeIds + customIdsFromStore
+            all.filter { it.id in keep }.ifEmpty { all }
+        } else {
+            all
+        }
+        themesCache = scoped
+        themesMapCache = scoped.associateBy { it.id }
+        normalizeThemeSelection(context)
     }
 
     /**

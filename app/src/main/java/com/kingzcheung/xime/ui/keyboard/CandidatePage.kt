@@ -357,7 +357,7 @@ fun CandidatePage(
                         // 圆角由容器统一裁剪：列表滚动时内容被裁在圆角内，
                         // 圆角不再依赖首/末 item 的位置（修复滚动时首/尾圆角丢失）
                         .clip(RoundedCornerShape(LocalKeyCornerRadius.current))
-                        .background(keyBg)
+                        .keyFaceBackground(color = keyBg)
                         .onSizeChanged { railListHeightPx = it.height }
                 ) {
                     if (railItems.size <= 4) {

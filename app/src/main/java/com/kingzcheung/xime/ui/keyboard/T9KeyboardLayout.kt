@@ -473,22 +473,9 @@ private fun T9KeyboardContent(
         )
     }
 
-    val density = LocalDensity.current
-    val candidateShadowModifier = remember(shadowEnabled, shadowElevation, shadowShapeRadius, density, keyBackgroundColor) {
-        if (shadowEnabled) {
-            val offsetPx = with(density) { shadowElevation.toPx() }
-            val cornerPx = with(density) { shadowShapeRadius.toPx() }
-            val color = crispShadowColor(keyBackgroundColor)
-            Modifier.drawBehind {
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(0f, offsetPx),
-                    size = size,
-                    cornerRadius = CornerRadius(cornerPx)
-                )
-            }
-        } else Modifier
-    }
+    val candidateShadowModifier = keyCapShadowModifier(
+        shadowEnabled, keyBackgroundColor, shadowElevation, shadowShapeRadius,
+    )
 
     // 布局由 xime.yaml keyboard.t9.layout 驱动（configVersion 感知热重载）；
     // 未配置时为内置默认，与历史硬编码布局一致（三列：左列/主区/右列）。
@@ -523,7 +510,7 @@ private fun T9KeyboardContent(
                 .padding(LocalKeyVisualPadding.current)
                 .then(candidateShadowModifier)
                 .clip(RoundedCornerShape(LocalKeyCornerRadius.current))
-                .background(keyBackgroundColor)
+                .keyFaceBackground(color = keyBackgroundColor)
         ) {
             val showCandidates = controller.leftPanelState != T9InputController.LeftPanelState.IDLE
             val currentFirstOptions = controller.firstOptions
@@ -751,6 +738,14 @@ private fun T9KeyboardContent(
     /** 布局键位渲染分发：功能键走内置组件（行为内置），数字走九键输入键，其余为自定义键。 */
     @Composable
     fun KeyCell(id: String, modifier: Modifier, face: T9DigitFace = T9DigitFace.BADGE) {
+        val specialImage = LocalSpecialKeyBackgroundImage.current
+        val useSpecialImage = specialImage != null && id != "candidates" &&
+            (id in KeysConfigHelper.T9_FUNCTION_KEY_IDS || id in KeysConfigHelper.FUNCTION_KEY_IDS)
+        CompositionLocalProvider(
+            LocalKeyBackgroundImage provides (
+                if (useSpecialImage) specialImage else LocalKeyBackgroundImage.current
+            ),
+        ) {
         when (id) {
             "candidates" -> CandidatesPanel(modifier)
             "symbol" -> {
@@ -904,6 +899,7 @@ private fun T9KeyboardContent(
                 }
             }
             else -> CustomKey(id, modifier, face)
+        }
         }
     }
 
@@ -1418,22 +1414,9 @@ private fun T9SpaceKey(
     val currentOnKeyPress by rememberUpdatedState(onKeyPress)
     val currentOnVoiceModeChange by rememberUpdatedState(onVoiceModeChange)
     val currentOnSwipeUp by rememberUpdatedState(onSwipeUp)
-    val density = LocalDensity.current
-    val spaceShadowModifier = remember(shadowEnabled, shadowElevation, shadowShapeRadius, density, backgroundColor) {
-        if (shadowEnabled) {
-            val offsetPx = with(density) { shadowElevation.toPx() }
-            val cornerPx = with(density) { shadowShapeRadius.toPx() }
-            val color = crispShadowColor(backgroundColor)
-            Modifier.drawBehind {
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(0f, offsetPx),
-                    size = size,
-                    cornerRadius = CornerRadius(cornerPx)
-                )
-            }
-        } else Modifier
-    }
+    val spaceShadowModifier = keyCapShadowModifier(
+        shadowEnabled, backgroundColor, shadowElevation, shadowShapeRadius,
+    )
 
     Box(
         modifier = modifier
@@ -1497,7 +1480,7 @@ private fun T9SpaceKey(
                 .fillMaxSize()
                 .then(spaceShadowModifier)
                 .clip(RoundedCornerShape(LocalKeyCornerRadius.current))
-                .background(backgroundColor)
+                .keyFaceBackground(color = backgroundColor)
         )
         if (customArt != null && !voiceSticky) {
             Image(

@@ -1275,6 +1275,10 @@ private fun BottomActionKey(content: @Composable () -> Unit) {
 
 @Composable
 internal fun FunctionKeyCell(id: String, env: QwertyRowEnv, modifier: Modifier) {
+    val regularImage = LocalKeyBackgroundImage.current
+    val specialImage = LocalSpecialKeyBackgroundImage.current
+    // 功能键使用独立键帽积雪造型；未配置时沿用普通键帽图
+    CompositionLocalProvider(LocalKeyBackgroundImage provides (specialImage ?: regularImage)) {
     when (id) {
         "shift" -> ShiftCell(env, modifier)
         "caps" -> CapsCell(env, modifier)
@@ -1310,6 +1314,7 @@ internal fun FunctionKeyCell(id: String, env: QwertyRowEnv, modifier: Modifier) 
         "space_bar" -> PanelTextCell("space_bar", stringResource(R.string.keyboard_space), "space", special = true, env, modifier)
         "space_key" -> PanelTextCell("space_key", stringResource(R.string.keyboard_space), "space", special = false, env, modifier)
         else -> FileLogger.w("XimeKeyboard", "功能键 id \"$id\" 没有对应组件，该键不会显示：请改用受支持的 id")
+    }
     }
 }
 
@@ -2226,7 +2231,7 @@ private fun DummyKeyButton(
         modifier = modifier
             .fillMaxHeight()
             .clip(RoundedCornerShape(LocalKeyCornerRadius.current))
-            .background(backgroundColor)
+            .keyFaceBackground(color = backgroundColor)
     )
 }
 
@@ -2619,11 +2624,12 @@ private fun ShiftCapsKeyButton(
             .padding(LocalKeyVisualPadding.current)
             .then(shadowModifier)
             .clip(keyClipShape)
-            .background(
+            .keyFaceBackground(
                 // 按下统一为键盘背景色（与字母键一致），不再提亮。
                 // 激活态也不再给键帽提亮：大写/大写锁定只靠箭头形态（空心 → 实心 → 底部横条）区分。
-                if (isPressed) LocalKeyPressedBackgroundColor.current ?: pressOverlay(backgroundColor)
-                else backgroundColor
+                color = if (isPressed) LocalKeyPressedBackgroundColor.current ?: pressOverlay(backgroundColor)
+                else backgroundColor,
+                isPressed = isPressed,
             )
             .keySemantics(
                 tr(R.string.s_daxiaoxieqiehuan),

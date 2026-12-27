@@ -261,11 +261,11 @@ internal fun Modifier.keyPressFeedback(
         }
         // 必须带 shape：按下时 graphicsLayer 会把背景缩到 0.95，若背景是矩形，
         // 缩小后的直角会落到外层圆角 clip 之内，宽键（空格）就会露出直棱、看起来变方。
-        .background(
-            if (isPressed) LocalKeyPressedBackgroundColor.current
+        .keyFaceBackground(
+            color = if (isPressed) LocalKeyPressedBackgroundColor.current
                 ?: pressedKeyColor(baseColor, LocalKeyPressHighlightColor.current)
             else baseColor,
-            shape,
+            isPressed = isPressed,
         )
         .then(
             // Gboard 按下只提亮键面、不描边（SoftKeyView 靠背景 state_pressed 表达）；
@@ -701,12 +701,14 @@ fun KeyButton(
                 scaleY = s
             }
             .clip(keyClipShape)
-            .background(
-                glassFill(when {
+            .keyFaceBackground(
+                color = glassFill(when {
                     isPressed -> LocalKeyPressedBackgroundColor.current ?: pressOverlay(backgroundColor)
                     isHighlighted -> backgroundColor.copy(alpha = 0.8f)
                     else -> backgroundColor
-                })
+                }),
+                isPressed = isPressed,
+                isHighlighted = isHighlighted,
             )
             .glassRim(keyClipShape)
             // 按下描边：Gboard 只有键面提亮、不描边；经典样式保留高对比描边，
@@ -1246,11 +1248,13 @@ fun SwipeableKeyButton(
             .padding(LocalKeyVisualPadding.current)
             .then(shadowModifier)
             .clip(keyClipShape)
-            .background(
-                glassFill(if (isPressed) LocalKeyPressedBackgroundColor.current
+            .keyFaceBackground(
+                color = glassFill(if (isPressed) LocalKeyPressedBackgroundColor.current
                     ?: pressedKeyColor(backgroundColor, LocalKeyPressHighlightColor.current)
                 else if (isHighlighted) backgroundColor.copy(alpha = 0.8f)
-                else backgroundColor)
+                else backgroundColor),
+                isPressed = isPressed,
+                isHighlighted = isHighlighted,
             )
             .glassRim(keyClipShape)
             .keySemantics(a11yDescription, a11yState) { currentOnClick() },
@@ -1638,10 +1642,12 @@ fun IconKeyButton(
             .padding(LocalKeyVisualPadding.current)
             .then(shadowModifier)
             .clip(keyClipShape)
-            .background(
-                glassFill(if (isPressed) darkenColor(backgroundColor, 0.1f)
+            .keyFaceBackground(
+                color = glassFill(if (isPressed) darkenColor(backgroundColor, 0.1f)
                 else if (isHighlighted) darkenColor(backgroundColor, 0.2f)
-                else backgroundColor)
+                else backgroundColor),
+                isPressed = isPressed,
+                isHighlighted = isHighlighted,
             )
             .glassRim(keyClipShape)
             .keySemantics(a11yDescription, a11yState) { currentOnClick() },
@@ -2153,12 +2159,14 @@ fun SwipeableIconKeyButton(
                 scaleY = s
             }
             .clip(keyClipShape)
-            .background(
-                glassFill(when {
+            .keyFaceBackground(
+                color = glassFill(when {
                     isPressed -> LocalKeyPressedBackgroundColor.current ?: pressOverlay(backgroundColor)
                     isHighlighted -> backgroundColor.copy(alpha = 0.8f)
                     else -> backgroundColor
-                })
+                }),
+                isPressed = isPressed,
+                isHighlighted = isHighlighted,
             )
             .glassRim(keyClipShape)
             // 按下描边：Gboard 只有键面提亮、不描边；经典样式保留高对比描边，
@@ -2628,7 +2636,10 @@ fun SwipeableKeyButtonLandscape(
             .padding(LocalKeyVisualPadding.current)
             .then(shadowModifier)
             .clip(keyClipShape)
-            .background(glassFill(if (isPressed) darkenColor(backgroundColor) else backgroundColor))
+            .keyFaceBackground(
+                color = glassFill(if (isPressed) darkenColor(backgroundColor) else backgroundColor),
+                isPressed = isPressed,
+            )
             .glassRim(keyClipShape),
         contentAlignment = Alignment.TopStart
     ) {
