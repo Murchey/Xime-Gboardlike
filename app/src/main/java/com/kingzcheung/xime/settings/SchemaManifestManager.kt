@@ -871,6 +871,8 @@ object SchemaManifestManager {
         if (relPath == "xime.custom.yaml") return true
         // themes/ 存放用户导入或自定义的背景图片，不应被清单追踪
         if (relPath.startsWith("themes/")) return true
+        // sounds/ 存放用户导入的自定义按键音效，跨方案包保留
+        if (relPath.startsWith("sounds/")) return true
         // 导入词库：派生词典与元数据（清单）属于用户数据，跨方案包保留
         if (relPath.startsWith("imported/")) return true
         if (Regex("xime_import_[0-9a-f]+\\.dict\\.yaml").matches(relPath)) return true

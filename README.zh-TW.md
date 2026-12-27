@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/logo.jpg" alt="XimeGboard Logo" width="600">
+  <img src="docs/logo.png" alt="XimeGboard Logo" width="760">
 </p>
 
 <h1 align="center">XimeGboard - 五筆/拼音輸入法</h1>

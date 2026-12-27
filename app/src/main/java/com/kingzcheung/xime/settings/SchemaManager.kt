@@ -134,6 +134,8 @@ object SchemaManager {
             if (isProtectedImportName(name)) return@forEach
             // themes/ 存放用户导入或自定义的背景图片，全量清理时保留
             if (name == "themes") return@forEach
+            // sounds/ 存放用户导入的自定义按键音效，全量清理时保留
+            if (name == "sounds") return@forEach
             if (file.isDirectory) {
                 file.deleteRecursively()
             } else {
