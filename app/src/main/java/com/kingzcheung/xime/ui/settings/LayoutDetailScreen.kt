@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,12 +20,16 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -139,12 +144,14 @@ private fun LayoutDetailBody(
 ) {
     val context = LocalContext.current
     val layout = item.layout
-    val applied = uiState.appliedLayoutId == layout.id
+    val applied = uiState.appliedLayoutId == layout.id || item.applied
+    val downloaded = item.downloaded || uiState.downloadedVersions.containsKey(layout.id)
+    val downloading = uiState.downloadingId == layout.id
     val selectedVersion = uiState.selectedVersions[layout.id]
         ?: layout.resolvedVersion()?.version.orEmpty()
     val currentVersion = layout.versions.firstOrNull { it.version == selectedVersion }
         ?: layout.resolvedVersion()
-    var previewUrl by remember { mutableStateOf<String?>(null) }
+    var previewIndex by remember { mutableStateOf<Int?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -214,11 +221,46 @@ private fun LayoutDetailBody(
 
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { viewModel.applyLayout(item, selectedVersion) },
-                    enabled = item.schemeReady && uiState.installingId != layout.id,
-                ) {
-                    Text(if (applied) tr(R.string.s_zhongxinyingyong) else tr(R.string.s_yingyong))
+                if (!downloaded) {
+                    Button(
+                        onClick = { viewModel.downloadLayout(item, selectedVersion) },
+                        enabled = item.schemeReady && item.compatible && !downloading,
+                    ) {
+                        if (downloading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("${(uiState.downloadProgress * 100).toInt()}%")
+                        } else {
+                            Text(tr(R.string.s_xiazai))
+                        }
+                    }
+                } else {
+                    if (item.hasUpdate) {
+                        OutlinedButton(
+                            onClick = { viewModel.downloadLayout(item, selectedVersion) },
+                            enabled = item.compatible && !downloading,
+                        ) {
+                            if (downloading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("${(uiState.downloadProgress * 100).toInt()}%")
+                            } else {
+                                Text(tr(R.string.s_gengxin))
+                            }
+                        }
+                    }
+                    Button(
+                        onClick = { viewModel.applyLayout(layout.id) },
+                        enabled = item.schemeReady && uiState.installingId != layout.id,
+                    ) {
+                        Text(if (applied) tr(R.string.s_zhongxinyingyong) else tr(R.string.s_yingyong))
+                    }
                 }
                 if (applied) {
                     OutlinedButton(
@@ -295,13 +337,13 @@ private fun LayoutDetailBody(
         if (layout.screenshots.isNotEmpty()) {
             item {
                 // 截图缩略图横排：全宽渲染会把竖版键盘截图放大到整屏高，
-                // 详情页被撑爆；点击仍进全屏预览（双指缩放）
+                // 详情页被撑爆；点击进全屏预览（可左右滑动切换、双指缩放）
                 Text(tr(R.string.s_jietu), style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(8.dp))
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(layout.screenshots) { url ->
+                    itemsIndexed(layout.screenshots) { index, url ->
                         AsyncImage(
                             model = ImageRequest.Builder(context).data(url).crossfade(true).build(),
                             contentDescription = null,
@@ -311,7 +353,7 @@ private fun LayoutDetailBody(
                                 .aspectRatio(9f / 19f)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { previewUrl = url },
+                                .clickable { previewIndex = index },
                         )
                     }
                 }
@@ -319,46 +361,105 @@ private fun LayoutDetailBody(
         }
     }
 
-    previewUrl?.let { url ->
-        ScreenshotPreviewDialog(url = url, onDismiss = { previewUrl = null })
+    previewIndex?.let { index ->
+        if (index in layout.screenshots.indices) {
+            ScreenshotPreviewDialog(
+                urls = layout.screenshots,
+                initialIndex = index,
+                onDismiss = { previewIndex = null },
+            )
+        }
     }
 }
 
-/** 全屏截图预览：点击/返回关闭，支持双指缩放与拖动。 */
+/** 全屏截图预览：左右滑动切换，点击/返回关闭，支持双指缩放与拖动。 */
 @Composable
-private fun ScreenshotPreviewDialog(url: String, onDismiss: () -> Unit) {
-    val context = LocalContext.current
+private fun ScreenshotPreviewDialog(
+    urls: List<String>,
+    initialIndex: Int,
+    onDismiss: () -> Unit,
+) {
+    if (urls.isEmpty()) return
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        var scale by remember { mutableFloatStateOf(1f) }
-        var offset by remember { mutableStateOf(Offset.Zero) }
-        val transformState = rememberTransformableState { zoomChange, panChange, _ ->
-            scale = (scale * zoomChange).coerceIn(1f, 5f)
-            offset = if (scale > 1f) offset + panChange else Offset.Zero
-        }
+        val pagerState = rememberPagerState(
+            initialPage = initialIndex.coerceIn(0, urls.lastIndex),
+            pageCount = { urls.size },
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
-                .clickable(onClick = onDismiss),
-            contentAlignment = Alignment.Center,
+                .background(Color.Black),
         ) {
-            AsyncImage(
-                model = ImageRequest.Builder(context).data(url).crossfade(true).build(),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offset.x
-                        translationY = offset.y
-                    }
-                    .transformable(transformState),
-            )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                ScreenshotPreviewPage(
+                    url = urls[page],
+                    onDismiss = onDismiss,
+                )
+            }
+            if (urls.size > 1) {
+                Text(
+                    text = "${pagerState.currentPage + 1} / ${urls.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 20.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun ScreenshotPreviewPage(
+    url: String,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+        val newScale = (scale * zoomChange).coerceIn(1f, 5f)
+        scale = newScale
+        offset = if (newScale > 1f) offset + panChange else Offset.Zero
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        AsyncImage(
+            model = ImageRequest.Builder(context).data(url).crossfade(true).build(),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                }
+                // 未放大时把横向拖动交给 HorizontalPager 翻页；放大后由图片消费拖动平移
+                .transformable(
+                    state = transformState,
+                    canPan = { scale > 1f },
+                ),
+        )
     }
 }

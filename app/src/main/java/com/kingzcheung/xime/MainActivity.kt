@@ -354,6 +354,10 @@ class MainActivity : ComponentActivity() {
         prewarmScope.launch {
             when (val result = ImportManager.import(this@MainActivity, uri)) {
                 is ImportManager.ImportResult.Content -> {
+                    if (result.success && result.kind == com.kingzcheung.xime.settings.ImportKind.LAYOUT_PACKAGE) {
+                        withContext(Dispatchers.IO) { com.kingzcheung.xime.settings.KeysConfigHelper.loadConfig(this@MainActivity) }
+                        com.kingzcheung.xime.ui.theme.KeyboardThemes.reload(this@MainActivity)
+                    }
                     launch(Dispatchers.Main) {
                         val msg = when {
                             result.message != null -> result.message

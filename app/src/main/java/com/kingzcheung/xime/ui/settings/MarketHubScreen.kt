@@ -132,7 +132,8 @@ fun MarketHubContent(
     onNavigateToLayoutDetail: (String) -> Unit = {},
     onNavigateToLocal: () -> Unit = {},
     onNavigateToModelLocal: () -> Unit = {},
-    initialTab: Int = 0,
+    onNavigateToLayoutLocal: () -> Unit = {},
+    initialTab: Int = 1,
 ) {
     val context = LocalContext.current
     var tabIndex by remember { mutableIntStateOf(initialTab) }
@@ -156,10 +157,14 @@ fun MarketHubContent(
                     }
                 },
                 actions = {
-                    if (tabIndex == 0 || tabIndex == 1) {
-                        TextButton(
-                            onClick = if (tabIndex == 0) onNavigateToLocal else onNavigateToModelLocal,
-                        ) {
+                    val localAction: (() -> Unit)? = when (tabIndex) {
+                        1 -> onNavigateToLocal
+                        2 -> onNavigateToModelLocal
+                        4 -> onNavigateToLayoutLocal
+                        else -> null
+                    }
+                    if (localAction != null) {
+                        TextButton(onClick = localAction) {
                             Text(tr(R.string.s_bendiguanli), style = MaterialTheme.typography.labelMedium)
                         }
                     }
@@ -180,6 +185,11 @@ fun MarketHubContent(
                 Tab(
                     selected = tabIndex == 0,
                     onClick = { tabIndex = 0 },
+                    text = { Text(tr(R.string.s_jingxuan)) },
+                )
+                Tab(
+                    selected = tabIndex == 1,
+                    onClick = { tabIndex = 1 },
                     text = {
                         TabUpdateBadge(count = marketUpdates.schemeUpdates) {
                             Text(tr(R.string.s_fangan))
@@ -187,8 +197,8 @@ fun MarketHubContent(
                     },
                 )
                 Tab(
-                    selected = tabIndex == 1,
-                    onClick = { tabIndex = 1 },
+                    selected = tabIndex == 2,
+                    onClick = { tabIndex = 2 },
                     text = {
                         TabUpdateBadge(count = marketUpdates.modelUpdates) {
                             Text(tr(R.string.s_moxing))
@@ -196,8 +206,8 @@ fun MarketHubContent(
                     },
                 )
                 Tab(
-                    selected = tabIndex == 2,
-                    onClick = { tabIndex = 2 },
+                    selected = tabIndex == 3,
+                    onClick = { tabIndex = 3 },
                     text = {
                         TabUpdateBadge(count = marketUpdates.pluginUpdates) {
                             Text(tr(R.string.s_chajian))
@@ -205,8 +215,8 @@ fun MarketHubContent(
                     },
                 )
                 Tab(
-                    selected = tabIndex == 3,
-                    onClick = { tabIndex = 3 },
+                    selected = tabIndex == 4,
+                    onClick = { tabIndex = 4 },
                     text = {
                         TabUpdateBadge(count = marketUpdates.layoutUpdates) {
                             Text(tr(R.string.s_buju))
@@ -215,16 +225,23 @@ fun MarketHubContent(
                 )
             }
             when (tabIndex) {
-                0 -> SchemesMarketTab(
+                0 -> HomeMarketTab(
+                    onNavigateToDetail = onNavigateToDetail,
+                    onNavigateToModelDetail = onNavigateToModelDetail,
+                    onNavigateToPluginDetail = onNavigateToPluginDetail,
+                    onNavigateToLayoutDetail = onNavigateToLayoutDetail,
+                    onSelectTab = { tabIndex = it },
+                )
+                1 -> SchemesMarketTab(
                     onNavigateToDetail = onNavigateToDetail,
                 )
-                1 -> ModelsMarketTab(
+                2 -> ModelsMarketTab(
                     onNavigateToDetail = onNavigateToModelDetail,
                 )
-                2 -> PluginsMarketTab(
+                3 -> PluginsMarketTab(
                     onNavigateToDetail = onNavigateToPluginDetail,
                 )
-                3 -> LayoutsMarketTab(
+                4 -> LayoutsMarketTab(
                     onNavigateToDetail = onNavigateToLayoutDetail,
                 )
             }
@@ -2474,12 +2491,22 @@ private fun LayoutsMarketTab(
             onDismissRequest = { confirmApply = null },
             title = { Text(tr(R.string.s_yingyongbuju)) },
             text = {
-                Text(tr(R.string.s_jiangfugaidangqiande_xime_cust_d2f7d, target.layout.name.ifBlank { target.layout.id }))
+                Column {
+                    Text(tr(R.string.s_jiangfugaidangqiande_xime_cust_d2f7d, target.layout.name.ifBlank { target.layout.id }))
+                    target.layout.warning.takeIf { it.isNotEmpty() }?.let { warning ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            warning,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmApply = null
-                    viewModel.applyLayout(target)
+                    viewModel.applyLayout(target.layout.id)
                 }) { Text(tr(R.string.s_yingyong)) }
             },
             dismissButton = {
@@ -2511,6 +2538,25 @@ private fun LayoutsMarketTab(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (uiState.hasAppliedLayout) {
+                    item(key = "reset_applied_layout") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = tr(R.string.s_jianpanbuju),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedButton(
+                                onClick = { viewModel.resetLayout() },
+                                enabled = uiState.installingId == null,
+                            ) { Text(tr(R.string.s_huifumoren)) }
+                        }
+                    }
+                }
                 when {
                     uiState.isLoading && uiState.layouts.isEmpty() -> item {
                         MarketCenterBox(
@@ -2554,7 +2600,9 @@ private fun LayoutsMarketTab(
                     else -> {
                         items(uiState.filteredLayouts, key = { it.layout.id }) { item ->
                             val layout = item.layout
-                            val applied = uiState.appliedLayoutId == layout.id
+                            val applied = uiState.appliedLayoutId == layout.id || item.applied
+                            val downloaded = item.downloaded ||
+                                uiState.downloadedVersions.containsKey(layout.id)
                             MarketStoreCard(
                                 icon = Icons.Outlined.Keyboard,
                                 iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -2571,7 +2619,14 @@ private fun LayoutsMarketTab(
                                         if (isNotEmpty()) append("  ·  ")
                                         append(tr(R.string.s_xu_fangan, layout.requiresSchemes.joinToString("、")))
                                     }
-                                    if (applied && item.hasUpdate) {
+                                    if (applied) {
+                                        if (isNotEmpty()) append("  ·  ")
+                                        append(tr(R.string.s_yiyingyong))
+                                    } else if (downloaded) {
+                                        if (isNotEmpty()) append("  ·  ")
+                                        append(tr(R.string.s_yixiazai))
+                                    }
+                                    if (item.hasUpdate) {
                                         if (isNotEmpty()) append("  ·  ")
                                         append(tr(R.string.s_yougengxin))
                                     }
@@ -2585,10 +2640,12 @@ private fun LayoutsMarketTab(
                                     LayoutTrailingButton(
                                         item = item,
                                         applied = applied,
+                                        downloaded = downloaded,
+                                        downloading = uiState.downloadingId == layout.id,
+                                        downloadProgress = uiState.downloadProgress,
                                         installing = uiState.installingId == layout.id,
-                                        progress = uiState.installProgress,
+                                        onDownload = { viewModel.downloadLayout(item) },
                                         onApply = { confirmApply = item },
-                                        onReset = { viewModel.resetLayout() },
                                     )
                                 },
                             )
@@ -2604,20 +2661,33 @@ private fun LayoutsMarketTab(
 private fun LayoutTrailingButton(
     item: MarketLayoutItem,
     applied: Boolean,
+    downloaded: Boolean,
+    downloading: Boolean,
+    downloadProgress: Float,
     installing: Boolean,
-    progress: Float,
+    onDownload: () -> Unit,
     onApply: () -> Unit,
-    onReset: () -> Unit,
 ) {
     when {
         installing -> {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                LinearProgressIndicator(modifier = Modifier.width(72.dp))
+                Spacer(Modifier.height(4.dp))
+                Text(tr(R.string.s_yingyongzhong), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+
+        downloading -> {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 LinearProgressIndicator(
-                    progress = { if (progress > 0f) progress else 0f },
+                    progress = { if (downloadProgress > 0f) downloadProgress else 0f },
                     modifier = Modifier.width(72.dp),
                 )
                 Spacer(Modifier.height(4.dp))
-                Text(tr(R.string.s_yingyongzhong), style = MaterialTheme.typography.labelSmall)
+                Text(
+                    if (downloadProgress > 0f) "${(downloadProgress * 100).toInt()}%" else tr(R.string.s_xiazai),
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
         }
 
@@ -2625,24 +2695,31 @@ private fun LayoutTrailingButton(
             OutlinedButton(onClick = {}, enabled = false) { Text(tr(R.string.s_queshaoyilai)) }
         }
 
-        applied -> {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    tr(R.string.s_yiyingyong),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.height(4.dp))
-                OutlinedButton(onClick = onReset) { Text(tr(R.string.s_huifumoren)) }
-            }
-        }
-
         !item.compatible -> {
             OutlinedButton(onClick = {}, enabled = false) { Text(tr(R.string.s_xugenggaobanben)) }
         }
 
-        else -> {
+        applied && !item.hasUpdate -> {
+            OutlinedButton(onClick = {}, enabled = false) { Text(tr(R.string.s_yiyingyong)) }
+        }
+
+        applied -> {
+            Button(onClick = onDownload) { Text(tr(R.string.s_gengxin)) }
+        }
+
+        downloaded && item.hasUpdate -> {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Button(onClick = onApply) { Text(tr(R.string.s_yingyong)) }
+                TextButton(onClick = onDownload) { Text(tr(R.string.s_gengxin)) }
+            }
+        }
+
+        downloaded -> {
             Button(onClick = onApply) { Text(tr(R.string.s_yingyong)) }
+        }
+
+        else -> {
+            Button(onClick = onDownload) { Text(tr(R.string.s_xiazai)) }
         }
     }
 }

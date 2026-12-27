@@ -14,6 +14,7 @@ import com.kingzcheung.xime.util.FileLogger
 import com.kingzcheung.xime.rime.RimeEngine
 import com.kingzcheung.xime.settings.MarketUpdateChecker
 import com.kingzcheung.xime.settings.FileConflictInfo
+import com.kingzcheung.xime.settings.ImportKind
 import com.kingzcheung.xime.settings.ImportManager
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.PersonalDictManager
@@ -249,6 +250,10 @@ class SchemaSettingsViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch {
             when (val result = ImportManager.import(context, uri, packageName)) {
                 is ImportManager.ImportResult.Content -> {
+                    if (result.success && result.kind == ImportKind.LAYOUT_PACKAGE) {
+                        withContext(Dispatchers.IO) { KeysConfigHelper.loadConfig(context) }
+                        com.kingzcheung.xime.ui.theme.KeyboardThemes.reload(context)
+                    }
                     refresh()
                     _importCompleted.tryEmit(Unit)
                     showToast(

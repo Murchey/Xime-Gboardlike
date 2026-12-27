@@ -475,18 +475,22 @@ class XimeIndexParserTest {
         val idx = XimeIndexParser.parseLayoutsDirectIndex(layoutsIndex)
         val numberRow = idx.layouts.first()
 
-        val applied = XimeIndexParser.toLayoutItem(numberRow, "3.0.0", installedVersion = "1.0.0")
+        val applied = XimeIndexParser.toLayoutItem(numberRow, "3.0.0", appliedVersion = "1.0.0")
         assertTrue(applied.compatible)
         assertTrue(applied.applied)
         assertTrue(applied.hasUpdate)              // 1.0.0 != 1.1.0
         assertTrue(applied.schemeReady)            // 无依赖
 
-        val upToDate = XimeIndexParser.toLayoutItem(numberRow, "3.0.0", installedVersion = "1.1.0")
+        val upToDate = XimeIndexParser.toLayoutItem(numberRow, "3.0.0", appliedVersion = "1.1.0")
         assertFalse(upToDate.hasUpdate)
 
         val notApplied = XimeIndexParser.toLayoutItem(numberRow, "3.0.0")
         assertFalse(notApplied.applied)
         assertFalse(notApplied.hasUpdate)
+        val downloaded = XimeIndexParser.toLayoutItem(numberRow, "3.0.0", downloadedVersion = "1.0.0")
+        assertTrue(downloaded.downloaded)
+        assertFalse(downloaded.applied)
+        assertTrue(downloaded.hasUpdate)
         assertEquals("3.0.0", notApplied.minAppVersion)
 
         val incompatible = XimeIndexParser.toLayoutItem(numberRow, "2.9.0")

@@ -202,14 +202,16 @@ object MarketUpdateChecker {
         return result.plugins.count { it.hasUpdate }
     }
 
-    /** 布局：当前应用布局的版本与索引 currentVersion 比对（与布局市场同口径）。 */
+    /** 布局：本地已下载/已应用布局版本与索引 currentVersion 比对（与布局市场同口径）。 */
     private suspend fun fetchLayoutUpdates(context: Context, appVersion: String): Int {
         val appliedId = SettingsPreferences.getAppliedLayoutId(context)
         val appliedVersions = if (appliedId.isBlank()) emptyMap()
         else mapOf(appliedId to SettingsPreferences.getAppliedLayoutVersion(context))
+        val downloadedVersions = MarketVersionStore.getAllLayoutVersions(context)
+            .filterKeys { LayoutStore.isDownloaded(context, it) }
         val installedSchemaIds = SchemaManager.discoverSchemas(context).map { it.schemaId }.toSet()
         val result = XimeIndexSource.fetchLayouts(
-            context, appVersion, appliedVersions, installedSchemaIds
+            context, appVersion, downloadedVersions, appliedVersions, installedSchemaIds
         ).getOrThrow()
         return result.layouts.count { it.hasUpdate }
     }

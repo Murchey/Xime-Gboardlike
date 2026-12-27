@@ -82,6 +82,7 @@ fun SettingsMainContent(
     onNavigateToLanguageSwitchTable: () -> Unit = {},
     onNavigateToDictionary: () -> Unit,
     onNavigateToPlugins: () -> Unit,
+    onNavigateToLayoutLocal: () -> Unit = {},
     onNavigateToModelLocal: () -> Unit = {},
     onNavigateToSmartPrediction: () -> Unit,
     onNavigateToCorrection: () -> Unit = {},
@@ -306,6 +307,12 @@ fun SettingsMainContent(
                         summary = tr(R.string.s_guanliyianzhuangdechajian),
                         icon = Icons.TwoTone.Extension,
                         onClick = onNavigateToPlugins,
+                    )
+                    SettingsNavRow(
+                        title = tr(R.string.s_bujuguanli),
+                        summary = tr(R.string.s_bujuguanli_shuoming),
+                        icon = Icons.TwoTone.Keyboard,
+                        onClick = onNavigateToLayoutLocal,
                     )
                     SettingsNavRow(
                         title = tr(R.string.s_moxingguanli),

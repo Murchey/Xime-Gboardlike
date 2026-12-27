@@ -1499,6 +1499,47 @@ internal val BUILTIN_SCHEMAS = listOf(
     }
 
     /**
+     * 导入布局包（.xly，内部是 zip）：
+     * 校验后落到与布局市场下载相同的本地仓库等待应用；
+     * 单文件 xime.custom.yaml 不走这里，仍由 saveImportedFile 直接写入 rime 目录。
+     */
+    private fun importLayoutPackage(context: Context, name: String, inputStream: InputStream): ImportResult {
+        val base = name.substringAfterLast('/').substringAfterLast('\\')
+        if (base != name) {
+            runCatching { inputStream.close() }
+            return ImportResult(false, message = tr(R.string.s_buju_daorushibai), kind = ImportKind.LAYOUT_PACKAGE)
+        }
+        val tmp = File(context.cacheDir, "layout_${System.currentTimeMillis()}.xly")
+        val ok = try {
+            tmp.outputStream().use { output -> inputStream.use { input -> input.copyTo(output) } }
+            true
+        } catch (e: Exception) {
+            FileLogger.e(TAG, "Failed to receive layout $name", e)
+            tmp.delete()
+            false
+        }
+        if (!ok) {
+            return ImportResult(false, message = tr(R.string.s_buju_daorushibai), kind = ImportKind.LAYOUT_PACKAGE)
+        }
+        return try {
+            val storedId = XimeIndexSource.storeImportedLayout(context, name, tmp)
+            if (storedId == null) {
+                ImportResult(false, message = tr(R.string.s_buju_daorushibai), kind = ImportKind.LAYOUT_PACKAGE)
+            } else {
+                FileLogger.i(TAG, "Stored imported layout $name as $storedId")
+                ImportResult(
+                    success = true,
+                    installedDirect = false,
+                    kind = ImportKind.LAYOUT_PACKAGE,
+                    message = tr(R.string.s_buju_daoruchenggong),
+                )
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /**
      * 导入自定义音效到 `rime/sounds/<name>`：
      * - 文件名只允许单层纯文件名（拒绝路径分隔符 / `..`），扩展名 OGG/WAV/MP3；
      * - 限制单文件 ≤256KB、时长 ≤2 秒，并检查 sounds 目录总数 ≤48、总大小 ≤2MB；
@@ -1637,6 +1678,8 @@ internal val BUILTIN_SCHEMAS = listOf(
             }
         } else if (isSound(name)) {
             importSound(context, name, inputStream)
+        } else if (isLayoutPackage(name)) {
+            importLayoutPackage(context, name, inputStream)
         } else if (isImage(name)) {
             // 图片：背景图等，保存到 rime/themes/，供主题使用
             val themesDir = getThemesDir(context)

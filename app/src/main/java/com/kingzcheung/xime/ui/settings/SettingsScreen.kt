@@ -79,6 +79,7 @@ fun SettingsScreen(
                 onNavigateToLanguageSwitchTable = { navController.navigate(SettingsRoutes.LanguageSwitchTable) },
                 onNavigateToDictionary = { navController.navigate(SettingsRoutes.Dictionary) },
                 onNavigateToPlugins = { navController.navigate(SettingsRoutes.Plugins) },
+                onNavigateToLayoutLocal = { navController.navigate(SettingsRoutes.LayoutLocal) },
                 onNavigateToModelLocal = { navController.navigate(SettingsRoutes.ModelLocal) },
                 onNavigateToSmartPrediction = { navController.navigate(SettingsRoutes.SmartPrediction) },
                 onNavigateToCorrection = { navController.navigate(SettingsRoutes.Correction) },
@@ -126,6 +127,13 @@ fun SettingsScreen(
                 },
                 onNavigateToLocal = { navController.navigate(SettingsRoutes.SchemaLocal) },
                 onNavigateToModelLocal = { navController.navigate(SettingsRoutes.ModelLocal) },
+                onNavigateToLayoutLocal = { navController.navigate(SettingsRoutes.LayoutLocal) },
+            )
+        }
+        composable(SettingsRoutes.LayoutLocal) {
+            LayoutLocalContent(
+                onBack = { navController.popBackStack() },
+                onNavigateToMarket = { navController.navigate(SettingsRoutes.Market) },
             )
         }
         composable(SettingsRoutes.SchemaLocal) {
@@ -444,7 +452,8 @@ fun SettingsScreen(
                 },
                 onNavigateToLocal = { navController.navigate(SettingsRoutes.SchemaLocal) },
                 onNavigateToModelLocal = { navController.navigate(SettingsRoutes.ModelLocal) },
-                initialTab = 1,
+                onNavigateToLayoutLocal = { navController.navigate(SettingsRoutes.LayoutLocal) },
+                initialTab = 2,
             )
         }
         composable(SettingsRoutes.MarketPlugins) {
@@ -464,7 +473,8 @@ fun SettingsScreen(
                 },
                 onNavigateToLocal = { navController.navigate(SettingsRoutes.SchemaLocal) },
                 onNavigateToModelLocal = { navController.navigate(SettingsRoutes.ModelLocal) },
-                initialTab = 2,
+                onNavigateToLayoutLocal = { navController.navigate(SettingsRoutes.LayoutLocal) },
+                initialTab = 3,
             )
         }
         composable(SettingsRoutes.LogViewer) {

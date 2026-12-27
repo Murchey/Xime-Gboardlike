@@ -107,7 +107,7 @@ class MarketUpdateCheckerTest {
             layout = MarketLayout(id = "l1", currentVersion = currentVersion),
             compatible = true,
             minAppVersion = "",
-            installedVersion = installedVersion,
+            appliedVersion = installedVersion,
         )
 
     @Test

@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import logo from './assets/logo.png'
 
 // 模式由服务端 /config 下发（词库页 = lexicon），手动输入地址也能正确切换。
-const ACCEPT_ALL = '.yaml,.zip,.tar.gz,.tgz,.gram,.jpg,.jpeg,.png,.xipk,.ttf,.otf,.woff,.woff2,.scel,.bdict,.bin,.dict,.txt'
+const ACCEPT_ALL = '.yaml,.xly,.zip,.tar.gz,.tgz,.gram,.jpg,.jpeg,.png,.xipk,.ttf,.otf,.woff,.woff2,.scel,.bdict,.bin,.dict,.txt'
 const ACCEPT_LEXICON = '.scel,.bdict,.bin,.dict,.txt'
-const SUPPORTED_ALL = /\.(yaml|zip|tar\.gz|tgz|gram|jpe?g|png|xipk|ttf|otf|woff2?|scel|bdict|bin|dict|txt)$/i
+const SUPPORTED_ALL = /\.(yaml|xly|zip|tar\.gz|tgz|gram|jpe?g|png|xipk|ttf|otf|woff2?|scel|bdict|bin|dict|txt)$/i
 const SUPPORTED_LEXICON = /\.(scel|bdict|bin|dict|txt)$/i
 
 function supported(name, lexiconOnly) {
@@ -51,6 +51,7 @@ function typeIcon(name, isDir) {
   const lower = name.toLowerCase()
   if (lower.endsWith('.schema.yaml')) return '⚙️'
   if (lower.endsWith('.dict.yaml') || lower.endsWith('.yaml')) return '📘'
+  if (lower.endsWith('.xly')) return '🎨'
   if (lower.endsWith('.zip')) return '📦'
   if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) return '🗜️'
   if (lower.endsWith('.txt') || lower.endsWith('.md')) return '📝'
@@ -65,6 +66,7 @@ function typeBadge(name, isDir) {
   const lower = name.toLowerCase()
   if (lower.endsWith('.schema.yaml')) return '方案'
   if (lower.endsWith('.dict.yaml')) return '词典'
+  if (lower.endsWith('.xly')) return '布局'
   if (lower.endsWith('.zip')) return 'ZIP'
   if (lower.endsWith('.xipk')) return '插件'
   if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) return '归档'
@@ -275,7 +277,7 @@ export default function App() {
         <p className="mb-6 text-center text-sm text-gray-500">
           {lexiconOnly
             ? '将词库文件（.scel/.bdict/.bin/.dict/.txt）拖拽到下方，或点击选择'
-            : '将方案包、词库或 xime.custom.yaml 拖拽到下方，或点击选择'}
+            : '将方案包、布局包、词库或 xime.custom.yaml 拖拽到下方，或点击选择'}
         </p>
 
         <div
@@ -297,7 +299,7 @@ export default function App() {
           <div className="mt-2 text-xs text-gray-300">
             {lexiconOnly
               ? '支持词库：.scel / .bdict / .bin / .dict / .txt'
-              : '支持方案(.yaml/.zip/.tar.gz) / 词库(.scel/.bdict/.bin/.dict/.txt) / 插件(.xipk) / 图片(.jpg/.png) / 字体(.ttf/.otf)'}
+              : '支持方案(.yaml/.zip/.tar.gz) / 布局(.xly) / 词库(.scel/.bdict/.bin/.dict/.txt) / 插件(.xipk) / 图片(.jpg/.png) / 字体(.ttf/.otf)'}
           </div>
         </div>
 
@@ -346,6 +348,7 @@ export default function App() {
             <div>💡 上传文件会自动分类放置：</div>
             <div>· 方案压缩包(.zip/.tar.gz) → market 目录（到「方案管理」安装）</div>
             <div>· 词库(.scel/.bdict/.bin/.dict/.txt) → 导入词库（未选方案时先在手机上挂载）</div>
+            <div>· 布局包(.xly) → 布局管理（到「布局管理」应用）</div>
             <div>· 配置文件(.yaml) → rime 目录（部署后生效）</div>
             <div>· 插件(.xipk) → 安装插件</div>
             <div>· 图片(.jpg/.png) → themes 目录</div>
