@@ -184,7 +184,8 @@ fun CandidateBar(
         MaterialTheme.colorScheme.primary,
         0.15f
     )
-    val iconButtonTint = MaterialTheme.colorScheme.onSurfaceVariant
+    // 工具栏/收起键盘图标跟随键盘主题的候选文字色（原先用 Material 中性灰，不随主题变化）
+    val iconButtonTint = visuals.textColor
     val showComments = SettingsPreferences.showCandidateComments(context) ||
         (state as? CandidateBarState.ChineseCandidates)?.forceComments == true
     val alwaysShowComment = (state as? CandidateBarState.ChineseCandidates)?.alwaysShowComment.orEmpty()

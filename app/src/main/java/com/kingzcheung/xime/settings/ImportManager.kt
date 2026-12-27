@@ -57,6 +57,7 @@ object ImportManager {
     private val UPLOAD_SUFFIXES = listOf(
         ".schema.yaml", ".dict.yaml", ".yaml", ".yml",
         ".gram",
+        ".xly",
         ".zip", ".tar.gz", ".tgz",
         ".xipk",
         ".scel", ".bdict", ".bin", ".dict", ".txt",

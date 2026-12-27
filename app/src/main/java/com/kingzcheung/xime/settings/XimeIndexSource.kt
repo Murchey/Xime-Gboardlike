@@ -457,7 +457,8 @@ object XimeIndexSource {
                 if (!entry.isDirectory && !isAppleDoubleName(name)) {
                     val rel = name.removePrefix("./").trimStart('/')
                     val allowed = rel == "xime.custom.yaml" ||
-                        rel.startsWith("themes/") || rel.startsWith("fonts/")
+                        rel.startsWith("themes/") || rel.startsWith("fonts/") ||
+                        rel.startsWith("sounds/")
                     if (allowed) {
                         val target = File(rimeDir, rel).canonicalFile
                         if (target.path.startsWith(rimeCanonical.path + File.separator)) {

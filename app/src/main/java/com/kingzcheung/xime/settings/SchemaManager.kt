@@ -1287,6 +1287,20 @@ internal val BUILTIN_SCHEMAS = listOf(
             name.endsWith(".woff", ignoreCase = true) ||
             name.endsWith(".woff2", ignoreCase = true)
 
+    /** 判断文件名是否为音效文件（导入到 sounds/，单文件 256KB / 2 秒上限）。 */
+    fun isSound(name: String): Boolean =
+        name.endsWith(".ogg", ignoreCase = true) ||
+            name.endsWith(".wav", ignoreCase = true) ||
+            name.endsWith(".mp3", ignoreCase = true)
+
+    /** sounds 目录：rime/sounds/，存放用户导入的自定义按键音效。 */
+    fun getSoundsDir(context: Context): File =
+        File(getRimeDir(context), "sounds")
+
+    /** 判断文件名是否为布局包（专用 .xly，避免与方案 zip/tar.gz 混淆）。 */
+    fun isLayoutPackage(name: String): Boolean =
+        name.endsWith(".xly", ignoreCase = true)
+
     /** fonts 目录：rime/fonts/，存放用户导入的自定义字体。 */
     fun getFontsDir(context: Context): File =
         File(getRimeDir(context), "fonts")
@@ -1302,6 +1316,8 @@ internal val BUILTIN_SCHEMAS = listOf(
     fun sanitizeDisplayName(name: String): String {
         return when {
             name.endsWith(".yaml.txt", ignoreCase = true) ->
+                name.removeSuffix(".txt")
+            name.endsWith(".xly.txt", ignoreCase = true) ->
                 name.removeSuffix(".txt")
             name.endsWith(".dict.yaml.txt", ignoreCase = true) ->
                 name.removeSuffix(".txt")
@@ -1482,6 +1498,120 @@ internal val BUILTIN_SCHEMAS = listOf(
         )
     }
 
+    /**
+     * 导入自定义音效到 `rime/sounds/<name>`：
+     * - 文件名只允许单层纯文件名（拒绝路径分隔符 / `..`），扩展名 OGG/WAV/MP3；
+     * - 限制单文件 ≤256KB、时长 ≤2 秒，并检查 sounds 目录总数 ≤48、总大小 ≤2MB；
+     * - 先写临时文件，全部校验通过后再覆盖目标，失败不破坏已有文件。
+     */
+    private fun importSound(context: Context, name: String, inputStream: InputStream): ImportResult {
+        val base = name.substringAfterLast('/').substringAfterLast('\\')
+        if (base != name || base == "." || base == "..") {
+            runCatching { inputStream.close() }
+            return ImportResult(false, message = tr(R.string.s_yinxiao_geshibuzhichi), kind = ImportKind.SOUND)
+        }
+        val dir = getSoundsDir(context)
+        dir.mkdirs()
+        val target = File(dir, name)
+        val tmp = File(dir, ".${name}.import.tmp")
+        val saved = try {
+            tmp.outputStream().use { output ->
+                inputStream.use { input ->
+                    val buf = ByteArray(8192)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > KeySoundConfig.MAX_FILE_BYTES) {
+                            tmp.delete()
+                            return ImportResult(
+                                false,
+                                message = tr(R.string.s_yinxiao_wenjianguoda),
+                                kind = ImportKind.SOUND,
+                            )
+                        }
+                        output.write(buf, 0, n)
+                    }
+                    if (total <= 0L) {
+                        tmp.delete()
+                        return ImportResult(
+                            false,
+                            message = tr(R.string.s_yinxiao_wufajiexi),
+                            kind = ImportKind.SOUND,
+                        )
+                    }
+                }
+            }
+            true
+        } catch (e: Exception) {
+            FileLogger.e(TAG, "Failed to import sound $name", e)
+            tmp.delete()
+            false
+        }
+        if (!saved) {
+            return ImportResult(false, message = tr(R.string.s_yinxiao_wufajiexi), kind = ImportKind.SOUND)
+        }
+        val durationMs = readAudioDurationMs(tmp)
+        if (durationMs == null) {
+            tmp.delete()
+            return ImportResult(false, message = tr(R.string.s_yinxiao_wufajiexi), kind = ImportKind.SOUND)
+        }
+        if (durationMs > KeySoundConfig.MAX_DURATION_MS) {
+            tmp.delete()
+            return ImportResult(false, message = tr(R.string.s_yinxiao_shichangguoda), kind = ImportKind.SOUND)
+        }
+        if (!soundsWithinLimits(dir, replacing = target, newSize = tmp.length())) {
+            tmp.delete()
+            return ImportResult(false, message = tr(R.string.s_yinxiao_chaoguo_shangxian), kind = ImportKind.SOUND)
+        }
+        val moved = try {
+            target.delete()
+            tmp.renameTo(target)
+        } catch (_: Exception) {
+            false
+        }
+        if (!moved) {
+            tmp.delete()
+            return ImportResult(false, message = tr(R.string.s_daorushibai), kind = ImportKind.SOUND)
+        }
+        FileLogger.i(TAG, "Imported sound $name -> sounds/")
+        return ImportResult(
+            success = true,
+            installedDirect = true,
+            kind = ImportKind.SOUND,
+            message = tr(R.string.s_yinxiao_daoruchenggong, name),
+        )
+    }
+
+    private fun readAudioDurationMs(file: File): Long? {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun soundsWithinLimits(dir: File, replacing: File, newSize: Long): Boolean {
+        val replacingPath = try { replacing.canonicalFile.path } catch (_: Exception) { replacing.absolutePath }
+        var count = 0
+        var total = 0L
+        dir.walkTopDown().forEach { file ->
+            if (!file.isFile || !isSound(file.name)) return@forEach
+            val path = try { file.canonicalFile.path } catch (_: Exception) { file.absolutePath }
+            if (path == replacingPath) return@forEach
+            count++
+            total += file.length()
+        }
+        return count + 1 <= KeySoundConfig.MAX_CUSTOM_FILES &&
+            total + newSize <= KeySoundConfig.MAX_TOTAL_BYTES
+    }
+
     /** 旧的普通文件落盘流程（字体/图片/压缩包/配置文件）。 */
     private suspend fun saveRegularFile(
         context: Context,
@@ -1505,6 +1635,8 @@ internal val BUILTIN_SCHEMAS = listOf(
                 FileLogger.e(TAG, "Failed to import font $name", e)
                 ImportResult(false)
             }
+        } else if (isSound(name)) {
+            importSound(context, name, inputStream)
         } else if (isImage(name)) {
             // 图片：背景图等，保存到 rime/themes/，供主题使用
             val themesDir = getThemesDir(context)

@@ -190,6 +190,9 @@ data class KeyboardColorsConfig(
     val keyBgColorDark: Long = 0x4A4A4A,
     val specialKeyBgColor: Long? = null,
     val specialKeyBgColorDark: Long? = null,
+    /** 候选栏底色；null 表示未配置（默认透明，透出键盘背景）。 */
+    val candidateBarBgColor: Long? = null,
+    val candidateBarBgColorDark: Long? = null,
     val keyTextColor: Long = 0x202124,
     val keyTextColorDark: Long = 0xE8EAED,
     val candidateTextColor: Long = 0x1A73E8,
@@ -222,6 +225,7 @@ internal fun parseKeyBinding(
     var swipeLeft: KeyAction? = null
     var swipeRight: KeyAction? = null
     var width: Float? = null
+    var sound: String? = null
     for ((kNode, vNode) in map.entries) {
         val name = (kNode as? com.charleskorn.kaml.YamlScalar)?.content ?: continue
         when (name) {
@@ -233,9 +237,10 @@ internal fun parseKeyBinding(
             "swipe_left" -> swipeLeft = parseKeyAction(vNode, GestureAction.COMMIT, presets)
             "swipe_right" -> swipeRight = parseKeyAction(vNode, GestureAction.COMMIT, presets)
             "width" -> width = (vNode as? com.charleskorn.kaml.YamlScalar)?.content?.toFloatOrNull()
+            "sound" -> sound = (vNode as? com.charleskorn.kaml.YamlScalar)?.content?.trim()?.takeIf { it.isNotEmpty() }
         }
     }
-    return KeyBinding(tap, doubleTap, longPress, swipeUp, swipeDown, swipeLeft, swipeRight, width)
+    return KeyBinding(tap, doubleTap, longPress, swipeUp, swipeDown, swipeLeft, swipeRight, width, sound)
 }
 
 /**
@@ -468,6 +473,8 @@ data class ColorSchemeEntry(
     val specialKeyBgColorDark: Long? = null,
     @SerialName("candidate_bar_bg_color")
     val candidateBarBgColor: Long? = null,
+    @SerialName("candidate_bar_bg_color_dark")
+    val candidateBarBgColorDark: Long? = null,
     @SerialName("key_text_color")
     val keyTextColor: Long? = null,
     @SerialName("key_text_color_dark")
@@ -613,6 +620,8 @@ internal data class KeyboardColorsPartial(
     val keyBgColorDark: Long? = null,
     val specialKeyBgColor: Long? = null,
     val specialKeyBgColorDark: Long? = null,
+    val candidateBarBgColor: Long? = null,
+    val candidateBarBgColorDark: Long? = null,
     val keyTextColor: Long? = null,
     val keyTextColorDark: Long? = null,
     val candidateTextColor: Long? = null,
@@ -952,6 +961,26 @@ object KeysConfigHelper {
     private var _activeT9Section: String? = null
     private var _activeStrokeSection: String? = null
 
+    /** 当前配置里所有按键引用的 sound 值（内置名 / none / 文件路径），供 FeedbackManager 预加载。 */
+    @Volatile
+    private var _soundRefs: Set<String> = emptySet()
+
+    fun getSoundRefs(): Set<String> = _soundRefs
+
+    private fun collectSoundRefs(): Set<String> {
+        val refs = mutableSetOf<String>()
+        fun add(map: Map<String, KeyBinding>) {
+            for (binding in map.values) binding.sound?.let { refs.add(it) }
+        }
+        add(_keyGestureConfigZhBase)
+        add(_keyGestureConfigEn.value)
+        _mergedGestureConfigs.values.forEach { add(it) }
+        _t9GestureConfigsBySection.values.forEach { add(it) }
+        _strokeGestureConfigsBySection.values.forEach { add(it) }
+        _panelGestureConfigs.values.forEach { add(it) }
+        return refs
+    }
+
     /** 全键盘方案（含合并键布局）对应的 xime.yaml 键盘 section，代码布局方案返回 null。 */
     internal fun mergedSectionForSchema(schemaId: String): String? =
         resolveMergedSection(schemaId, _schemaSectionBindings, _sectionTypes)
@@ -1269,6 +1298,7 @@ object KeysConfigHelper {
             // 重新应用当前方案对应的合并键布局（上面重置了基线缓存）
             _activeMergedSection = null
             setActiveKeyboardSchema(_activeSchemaId)
+            _soundRefs = collectSoundRefs()
             // 校验配置版本兼容性
             val merged = try { loadMergedConfig(context) } catch (_: YamlException) { null }
             val meta = merged?.metadata
@@ -1356,8 +1386,8 @@ object KeysConfigHelper {
             ?: emptyMap()
         val customZh: Map<String, KeyBinding>? = customText?.let { parseKeyboardYamlSection(it, zhSection, presets) }
         val customEn: Map<String, KeyBinding>? = customText?.let { parseKeyboardYamlSection(it, enSection, presets) }
-        val zh = if (customZh != null) defaultZh + customZh else defaultZh
-        val en = if (customEn != null) defaultEn + customEn else defaultEn
+        val zh = if (customZh != null) mergeGestureMaps(defaultZh, customZh) else defaultZh
+        val en = if (customEn != null) mergeGestureMaps(defaultEn, customEn) else defaultEn
         return Pair(zh, en)
     }
 
@@ -1376,6 +1406,8 @@ object KeysConfigHelper {
             keyBgColorDark = tiered(custom?.keyBgColorDark, builtIn?.keyBgColorDark, 0x4A4A4A),
             specialKeyBgColor = tiered(custom?.specialKeyBgColor, builtIn?.specialKeyBgColor, null),
             specialKeyBgColorDark = tiered(custom?.specialKeyBgColorDark, builtIn?.specialKeyBgColorDark, null),
+            candidateBarBgColor = tiered(custom?.candidateBarBgColor, builtIn?.candidateBarBgColor, null),
+            candidateBarBgColorDark = tiered(custom?.candidateBarBgColorDark, builtIn?.candidateBarBgColorDark, null),
             keyTextColor = tiered(custom?.keyTextColor, builtIn?.keyTextColor, 0x202124),
             keyTextColorDark = tiered(custom?.keyTextColorDark, builtIn?.keyTextColorDark, 0xE8EAED),
             candidateTextColor = tiered(custom?.candidateTextColor, builtIn?.candidateTextColor, 0x1A73E8),
@@ -1392,6 +1424,8 @@ object KeysConfigHelper {
             var kBgDark: Long? = null
             var spKeyBg: Long? = null
             var spKeyBgDark: Long? = null
+            var candBarBg: Long? = null
+            var candBarBgDark: Long? = null
             var kTxt: Long? = null
             var kTxtDark: Long? = null
             var candTxt: Long? = null
@@ -1405,6 +1439,8 @@ object KeysConfigHelper {
                     "key_bg_color_dark" -> kBgDark = hex
                     "special_key_bg_color" -> spKeyBg = hex
                     "special_key_bg_color_dark" -> spKeyBgDark = hex
+                    "candidate_bar_bg_color" -> candBarBg = hex
+                    "candidate_bar_bg_color_dark" -> candBarBgDark = hex
                     "key_text_color" -> kTxt = hex
                     "key_text_color_dark" -> kTxtDark = hex
                     "candidate_text_color" -> candTxt = hex
@@ -1416,6 +1452,8 @@ object KeysConfigHelper {
                 keyBgColorDark = kBgDark,
                 specialKeyBgColor = spKeyBg,
                 specialKeyBgColorDark = spKeyBgDark,
+                candidateBarBgColor = candBarBg,
+                candidateBarBgColorDark = candBarBgDark,
                 keyTextColor = kTxt,
                 keyTextColorDark = kTxtDark,
                 candidateTextColor = candTxt,
@@ -1848,7 +1886,7 @@ object KeysConfigHelper {
         val customPresets = customText?.let { parseKeyboardActionsYamlText(it) } ?: emptyMap()
         val presets = defaultPresets + customPresets
         val custom = customText?.let { parseKeyboardYamlSection(it, section, presets) }
-        return if (custom != null) default + custom else default
+        return if (custom != null) mergeGestureMaps(default, custom) else default
     }
 
     /**
@@ -1972,7 +2010,7 @@ object KeysConfigHelper {
             val default = parse(defaultText, resolvedSection)
                 ?: parse(defaultText, baseSection)
                 ?: emptyMap()
-            return default + custom
+            return mergeGestureMaps(default, custom)
         }
         return parse(defaultText, resolvedSection)
             ?: parse(defaultText, baseSection)
@@ -2285,6 +2323,7 @@ object KeysConfigHelper {
                 specialKeyBgColor = customEntry.specialKeyBgColor ?: base.specialKeyBgColor,
                 specialKeyBgColorDark = customEntry.specialKeyBgColorDark ?: base.specialKeyBgColorDark,
                 candidateBarBgColor = customEntry.candidateBarBgColor ?: base.candidateBarBgColor,
+                candidateBarBgColorDark = customEntry.candidateBarBgColorDark ?: base.candidateBarBgColorDark,
                 keyTextColor = customEntry.keyTextColor ?: base.keyTextColor,
                 keyTextColorDark = customEntry.keyTextColorDark ?: base.keyTextColorDark,
                 candidateTextColor = customEntry.candidateTextColor ?: base.candidateTextColor,
@@ -2490,6 +2529,7 @@ object KeysConfigHelper {
                     swipeLeft = binding.swipeLeft,
                     swipeRight = binding.swipeRight,
                     width = binding.width,
+                    sound = binding.sound,
                 )
             }
         }

@@ -279,6 +279,7 @@ fun KeyboardView(
     // 按键外观固定为 Gboard 风格（样式切换开关已移除，见 PROGRESS 记录）
     val longToColor: (Long) -> androidx.compose.ui.graphics.Color = { if (it > 0xFFFFFF) androidx.compose.ui.graphics.Color(it) else androidx.compose.ui.graphics.Color(0xFF000000 or it) }
     val keyboardBgColor = KeyboardThemes.getKeyboardBackgroundColor(state.themeId, state.isDarkTheme)
+    val candidateBarBgColor = KeyboardThemes.getCandidateBarBackgroundColor(state.themeId, state.isDarkTheme)
     val keyBgColor = KeyboardThemes.getKeyBgColorOverride(state.themeId, state.isDarkTheme)
         ?: if (state.isDarkTheme) longToColor(kbColors.keyBgColorDark)
         else longToColor(kbColors.keyBgColor)
@@ -654,7 +655,7 @@ fun KeyboardView(
                     )
                 },
                 visuals = CandidateBarVisuals(
-                    backgroundColor = Color.Transparent,
+                    backgroundColor = candidateBarBgColor,
                     textColor = candidateTextColor,
                     dividerColor = dividerColor,
                     accentColor = accentColor,

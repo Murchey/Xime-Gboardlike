@@ -12,9 +12,11 @@ import com.kingzcheung.xime.keyboard.KeyActionRegistry
 import com.kingzcheung.xime.keyboard.OverlayRoute
 import com.kingzcheung.xime.rime.T9InputController
 import com.kingzcheung.xime.rime.RimeProcessResult
+import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.FloatingCardGeometry
 import com.kingzcheung.xime.ui.keyboard.KeyboardCallbacks
+import com.kingzcheung.xime.ui.keyboard.KeyboardLayoutState
 import com.kingzcheung.xime.ui.keyboard.KeyboardResizeBounds
 import com.kingzcheung.xime.ui.keyboard.isT9Schema
 import com.kingzcheung.xime.util.FileLogger
@@ -22,6 +24,46 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 按键反馈按布局段取手势配置；部分功能键回调发的是动作值而非键 id，按别名回查。 */
+private fun feedbackBinding(
+    section: String,
+    key: String,
+    isAsciiMode: Boolean,
+): com.kingzcheung.xime.settings.KeyBinding? {
+    fun lookup(id: String) = KeysConfigHelper.getGestureFor(section, id, isAsciiMode)
+    val direct = lookup(key)
+    if (direct?.sound != null) return direct
+    val alias = when (section) {
+        "number" -> when (key) {
+            "abc" -> "back"
+            "space" -> "space_bar"
+            "symbol" -> "open_symbols"
+            else -> null
+        }
+        "common_symbols" -> when (key) {
+            "abc" -> "back"
+            "space" -> "space_key"
+            "symbol" -> "open_symbols"
+            else -> null
+        }
+        "t9" -> when (key) {
+            "ime_switch" -> "earth"
+            else -> null
+        }
+        "stroke" -> when (key) {
+            "word_separator" -> "分词"
+            "ime_switch" -> "英"
+            else -> null
+        }
+        else -> null
+    }
+    if (alias != null) {
+        val aliased = lookup(alias)
+        if (aliased?.sound != null) return aliased
+    }
+    return direct
+}
 
 /**
  * 构建键盘回调集合（KeyboardCallbacks）。
@@ -51,7 +93,17 @@ internal fun rememberImeKeyboardCallbacks(
                     service.keyRouter.finishDeleteBatch()
                     service.noteDeletePressDown()
                 }
-                service.feedbackManager.performKeyPressDownEffect(key, view)
+                val layoutState = service.keyboardViewModel.keyboardState.value
+                val isAscii = service.uiState.value.isAsciiMode
+                val binding = when (layoutState) {
+                    is KeyboardLayoutState.English -> feedbackBinding("qwerty", key, true)
+                    is KeyboardLayoutState.Number -> feedbackBinding("number", key, isAscii)
+                    is KeyboardLayoutState.CommonSymbol -> feedbackBinding("common_symbols", key, isAscii)
+                    is KeyboardLayoutState.T9Pinyin -> feedbackBinding("t9", key, isAscii)
+                    is KeyboardLayoutState.Stroke -> feedbackBinding("stroke", key, isAscii)
+                    else -> feedbackBinding("qwerty", key, isAscii)
+                }
+                service.feedbackManager.performKeyPressDownEffect(key, view, binding?.sound)
                 // 打字统计：屏幕键盘按下的每个键（含删除）
                 com.kingzcheung.xime.stats.TypingStats.onKeyDown(key)
             },
