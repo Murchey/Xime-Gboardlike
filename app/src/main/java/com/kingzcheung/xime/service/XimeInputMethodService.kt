@@ -2410,7 +2410,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
                                 SettingsPreferences.isLandscapeSplitKeyboardEnabled(this@XimeInputMethodService)
                             val canConstrainWindow = mainGlassVisible && mainWindowGlassBlurRequested &&
-                                com.kingzcheung.xime.ui.theme.GlassEffect.enabled && systemGlassAvailable &&
+                                glassActive() && systemGlassAvailable &&
                                 currentGlassConfig().blurRadiusDp > 0f &&
                                 totalDp > 0 && !splitConfigured &&
                                 !state.isFloatingMode && !state.isCompact &&
@@ -2552,7 +2552,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     // 玻璃效果：背板按背景不透明度透出下层应用（浅色默认 0.2、深色 0.8）
                                     // 系统关了跨窗口模糊（省电/无障碍）时没有磨砂托底，背板退回不透明，避免文字压在清晰的宿主画面上
                                     .alpha(
-                                        if (com.kingzcheung.xime.ui.theme.GlassEffect.enabled && canRenderTransparentGlassBackdrop()) {
+                                        if (glassActive() && canRenderTransparentGlassBackdrop()) {
                                             currentGlassConfig().backgroundOpacity
                                         } else 1f
                                     )
@@ -3023,7 +3023,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private fun applyKeyboardWindowHeight(win: Window, heightPx: Int? = null) {
         val target = heightPx?.takeIf {
             mainWindowGlassBlurVisible && mainWindowGlassBlurRequested && it > 0 &&
-                com.kingzcheung.xime.ui.theme.GlassEffect.enabled && windowBlurAvailable() &&
+                glassActive() && windowBlurAvailable() &&
                 currentGlassConfig().blurRadiusDp > 0f
         }
             ?: android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -3853,9 +3853,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             src.startsWith("file://")
     }
 
-    /** 当前生效的玻璃参数（含自定义图片底图的特例）。 */
+    /** 当前是否启用玻璃：用户手动开启，或布局/主题声明了玻璃参数（keyboard.background / key.alpha|rim）。 */
+    private fun glassActive(): Boolean {
+        if (com.kingzcheung.xime.ui.theme.GlassEffect.enabled) return true
+        val eff = com.kingzcheung.xime.settings.effectiveGlassConfig(this, isDarkTheme())
+        return eff.layoutDriven && eff.frosted.enabled
+    }
+
+    /** 当前生效的玻璃参数（含自定义图片底图的特例与布局/主题玻璃配置）。 */
     private fun currentGlassConfig(): com.kingzcheung.xime.settings.FrostedGlassConfig {
-        val cfg = com.kingzcheung.xime.settings.FrostedGlassPreferences.read(this, isDarkTheme())
+        val cfg = com.kingzcheung.xime.settings.effectiveGlassConfig(this, isDarkTheme()).frosted
         val bg = com.kingzcheung.xime.ui.theme.KeyboardThemes
             .getThemeById(uiState.value.themeId).keyboardBackground
         return if (isCustomImageBackground(bg)) cfg.copy(blurRadiusDp = 0f, backgroundOpacity = 1f) else cfg
@@ -3884,7 +3891,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         return com.kingzcheung.xime.ui.theme.canUseMainWindowGlassBlur(
             apiLevel = android.os.Build.VERSION.SDK_INT,
             crossWindowBlurEnabled = windowBlurAvailable(),
-            glassEnabled = com.kingzcheung.xime.ui.theme.GlassEffect.enabled,
+            glassEnabled = glassActive(),
             floating = state.isFloatingMode,
             compact = state.isCompact,
             oneHanded = state.oneHandedMode != com.kingzcheung.xime.settings.OneHandedMode.OFF,
@@ -3912,7 +3919,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             com.kingzcheung.xime.ui.theme.mainWindowBlurRadius(
                 apiLevel = android.os.Build.VERSION.SDK_INT,
                 crossWindowBlurEnabled = windowBlurAvailable(),
-                glassEnabled = com.kingzcheung.xime.ui.theme.GlassEffect.enabled,
+                glassEnabled = glassActive(),
                 floating = uiState.value.isFloatingMode,
                 compact = uiState.value.isCompact,
                 oneHanded = uiState.value.oneHandedMode != com.kingzcheung.xime.settings.OneHandedMode.OFF,
@@ -3952,7 +3959,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             glassBlurWindows[name]?.setVisible(false)
             return
         }
-        val enabled = com.kingzcheung.xime.ui.theme.GlassEffect.enabled
+        val enabled = glassActive()
         if (!enabled || rect == null || rect.isEmpty) {
             glassSurfaceBounds.remove(name)
             glassBlurWindows[name]?.setVisible(false)

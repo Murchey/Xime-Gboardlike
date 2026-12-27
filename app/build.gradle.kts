@@ -114,9 +114,9 @@ android {
         versionCode = 20261226
         versionName = "1.4.2"
 
-        // 插件/方案/布局索引按上游 Xime 3.3.0 的 API 兼容口径判定；
+        // 插件/方案/布局索引按上游 Xime 3.8.0 的 API 兼容口径判定；
         // 本分支 versionName 已归零为 1.x，不能直接拿它和 minHostVersion 比。
-        val hostCompatVersion = "3.3.0"
+        val hostCompatVersion = "3.8.0"
         buildConfigField("String", "XIME_HOST_COMPAT_VERSION", "\"$hostCompatVersion\"")
         manifestPlaceholders["ximeHostCompatVersion"] = hostCompatVersion
 

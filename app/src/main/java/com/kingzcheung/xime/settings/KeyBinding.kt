@@ -38,9 +38,31 @@ class LongPressAction(
 )
 
 /**
+ * 按键级颜色配置（背景/文字）：
+ * - [Hex] 固定颜色（0xRRGGBB / 0xAARRGGBB）
+ * - [Token] 主题色记号，渲染时按当前主题/明暗解析，跟随用户切换主题
+ */
+sealed interface KeyColor {
+    data class Hex(val argb: Long) : KeyColor
+
+    /** [name] 已规范化为小写，例如 accent / primary / special / key / keyboard。 */
+    data class Token(val name: String) : KeyColor
+}
+
+/** 支持的主题色记号（也接受 theme. 前缀，解析时去掉）。 */
+internal val KEY_COLOR_TOKENS: Set<String> = setOf(
+    "accent", "primary", "special", "key", "keyboard",
+)
+
+/**
  * 一个键的手势绑定表。
  *
  * @param width 布局宽度权重；null 时功能键用内置默认宽度、字母键为 1
+ * @param cornerRadius 该键的圆角半径（dp）；null = 沿用键盘级圆角
+ * @param background 该键背景色（固定颜色或主题色记号）；null = 沿用主题按键底色
+ * @param backgroundDark 暗色模式下的该键背景色；null = 沿用 [background]
+ * @param textColor 该键文字/图标颜色；null = 不指定，按背景亮度自动选择
+ * @param textColorDark 暗色模式下的该键文字/图标颜色；null = 沿用 [textColor]
  * @param sound 该键按下时的音效：内置名 / `none` / 相对 rime/ 的文件路径；null = 沿用旧的内置兜底
  * @param icon 键面图标：相对 rime/ 的 SVG/PNG/WebP 资源路径；null = 沿用内置图标
  */
@@ -53,22 +75,29 @@ class KeyBinding(
     val swipeLeft: KeyAction? = null,
     val swipeRight: KeyAction? = null,
     val width: Float? = null,
+    val cornerRadius: Int? = null,
+    val background: KeyColor? = null,
+    val backgroundDark: KeyColor? = null,
+    val textColor: KeyColor? = null,
+    val textColorDark: KeyColor? = null,
     val sound: String? = null,
     val icon: String? = null,
 )
 
-/** 只写了音效/图标字段（sound / icon）的覆盖。 */
+/** 只写了外观/音效字段（corner_radius / background / text_color / sound / icon 等）的覆盖。 */
 internal fun KeyBinding.isStyleOnlyOverride(): Boolean =
     tap == null && doubleTap == null && longPress == null &&
         swipeUp == null && swipeDown == null && swipeLeft == null && swipeRight == null &&
-        width == null && (sound != null || icon != null)
+        width == null &&
+        (cornerRadius != null || background != null || backgroundDark != null ||
+            textColor != null || textColorDark != null || sound != null || icon != null)
 
 /**
  * 合并按键配置：
- * - 只写音效字段时，保留基础键的 tap/长按/滑动/宽度，仅覆盖音效；
+ * - 只写外观/音效字段时，保留基础键的 tap/长按/滑动/宽度，仅覆盖外观与音效；
  * - 写了任一行为字段时，沿用原有「键级整体替换」规则。
  *
- * 这样自定义布局只写 sound 也不会把上滑数字、长按候选等弄丢。
+ * 这样彩色键盘示例只写 background/corner_radius 也不会把上滑数字、长按候选等弄丢。
  */
 internal fun mergeKeyBinding(base: KeyBinding?, override: KeyBinding): KeyBinding {
     if (base == null || !override.isStyleOnlyOverride()) return override
@@ -81,12 +110,17 @@ internal fun mergeKeyBinding(base: KeyBinding?, override: KeyBinding): KeyBindin
         swipeLeft = base.swipeLeft,
         swipeRight = base.swipeRight,
         width = base.width,
+        cornerRadius = override.cornerRadius ?: base.cornerRadius,
+        background = override.background ?: base.background,
+        backgroundDark = override.backgroundDark ?: base.backgroundDark,
+        textColor = override.textColor ?: base.textColor,
+        textColorDark = override.textColorDark ?: base.textColorDark,
         sound = override.sound ?: base.sound,
         icon = override.icon ?: base.icon,
     )
 }
 
-/** 键级合并两组手势配置：custom 覆盖 default，音效-only 覆盖保留默认手势。 */
+/** 键级合并两组手势配置：custom 覆盖 default，外观/音效-only 覆盖保留默认手势。 */
 internal fun mergeGestureMaps(
     base: Map<String, KeyBinding>,
     overrides: Map<String, KeyBinding>,

@@ -662,6 +662,7 @@ fun KeyboardView(
                     dividerColor = dividerColor,
                     accentColor = accentColor,
                     selectedTextColor = candidateSelectedTextColor,
+                    selectedBackgroundColor = KeyboardThemes.getCandidateSelectedBgColor(state.themeId, state.isDarkTheme),
                     isDarkTheme = state.isDarkTheme,
                     // 注释（拼音/英文）与候选同对比度，避免浅灰底上不可见；主题可单独指定
                     commentColor = (KeyboardThemes.getCandidateCommentColor(
@@ -1394,6 +1395,13 @@ fun KeyboardView(
                             keyTextColor = keyTextColor,
                             specialKeyBackgroundColor = specialKeyBgColor,
                             specialKeyTextColor = specialKeyTextColor,
+                            isDarkTheme = state.isDarkTheme,
+                            styleColors = KeyStyleColors(
+                                accent = accentColor,
+                                special = specialKeyBgColor,
+                                key = keyBgColor,
+                                keyboard = keyboardBgColor,
+                            ),
                             modifier = Modifier.weight(1f),
                         )
                         if (state.keyboardBottomPaddingDp > 0) {

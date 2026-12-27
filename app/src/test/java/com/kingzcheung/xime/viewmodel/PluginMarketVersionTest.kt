@@ -10,11 +10,11 @@ import org.junit.Test
 class PluginMarketVersionTest {
 
     @Test
-    fun `插件市场按上游 3_3_0 兼容`() {
-        assertEquals("3.3.0", HostVersion.COMPAT)
+    fun `插件市场按上游 3_8_0 兼容`() {
+        assertEquals("3.8.0", HostVersion.COMPAT)
         assertEquals(HostVersion.COMPAT, PLUGIN_MARKET_HOST_VERSION)
-        assertTrue(XimeIndexParser.isCompatible(PLUGIN_MARKET_HOST_VERSION, ">=3.3.0"))
-        assertFalse(XimeIndexParser.isCompatible(PLUGIN_MARKET_HOST_VERSION, ">=3.4.0"))
+        assertTrue(XimeIndexParser.isCompatible(PLUGIN_MARKET_HOST_VERSION, ">=3.8.0"))
+        assertFalse(XimeIndexParser.isCompatible(PLUGIN_MARKET_HOST_VERSION, ">=3.9.0"))
     }
 
     @Test

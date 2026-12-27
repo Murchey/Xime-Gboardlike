@@ -139,6 +139,51 @@ data class KeyboardShadowConfig(
 )
 
 /**
+ * 键盘玻璃配置（上游 3.8 兼容）：
+ * - 底板：`keyboard.background.{alpha, alpha_dark, blur_radius, corner_radius}`
+ * - 键帽：`keyboard.key.{alpha, alpha_dark, rim}`
+ */
+data class KeyboardGlassConfig(
+    val background: GlassBackgroundConfig = GlassBackgroundConfig(),
+    val key: GlassKeyConfig = GlassKeyConfig(),
+)
+
+data class GlassBackgroundConfig(
+    val alpha: Int = 100,
+    val alphaDark: Int = alpha,
+    val blurRadius: Int = 0,
+    val cornerRadius: Int = 0,
+) {
+    fun alphaFor(isDark: Boolean): Int = if (isDark) alphaDark else alpha
+}
+
+data class GlassKeyConfig(
+    val alpha: Int = 100,
+    val alphaDark: Int = alpha,
+    val rim: Float = 0f,
+) {
+    fun alphaFor(isDark: Boolean): Int = if (isDark) alphaDark else alpha
+}
+
+internal data class GlassBackgroundPartial(
+    val alpha: Int? = null,
+    val alphaDark: Int? = null,
+    val blurRadius: Int? = null,
+    val cornerRadius: Int? = null,
+)
+
+internal data class GlassKeyPartial(
+    val alpha: Int? = null,
+    val alphaDark: Int? = null,
+    val rim: Float? = null,
+)
+
+internal data class KeyboardGlassPartial(
+    val background: GlassBackgroundPartial? = null,
+    val key: GlassKeyPartial? = null,
+)
+
+/**
  * 单个键盘的间距覆盖配置。
  */
 data class KeyboardSpacingConfig(
@@ -233,10 +278,16 @@ internal fun parseKeyBinding(
     var swipeLeft: KeyAction? = null
     var swipeRight: KeyAction? = null
     var width: Float? = null
+    var cornerRadius: Int? = null
+    var background: KeyColor? = null
+    var backgroundDark: KeyColor? = null
+    var textColor: KeyColor? = null
+    var textColorDark: KeyColor? = null
     var sound: String? = null
     var icon: String? = null
     for ((kNode, vNode) in map.entries) {
         val name = (kNode as? com.charleskorn.kaml.YamlScalar)?.content ?: continue
+        val scalar = (vNode as? com.charleskorn.kaml.YamlScalar)?.content
         when (name) {
             "tap" -> tap = parseKeyAction(vNode, GestureAction.SEND_RIME, presets)
             "double_tap" -> doubleTap = parseKeyAction(vNode, GestureAction.COMMIT, presets)
@@ -245,12 +296,38 @@ internal fun parseKeyBinding(
             "swipe_down" -> swipeDown = parseKeyAction(vNode, GestureAction.COMMIT, presets)
             "swipe_left" -> swipeLeft = parseKeyAction(vNode, GestureAction.COMMIT, presets)
             "swipe_right" -> swipeRight = parseKeyAction(vNode, GestureAction.COMMIT, presets)
-            "width" -> width = (vNode as? com.charleskorn.kaml.YamlScalar)?.content?.toFloatOrNull()
-            "sound" -> sound = (vNode as? com.charleskorn.kaml.YamlScalar)?.content?.trim()?.takeIf { it.isNotEmpty() }
-            "icon" -> icon = (vNode as? com.charleskorn.kaml.YamlScalar)?.content?.trim()?.takeIf { it.isNotEmpty() }
+            "width" -> width = scalar?.toFloatOrNull()
+            // 按键级外观覆盖：不写则完全沿用键盘级/主题默认，默认样式不变
+            "corner_radius" -> cornerRadius = scalar?.toIntOrNull()
+            "background" -> background = scalar?.let(::parseKeyColor)
+            "background_dark" -> backgroundDark = scalar?.let(::parseKeyColor)
+            "text_color" -> textColor = scalar?.let(::parseKeyColor)
+            "text_color_dark" -> textColorDark = scalar?.let(::parseKeyColor)
+            "sound" -> sound = scalar?.trim()?.takeIf { it.isNotEmpty() }
+            "icon" -> icon = scalar?.trim()?.takeIf { it.isNotEmpty() }
         }
     }
-    return KeyBinding(tap, doubleTap, longPress, swipeUp, swipeDown, swipeLeft, swipeRight, width, sound, icon)
+    return KeyBinding(
+        tap, doubleTap, longPress, swipeUp, swipeDown, swipeLeft, swipeRight, width,
+        cornerRadius, background, backgroundDark, textColor, textColorDark, sound, icon,
+    )
+}
+
+/**
+ * 解析按键级颜色（背景/文字）：
+ * - 0xRRGGBB / 0xAARRGGBB → 固定颜色
+ * - accent / primary / special / key / keyboard（可带 theme. 前缀）→ 主题色记号
+ * - 其它值视为未配置，保持默认颜色
+ */
+private fun parseKeyColor(value: String): KeyColor? {
+    val trimmed = value.trim()
+    if (trimmed.isEmpty()) return null
+    val hex = trimmed.removePrefix("0x").removePrefix("0X")
+    if (hex.length in 6..8 && hex.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
+        return hex.toLongOrNull(16)?.let(KeyColor::Hex)
+    }
+    val token = trimmed.lowercase().removePrefix("theme.")
+    return token.takeIf { it in KEY_COLOR_TOKENS }?.let(KeyColor::Token)
 }
 
 /**
@@ -466,8 +543,9 @@ data class BackgroundConfig(
 @Serializable
 data class ColorSchemeEntry(
     val name: String = "",
+    /** 主色；null 表示未配置（可用 0x000000 显式指定纯黑，勿改用哨兵值判定）。 */
     @SerialName("primary_color")
-    val primaryColor: Long = 0,
+    val primaryColor: Long? = null,
     /** 深色强调色；未配置时沿用 primary_color 提亮后的派生值。 */
     @SerialName("primary_color_dark")
     val primaryColorDark: Long = 0,
@@ -497,6 +575,11 @@ data class ColorSchemeEntry(
     val candidateSelectedTextColor: Long? = null,
     @SerialName("candidate_selected_text_color_dark")
     val candidateSelectedTextColorDark: Long? = null,
+    /** 候选选中背景色；null 表示未配置，按主色 20% 透明派生。 */
+    @SerialName("candidate_selected_bg_color")
+    val candidateSelectedBgColor: Long? = null,
+    @SerialName("candidate_selected_bg_color_dark")
+    val candidateSelectedBgColorDark: Long? = null,
     @SerialName("keyboard_background")
     val keyboardBackground: BackgroundConfig? = null,
     @SerialName("key_background")
@@ -870,6 +953,11 @@ object KeysConfigHelper {
     // 键盘阴影配置缓存
     private var keyboardShadowConfig: KeyboardShadowConfig = KeyboardShadowConfig()
 
+    // 键盘玻璃配置缓存（布局/主题 xime.custom.yaml 提供时用于兼容上游新主题）
+    private var keyboardGlassConfig: KeyboardGlassConfig = KeyboardGlassConfig()
+    @Volatile
+    private var keyboardGlassConfigured: Boolean = false
+
     // 键盘按键配置缓存
     private var keyboardKeyConfig: KeyboardKeyConfig = KeyboardKeyConfig()
 
@@ -890,7 +978,13 @@ object KeysConfigHelper {
 
     /** 按段取键手势：qwerty 走主键盘缓存（含合并键段激活态），面板段走面板缓存。 */
     fun getGestureFor(section: String, key: String, isAsciiMode: Boolean = false): KeyBinding? =
-        if (section == "qwerty") getKeyGesture(key, isAsciiMode) else _panelGestureConfigs[section]?.get(key)
+        when (section) {
+            "qwerty" -> getKeyGesture(key, isAsciiMode)
+            SECTION_TYPE_T9 -> getT9KeyGesture(key)
+            SECTION_TYPE_STROKE -> getStrokeKeyGesture(key)
+            SECTION_TYPE_HANDWRITING -> getHandwritingKeyGesture(key)
+            else -> _panelGestureConfigs[section]?.get(key)
+        }
 
     // 字体配置缓存
     private var keyboardFontConfig: KeyboardFontConfig = KeyboardFontConfig()
@@ -1014,6 +1108,7 @@ object KeysConfigHelper {
     // 方案切换时由 [setActiveKeyboardSchema] 换入。
     private var _t9GestureConfigs: Map<String, KeyBinding> = emptyMap()
     private var _strokeGestureConfigs: Map<String, KeyBinding> = emptyMap()
+    private var _handwritingGestureConfigs: Map<String, KeyBinding> = emptyMap()
     private var _t9LayoutsBySection: Map<String, KeyboardT9Config> = emptyMap()
     private var _t9GestureConfigsBySection: Map<String, Map<String, KeyBinding>> = emptyMap()
     private var _strokeLayoutsBySection: Map<String, KeyboardStrokeConfig> = emptyMap()
@@ -1038,6 +1133,7 @@ object KeysConfigHelper {
         _t9GestureConfigsBySection.values.forEach { add(it) }
         _strokeGestureConfigsBySection.values.forEach { add(it) }
         _panelGestureConfigs.values.forEach { add(it) }
+        add(_handwritingGestureConfigs)
         return refs
     }
 
@@ -1260,6 +1356,9 @@ object KeysConfigHelper {
             keyboardColorsConfig = parseKeyboardColorsFromAssets(context)
             // 键盘阴影（从原始 YAML 手动解析）
             keyboardShadowConfig = parseKeyboardShadowFromAssets(context)
+            val glassParsed = parseKeyboardGlassFromAssets(context)
+            keyboardGlassConfig = glassParsed.first
+            keyboardGlassConfigured = glassParsed.second
             // 键盘按键（从原始 YAML 手动解析）
             keyboardKeyConfig = parseKeyboardKeyFromAssets(context)
             // 字体配置（从原始 YAML 手动解析）
@@ -1333,6 +1432,7 @@ object KeysConfigHelper {
             _t9GestureConfigs = t9GestureConfigsBySection[SECTION_TYPE_T9] ?: emptyMap()
             keyboardStrokeConfig = strokeLayoutsBySection[SECTION_TYPE_STROKE] ?: keyboardStrokeConfig
             _strokeGestureConfigs = strokeGestureConfigsBySection[SECTION_TYPE_STROKE] ?: emptyMap()
+            _handwritingGestureConfigs = parseGesturesSection(context, SECTION_TYPE_HANDWRITING)
             _activeT9Section = SECTION_TYPE_T9
             _activeStrokeSection = SECTION_TYPE_STROKE
             // 面板段（数字/常用符号）装载：布局 + 手势，支持 <section>_tablet 设备档变体
@@ -1565,6 +1665,101 @@ object KeysConfigHelper {
             null
         }
     }
+
+    /** 从 xime.yaml + xime.custom.yaml 合并解析键盘玻璃配置；返回 (配置, 是否显式配置过)。 */
+    internal fun parseKeyboardGlassFromAssets(context: Context): Pair<KeyboardGlassConfig, Boolean> {
+        val builtIn = readAssetText(context, XIME_CONFIG_FILE)?.let { parseKeyboardGlassYamlText(it) }
+        val custom = readCustomText(context)?.let { parseKeyboardGlassYamlText(it) }
+        val configured = builtIn != null || custom != null
+        val defaults = KeyboardGlassConfig()
+        val cb = custom?.background
+        val bb = builtIn?.background
+        val ck = custom?.key
+        val bk = builtIn?.key
+        return KeyboardGlassConfig(
+            background = GlassBackgroundConfig(
+                alpha = tiered(cb?.alpha, bb?.alpha, defaults.background.alpha).coerceIn(0, 100),
+                alphaDark = tiered(
+                    cb?.alphaDark, bb?.alphaDark,
+                    tiered(cb?.alpha, bb?.alpha, defaults.background.alpha),
+                ).coerceIn(0, 100),
+                blurRadius = tiered(cb?.blurRadius, bb?.blurRadius, defaults.background.blurRadius)
+                    .coerceIn(0, 150),
+                cornerRadius = tiered(cb?.cornerRadius, bb?.cornerRadius, defaults.background.cornerRadius)
+                    .coerceIn(0, 96),
+            ),
+            key = GlassKeyConfig(
+                alpha = tiered(ck?.alpha, bk?.alpha, defaults.key.alpha).coerceIn(10, 100),
+                alphaDark = tiered(
+                    ck?.alphaDark, bk?.alphaDark,
+                    tiered(ck?.alpha, bk?.alpha, defaults.key.alpha),
+                ).coerceIn(10, 100),
+                rim = tiered(ck?.rim, bk?.rim, defaults.key.rim).coerceIn(0f, 1f),
+            ),
+        ) to configured
+    }
+
+    /** 从 YAML 文本提取玻璃参数：keyboard.background.{alpha,alpha_dark,blur_radius,corner_radius} 与 keyboard.key.{alpha,alpha_dark,rim}。 */
+    internal fun parseKeyboardGlassYamlText(yamlText: String): KeyboardGlassPartial? {
+        return try {
+            val root = cachedYamlNode(yamlText) as? YamlMap ?: return null
+            val keyboardNode = root.opt<YamlMap>("keyboard") ?: return null
+            var background: GlassBackgroundPartial? = null
+            keyboardNode.opt<YamlMap>("background")?.let { node ->
+                var alpha: Int? = null
+                var alphaDark: Int? = null
+                var blur: Int? = null
+                var corner: Int? = null
+                for ((k, v) in node.entries) {
+                    val field = (k as? YamlScalar)?.content ?: continue
+                    val value = (v as? YamlScalar)?.content ?: continue
+                    when (field) {
+                        "alpha" -> alpha = value.toIntOrNull()
+                        "alpha_dark" -> alphaDark = value.toIntOrNull()
+                        "blur_radius" -> blur = value.toIntOrNull()
+                        "corner_radius" -> corner = value.toIntOrNull()
+                    }
+                }
+                background = GlassBackgroundPartial(alpha, alphaDark, blur, corner)
+            }
+            var key: GlassKeyPartial? = null
+            keyboardNode.opt<YamlMap>("key")?.let { node ->
+                var alpha: Int? = null
+                var alphaDark: Int? = null
+                var rim: Float? = null
+                for ((k, v) in node.entries) {
+                    val field = (k as? YamlScalar)?.content ?: continue
+                    val value = (v as? YamlScalar)?.content ?: continue
+                    when (field) {
+                        "alpha" -> alpha = value.toIntOrNull()
+                        "alpha_dark" -> alphaDark = value.toIntOrNull()
+                        "rim" -> rim = value.toFloatOrNull()
+                    }
+                }
+                key = GlassKeyPartial(alpha, alphaDark, rim)
+            }
+            val bgConfigured = background?.let {
+                it.alpha != null || it.alphaDark != null || it.blurRadius != null || it.cornerRadius != null
+            } == true
+            val keyConfigured = key?.let {
+                it.alpha != null || it.alphaDark != null || it.rim != null
+            } == true
+            if (!bgConfigured && !keyConfigured) return null
+            KeyboardGlassPartial(
+                if (bgConfigured) background else null,
+                if (keyConfigured) key else null,
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to parse keyboard glass params", e)
+            null
+        }
+    }
+
+    /** 获取键盘玻璃配置（xime.yaml / xime.custom.yaml 的 keyboard.background / keyboard.key.alpha|rim）。 */
+    fun getKeyboardGlass(): KeyboardGlassConfig = keyboardGlassConfig
+
+    /** 当前配置是否显式声明过玻璃参数（用于布局驱动玻璃效果，避免覆盖用户既有玻璃设置）。 */
+    fun isKeyboardGlassConfigured(): Boolean = keyboardGlassConfigured
 
     /** 从 xime.yaml + xime.custom.yaml 合并解析键盘按键配置（字段级一路 fallback）。 */
     private fun parseKeyboardKeyFromAssets(context: Context): KeyboardKeyConfig {
@@ -2442,7 +2637,7 @@ object KeysConfigHelper {
             }
             result[id] = base.copy(
                 name = customEntry.name.ifEmpty { base.name },
-                primaryColor = customEntry.primaryColor.takeIf { it != 0L } ?: base.primaryColor,
+                primaryColor = customEntry.primaryColor ?: base.primaryColor,
                 primaryColorDark = customEntry.primaryColorDark.takeIf { it != 0L } ?: base.primaryColorDark,
                 keyboardBgColor = customEntry.keyboardBgColor ?: base.keyboardBgColor,
                 keyBgColor = customEntry.keyBgColor ?: base.keyBgColor,
@@ -2457,6 +2652,8 @@ object KeysConfigHelper {
                 candidateTextColorDark = customEntry.candidateTextColorDark ?: base.candidateTextColorDark,
                 candidateSelectedTextColor = customEntry.candidateSelectedTextColor ?: base.candidateSelectedTextColor,
                 candidateSelectedTextColorDark = customEntry.candidateSelectedTextColorDark ?: base.candidateSelectedTextColorDark,
+                candidateSelectedBgColor = customEntry.candidateSelectedBgColor ?: base.candidateSelectedBgColor,
+                candidateSelectedBgColorDark = customEntry.candidateSelectedBgColorDark ?: base.candidateSelectedBgColorDark,
                 keyboardBackground = customEntry.keyboardBackground ?: base.keyboardBackground,
                 keyBackground = customEntry.keyBackground ?: base.keyBackground,
                 candidateBarBackground = customEntry.candidateBarBackground ?: base.candidateBarBackground,
@@ -2631,6 +2828,9 @@ object KeysConfigHelper {
      *  键 id 为键面标签：一/丨/丿/丶/乛、*、分词、，、英。 */
     fun getStrokeKeyGesture(key: String): KeyBinding? = _strokeGestureConfigs[key]
 
+    /** 获取手写键盘按键配置（keyboard.handwriting.keys，用于按键级配色等外观覆盖）。 */
+    fun getHandwritingKeyGesture(key: String): KeyBinding? = _handwritingGestureConfigs[key]
+
     /** 获取某个按键的手势配置。 */
     /**
      * 字母键右上角的符号提示换成所选风格（Gboard）：只改 swipe_up 的显示与上屏值，
@@ -2679,6 +2879,11 @@ object KeysConfigHelper {
                     swipeLeft = binding.swipeLeft,
                     swipeRight = binding.swipeRight,
                     width = binding.width,
+                    cornerRadius = binding.cornerRadius,
+                    background = binding.background,
+                    backgroundDark = binding.backgroundDark,
+                    textColor = binding.textColor,
+                    textColorDark = binding.textColorDark,
                     sound = binding.sound,
                     icon = binding.icon,
                 )

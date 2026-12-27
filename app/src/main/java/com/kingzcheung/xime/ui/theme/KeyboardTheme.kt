@@ -90,6 +90,9 @@ data class KeyboardColorScheme(
     // 候选选中文字颜色（未配置时回退到主题强调色）
     val candidateSelectedTextColorLight: Color = Color(0xFF8F73E2),
     val candidateSelectedTextColorDark: Color = Color(0xFFD0BCFF),
+    // 候选选中背景色（Unspecified = 未配置，按强调色 20% 透明派生）
+    val candidateSelectedBgColorLight: Color = Color.Unspecified,
+    val candidateSelectedBgColorDark: Color = Color.Unspecified,
     // 分隔线颜色
     val dividerColorLight: Color = Color(0xFFDADCE0),
     val dividerColorDark: Color = Color(0xFF3C4043),
@@ -807,8 +810,7 @@ object KeyboardThemes {
         if (entry.dynamicColor) {
             return DynamicThemes.create(context, id, entry.name.ifEmpty { id })
         }
-        val primary = if (entry.primaryColor != 0L) entry.primaryColor
-        else extractImageSeedColor(context, entry)
+        val primary = entry.primaryColor ?: extractImageSeedColor(context, entry)
         val cfgColor = longToColor(primary)
         val cfgColorDark = if (entry.primaryColorDark != 0L) longToColor(entry.primaryColorDark)
         else lightenColor(cfgColor)
@@ -828,6 +830,8 @@ object KeyboardThemes {
             ?: longToColor(global.candidateTextColorDark)
         val candSelectedLight = entry.candidateSelectedTextColor?.let { longToColor(it) } ?: cfgColor
         val candSelectedDark = entry.candidateSelectedTextColorDark?.let { longToColor(it) } ?: cfgColorDark
+        val candSelectedBgLight = entry.candidateSelectedBgColor?.let { longToColor(it) } ?: Color.Unspecified
+        val candSelectedBgDark = entry.candidateSelectedBgColorDark?.let { longToColor(it) } ?: Color.Unspecified
         val candBarBgLight = resolveCandidateBarBgColor(entry, isDark = false) ?: Color.Transparent
         val candBarBgDark = resolveCandidateBarBgColor(entry, isDark = true) ?: Color.Transparent
 
@@ -856,6 +860,8 @@ object KeyboardThemes {
             candidateTextColorDark = candColorDark,
             candidateSelectedTextColorLight = candSelectedLight,
             candidateSelectedTextColorDark = candSelectedDark,
+            candidateSelectedBgColorLight = candSelectedBgLight,
+            candidateSelectedBgColorDark = candSelectedBgDark,
             keyboardBackground = entry.keyboardBackground,
             keyBackground = entry.keyBackground,
             candidateBarBackground = entry.candidateBarBackground,
@@ -1032,8 +1038,7 @@ object KeyboardThemes {
             return DynamicThemes.create(context, scheme.id, entry.name.ifEmpty { scheme.name })
                 ?: scheme
         }
-        val primary = if (entry.primaryColor != 0L) entry.primaryColor
-        else extractImageSeedColor(context, entry)
+        val primary = entry.primaryColor ?: extractImageSeedColor(context, entry)
         val cfgColor = longToColor(primary)
         val cfgColorDark = if (entry.primaryColorDark != 0L) longToColor(entry.primaryColorDark)
         else lightenColor(cfgColor)
@@ -1063,6 +1068,10 @@ object KeyboardThemes {
                 ?: cfgColor,
             candidateSelectedTextColorDark = entry.candidateSelectedTextColorDark?.let { longToColor(it) }
                 ?: cfgColorDark,
+            candidateSelectedBgColorLight = entry.candidateSelectedBgColor?.let { longToColor(it) }
+                ?: scheme.candidateSelectedBgColorLight,
+            candidateSelectedBgColorDark = entry.candidateSelectedBgColorDark?.let { longToColor(it) }
+                ?: scheme.candidateSelectedBgColorDark,
             keyboardBackground = entry.keyboardBackground ?: scheme.keyboardBackground,
             keyBackground = entry.keyBackground ?: scheme.keyBackground,
             candidateBarBackground = entry.candidateBarBackground ?: scheme.candidateBarBackground,
@@ -1196,6 +1205,17 @@ object KeyboardThemes {
     }
 
     /** 候选选中文字色，未显式配置时回退到按键文字色。 */
+    /**
+     * 候选选中背景色：显式配置时原样使用（支持带透明度），
+     * 未配置时按强调色 20% 透明派生，保持既有观感。
+     */
+    fun getCandidateSelectedBgColor(themeId: String, isDark: Boolean): Color {
+        val theme = getThemeById(themeId)
+        val configured = if (isDark) theme.candidateSelectedBgColorDark else theme.candidateSelectedBgColorLight
+        if (configured != Color.Unspecified) return configured
+        return getAccentColor(themeId, isDark).copy(alpha = 0.2f)
+    }
+
     fun getCandidateSelectedTextColor(themeId: String, isDark: Boolean): Color {
         val theme = getThemeById(themeId)
         return if (isDark) theme.candidateSelectedTextColorDark else theme.candidateSelectedTextColorLight

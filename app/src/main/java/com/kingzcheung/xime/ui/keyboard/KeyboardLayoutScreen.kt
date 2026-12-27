@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.ui.keyboard
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -78,6 +79,20 @@ fun KeyboardLayoutScreen(
     val kbShadow = KeysConfigHelper.getKeyboardShadow()
     val kbKey = KeysConfigHelper.getKeyboardKeyConfig()
     val accentColor = KeyboardThemes.getAccentColor(uiState.themeId, uiState.isDarkTheme)
+    val keyStyleColors = KeyStyleColors(
+        accent = accentColor,
+        special = specialKeyBgColor,
+        key = keyBgColor,
+        keyboard = keyboardBgColor,
+    )
+    val glassContext = LocalContext.current
+    val effectiveGlass = com.kingzcheung.xime.settings.effectiveGlassConfig(glassContext, uiState.isDarkTheme)
+    val glassKeysEnabled = effectiveGlass.frosted.enabled && (
+        effectiveGlass.layoutDriven ||
+            (com.kingzcheung.xime.ui.theme.GlassEffect.enabled &&
+                com.kingzcheung.xime.settings.SettingsPreferences.getGlassBlurMode(glassContext) ==
+                com.kingzcheung.xime.settings.SettingsPreferences.GLASS_BLUR_MODE_IME_WINDOW)
+        )
 
     // 代码布局（九键 / 笔画 / 手写）的键面圆角与阴影圆角同样走「yaml 按键盘覆盖 → 设备档」，
     // 与 26 键 / 面板共用同一条解析：平板统一 14dp（此前这三处漏了设备档，仍是全局 8dp/硬编码 6dp）。
@@ -122,7 +137,11 @@ fun KeyboardLayoutScreen(
     key(keyboardState) {
         key(uiState.swipeCancelEpoch) {
             CompositionLocalProvider(
-                LocalKeyPressHighlightColor provides pressHighlightColor
+                LocalKeyPressHighlightColor provides pressHighlightColor,
+                LocalKeyStyleColors provides keyStyleColors,
+                LocalIsDarkTheme provides uiState.isDarkTheme,
+                LocalGlassKeyAlpha provides effectiveGlass.frosted.keyOpacity,
+                LocalGlassKeysEnabled provides glassKeysEnabled,
             ) {
             when (keyboardState) {
             is KeyboardLayoutState.Chinese -> {

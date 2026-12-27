@@ -256,9 +256,13 @@ fun KeyboardLayout(
     val bubbleBgColor = palette.bubbleBgColor
     val kbKey = KeysConfigHelper.getKeyboardKeyConfig()
     val shadowParams = resolveKeyboardShadowParams()
-    val glassConfig = FrostedGlassPreferences.read(context, uiState.isDarkTheme)
-    val glassKeysEnabled = GlassEffect.enabled && glassConfig.enabled &&
-        SettingsPreferences.getGlassBlurMode(context) == SettingsPreferences.GLASS_BLUR_MODE_IME_WINDOW
+    val effectiveGlass = com.kingzcheung.xime.settings.effectiveGlassConfig(context, uiState.isDarkTheme)
+    val glassConfig = effectiveGlass.frosted
+    val glassKeysEnabled = glassConfig.enabled && (
+        effectiveGlass.layoutDriven ||
+            (GlassEffect.enabled &&
+                SettingsPreferences.getGlassBlurMode(context) == SettingsPreferences.GLASS_BLUR_MODE_IME_WINDOW)
+        )
     val glassKeyAlpha = glassConfig.keyOpacity
     val shadowEnabled = shadowParams.enabled && !glassKeysEnabled
     val shadowElevation = shadowParams.elevation
@@ -576,6 +580,7 @@ fun KeyboardLayout(
                 ) {
                     val env = QwertyRowEnv(
                         isAsciiMode = isAsciiMode,
+                        isDarkTheme = uiState.isDarkTheme,
                         isComposing = isComposing,
                         isShifted = visualIsShifted,
                         shiftMode = visualShiftMode,
@@ -853,8 +858,9 @@ internal fun functionKeyGestures(
 }
 
 /** 一行内的共享渲染参数（颜色/回调等），供行循环与功能键组件复用；主键盘与面板渲染共用。 */
-internal class QwertyRowEnv(
+internal data class QwertyRowEnv(
     val isAsciiMode: Boolean,
+    val isDarkTheme: Boolean = false,
     /** 组合态（中文方案）：Shift 键变为分词键，插入音节分隔符（xian → xi'an）。 */
     val isComposing: Boolean = false,
     val isShifted: Boolean,
@@ -1275,44 +1281,51 @@ private fun BottomActionKey(content: @Composable () -> Unit) {
 
 @Composable
 internal fun FunctionKeyCell(id: String, env: QwertyRowEnv, modifier: Modifier) {
+    // 按键级外观覆盖：只影响当前键，未配置时 keyEnv === env、圆角沿用外层
+    val style = keyStyleOverride(env.section, id, env.isAsciiMode, env.isDarkTheme)
+    val keyEnv = env.withKeyStyle(style)
+    val radius = style.cornerRadius ?: LocalKeyCornerRadius.current
     val regularImage = LocalKeyBackgroundImage.current
     val specialImage = LocalSpecialKeyBackgroundImage.current
     // 功能键使用独立键帽积雪造型；未配置时沿用普通键帽图
-    CompositionLocalProvider(LocalKeyBackgroundImage provides (specialImage ?: regularImage)) {
+    CompositionLocalProvider(
+        LocalKeyCornerRadius provides radius,
+        LocalKeyBackgroundImage provides (specialImage ?: regularImage),
+    ) {
     when (id) {
-        "shift" -> ShiftCell(env, modifier)
-        "caps" -> CapsCell(env, modifier)
-        "shift_left" -> ShiftCell(env, modifier, id = "shift_left")
-        "shift_right" -> ShiftCell(env, modifier, id = "shift_right")
-        "delete" -> DeleteCell(env, modifier)
-        "mode_change" -> BottomActionKey { ModeChangeCell(env, modifier) }
-        "comma" -> CommaCell(env, modifier)
+        "shift" -> ShiftCell(keyEnv, modifier)
+        "caps" -> CapsCell(keyEnv, modifier)
+        "shift_left" -> ShiftCell(keyEnv, modifier, id = "shift_left")
+        "shift_right" -> ShiftCell(keyEnv, modifier, id = "shift_right")
+        "delete" -> DeleteCell(keyEnv, modifier)
+        "mode_change" -> BottomActionKey { ModeChangeCell(keyEnv, modifier) }
+        "comma" -> CommaCell(keyEnv, modifier)
         // 句号键（手机底行空格右侧）：与逗号同档，支持主题色与多符号长按气泡
-        "period" -> PeriodCell(env, modifier)
-        "space" -> SpaceCell(env, modifier)
-        "earth" -> EarthCell(env, modifier)
-        "enter" -> BottomActionKey { EnterCell(env, modifier, env.ctrlFontSize) }
+        "period" -> PeriodCell(keyEnv, modifier)
+        "space" -> SpaceCell(keyEnv, modifier)
+        "earth" -> EarthCell(keyEnv, modifier)
+        "enter" -> BottomActionKey { EnterCell(keyEnv, modifier, keyEnv.ctrlFontSize) }
         "symbol" -> PanelActionCell(
-            "symbol", GestureAction.TOGGLE_SYMBOLS, "", rememberVectorPainter(Icons.TwoTone.KeyboardAlt), env, modifier,
+            "symbol", GestureAction.TOGGLE_SYMBOLS, "", rememberVectorPainter(Icons.TwoTone.KeyboardAlt), keyEnv, modifier,
         )
         "emoji" -> PanelActionCell(
-            "emoji", GestureAction.SWITCH_ROUTE, "emoji", rememberVectorPainter(Icons.Filled.EmojiEmotions), env, modifier,
+            "emoji", GestureAction.SWITCH_ROUTE, "emoji", rememberVectorPainter(Icons.Filled.EmojiEmotions), keyEnv, modifier,
         )
         "voice" -> PanelActionCell(
-            "voice", GestureAction.VOICE, "", rememberVectorPainter(Icons.Filled.Mic), env, modifier,
+            "voice", GestureAction.VOICE, "", rememberVectorPainter(Icons.Filled.Mic), keyEnv, modifier,
         )
         "tab" -> PanelActionCell(
-            "tab", GestureAction.TAB, "", rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardTab), env, modifier,
+            "tab", GestureAction.TAB, "", rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardTab), keyEnv, modifier,
         )
-        "cursor_left" -> CursorMoveCell(-1, env, modifier)
-        "cursor_right" -> CursorMoveCell(1, env, modifier)
+        "cursor_left" -> CursorMoveCell(-1, keyEnv, modifier)
+        "cursor_right" -> CursorMoveCell(1, keyEnv, modifier)
         // 面板专用功能键（数字/常用符号键盘；行为内置，与旧硬编码面板一致）
-        "back" -> PanelBackCell(env, modifier)
-        "back_right" -> PanelBackCell(env, modifier, id = "back_right")
-        "number" -> PanelTextCell("number", "123", "number", special = true, env, modifier)
-        "open_symbols" -> PanelTextCell("open_symbols", stringResource(R.string.keyboard_symbol), "symbol", special = true, env, modifier)
-        "space_bar" -> PanelTextCell("space_bar", stringResource(R.string.keyboard_space), "space", special = true, env, modifier)
-        "space_key" -> PanelTextCell("space_key", stringResource(R.string.keyboard_space), "space", special = false, env, modifier)
+        "back" -> PanelBackCell(keyEnv, modifier)
+        "back_right" -> PanelBackCell(keyEnv, modifier, id = "back_right")
+        "number" -> PanelTextCell("number", "123", "number", special = true, keyEnv, modifier)
+        "open_symbols" -> PanelTextCell("open_symbols", stringResource(R.string.keyboard_symbol), "symbol", special = true, keyEnv, modifier)
+        "space_bar" -> PanelTextCell("space_bar", stringResource(R.string.keyboard_space), "space", special = true, keyEnv, modifier)
+        "space_key" -> PanelTextCell("space_key", stringResource(R.string.keyboard_space), "space", special = false, keyEnv, modifier)
         else -> FileLogger.w("XimeKeyboard", "功能键 id \"$id\" 没有对应组件，该键不会显示：请改用受支持的 id")
     }
     }
@@ -2476,14 +2489,21 @@ fun KeyboardRowWithConfig(
                     selectedLabel, longPressGestureMap, onKeyPress, onCommitText, onGestureAction)
             } }
 
+            // 按键级外观覆盖（圆角 / 背景 / 文字颜色）；未配置时用行级默认
+            val keyStyle = keyStyleOverride("qwerty", key, isAsciiMode, LocalIsDarkTheme.current)
+            val keyBackground = keyStyle.background ?: config.keyBackgroundColor
+            val keyText = keyStyle.textColor ?: config.keyTextColor
+            val keyRadius = keyStyle.cornerRadius ?: LocalKeyCornerRadius.current
+            val keyShadowRadius = keyStyle.cornerRadius ?: config.shadowShapeRadius
+            CompositionLocalProvider(LocalKeyCornerRadius provides keyRadius) {
             if (compactButton) {
                 SwipeableKeyButtonLandscape(
                     text = displayText,
                     // tap.bubble: false → 不弹按压气泡（默认 true，行为与改动前一致）
                     pressText = displayText.takeIf { tapAction?.bubble ?: true },
                     onClick = onClick,
-                    backgroundColor = config.keyBackgroundColor,
-                    textColor = config.keyTextColor,
+                    backgroundColor = keyBackground,
+                    textColor = keyText,
                     modifier = Modifier.weight(keyWidths?.getOrNull(index) ?: 1f),
                     swipeText = swipeUpText,
                     swipeDownText = swipeDownText,
@@ -2503,7 +2523,7 @@ fun KeyboardRowWithConfig(
                     swipeFontSize = effectiveSwipeFontSize,
                     shadowEnabled = config.shadowEnabled,
                     shadowElevation = config.shadowElevation,
-                    shadowShapeRadius = config.shadowShapeRadius,
+                    shadowShapeRadius = keyShadowRadius,
                 )
             } else {
             SwipeableKeyButton(
@@ -2514,8 +2534,8 @@ fun KeyboardRowWithConfig(
                 // tap.bubble: false → 不弹按压气泡（默认 true，行为与改动前一致）
                 pressText = displayText.takeIf { tapAction?.bubble ?: true },
                 onClick = onClick,
-                backgroundColor = config.keyBackgroundColor,
-                textColor = config.keyTextColor,
+                backgroundColor = keyBackground,
+                textColor = keyText,
                 modifier = Modifier.weight(keyWidths?.getOrNull(index) ?: 1f),
                 a11yDescription = rawDisplayText.takeIf { hideMainLabel },
                 swipeText = swipeUpText,
@@ -2536,8 +2556,9 @@ fun KeyboardRowWithConfig(
                 swipeFontSize = effectiveSwipeFontSize,
                 shadowEnabled = config.shadowEnabled,
                 shadowElevation = config.shadowElevation,
-                shadowShapeRadius = config.shadowShapeRadius,
+                shadowShapeRadius = keyShadowRadius,
             )
+            }
             }
         }
     }
@@ -2721,6 +2742,7 @@ private fun LandscapeKeyboardContent(
     val onGestureAction = buildUiGestureHandler(viewModel, callbacks, uiState, requestVoice, onKeyPress)
     val env = QwertyRowEnv(
         isAsciiMode = isAsciiMode,
+        isDarkTheme = uiState.isDarkTheme,
         isComposing = isComposing,
         isShifted = visualIsShifted,
         shiftMode = visualShiftMode,

@@ -76,3 +76,46 @@ object FrostedGlassPreferences {
         editor.apply()
     }
 }
+
+
+/** 结合用户玻璃设置与布局/主题声明的 keyboard.background / key.alpha|rim 得到的有效玻璃参数。 */
+data class EffectiveGlassConfig(
+    val frosted: FrostedGlassConfig,
+    /** 键帽高光边强度（布局声明优先，否则沿用旧版固定 0.6） */
+    val rimStrength: Float,
+    val topCornerRadius: Int,
+    /** 是否由布局/主题配置驱动（true 时按配置值渲染，无需用户手动开启玻璃） */
+    val layoutDriven: Boolean,
+)
+
+fun effectiveGlassConfig(context: android.content.Context, isDark: Boolean): EffectiveGlassConfig {
+    val prefs = FrostedGlassPreferences.read(context, isDark)
+    if (!KeysConfigHelper.isKeyboardGlassConfigured()) {
+        return EffectiveGlassConfig(
+            frosted = prefs,
+            rimStrength = 0.6f,
+            topCornerRadius = 0,
+            layoutDriven = false,
+        )
+    }
+    val glass = KeysConfigHelper.getKeyboardGlass()
+    val bgAlpha = glass.background.alphaFor(isDark) / 100f
+    val keyAlpha = glass.key.alphaFor(isDark) / 100f
+    val density = context.resources?.displayMetrics?.density?.takeIf { it > 0f } ?: 1f
+    val blurDp = if (glass.background.blurRadius > 0) glass.background.blurRadius / density else 0f
+    val active = !com.kingzcheung.xime.ui.theme.MinimalPowerMode.enabled && (
+        bgAlpha < 0.999f || keyAlpha < 0.999f ||
+            glass.background.blurRadius > 0 || glass.key.rim > 0f
+        )
+    return EffectiveGlassConfig(
+        frosted = prefs.copy(
+            enabled = active,
+            keyOpacity = keyAlpha,
+            backgroundOpacity = bgAlpha,
+            blurRadiusDp = blurDp,
+        ),
+        rimStrength = glass.key.rim,
+        topCornerRadius = glass.background.cornerRadius,
+        layoutDriven = true,
+    )
+}

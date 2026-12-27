@@ -117,6 +117,7 @@ data class CandidateBarVisuals(
     val dividerColor: Color,
     val accentColor: Color = Color(0xFF1A73E8),
     val selectedTextColor: Color = Color(0xFF1A73E8),
+    val selectedBackgroundColor: Color = Color.Unspecified,
     val isDarkTheme: Boolean = false,
     /** 候选注释（拼音/英文）颜色；与主候选同对比度，仅靠字号区分。 */
     val commentColor: Color = textColor,
@@ -535,6 +536,7 @@ fun CandidateBar(
                                 containerColor = visuals.textColor.copy(alpha = 0.10f),
                                 textColor = visuals.textColor,
                                 accentColor = visuals.accentColor,
+                                selectedBackgroundColor = visuals.selectedBackgroundColor,
                                 dividerColor = visuals.dividerColor,
                                 fontSize = candidateTextSize.sp,
                                 fontFamily = candidateFontFamily,
@@ -563,6 +565,7 @@ fun CandidateBar(
                                 isSelected = index == 0 && visuals.highlightFirstCandidate,
                                 accentColor = visuals.accentColor,
                                 selectedTextColor = visuals.selectedTextColor,
+                                selectedBackgroundColor = visuals.selectedBackgroundColor,
                                 commentColor = visuals.commentColor,
                                 fontSize = candidateTextSize.sp,
                                 candidateFontFamily = candidateFontFamily,
@@ -586,6 +589,7 @@ fun CandidateBar(
                             isSelected = assocState?.highlightIndex == index,
                             accentColor = visuals.accentColor,
                             selectedTextColor = visuals.selectedTextColor,
+                            selectedBackgroundColor = visuals.selectedBackgroundColor,
                             commentColor = visuals.commentColor,
                             fontSize = candidateTextSize.sp,
                             candidateFontFamily = candidateFontFamily,
@@ -903,15 +907,18 @@ fun ClipboardImageCandidateItem(
     accentColor: Color,
     dividerColor: Color = Color.Unspecified,
     isSelected: Boolean = false,
+    selectedBackgroundColor: Color = Color.Unspecified,
     fontSize: androidx.compose.ui.unit.TextUnit = 16.sp,
     fontFamily: androidx.compose.ui.text.font.FontFamily = androidx.compose.ui.text.font.FontFamily.Default,
     onLongClick: (() -> Unit)? = null,
 ) {
+    val selectedBg = if (selectedBackgroundColor == Color.Unspecified) accentColor.copy(alpha = 0.2f)
+    else selectedBackgroundColor
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(
-                if (isSelected) accentColor.copy(alpha = 0.2f) else containerColor
+                if (isSelected) selectedBg else containerColor
             )
             .tolerantClick(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 5.dp, vertical = 4.dp),
@@ -981,6 +988,7 @@ fun CandidateItem(
     isSelected: Boolean = false,
     accentColor: Color = Color(0xFF1A73E8),
     selectedTextColor: Color = Color(0xFF1A73E8),
+    selectedBackgroundColor: Color = Color.Unspecified,
     /** 注释（拼音/英文）颜色；缺省回退主候选色。 */
     commentColor: Color = textColor,
     @SuppressLint("ModifierParameter") modifier: Modifier = Modifier,
@@ -991,12 +999,14 @@ fun CandidateItem(
     /** 单字候选的最小占位宽度：参考 Gboard 的宽松单元格，避免候选挤在一起。 */
     minWidth: Dp = 0.dp,
 ) {
+    val selectedBg = if (selectedBackgroundColor == Color.Unspecified) accentColor.copy(alpha = 0.12f)
+    else selectedBackgroundColor
     Row(
         modifier = modifier
             .widthIn(min = minWidth)
             .clip(RoundedCornerShape(8.dp))
             .background(
-                if (isSelected) accentColor.copy(alpha = 0.12f)
+                if (isSelected) selectedBg
                 else Color.Transparent
             )
             // 候选栏在 LazyRow 内且外层还有滚动手势：用 tolerantClick 容忍轻点的小位移，

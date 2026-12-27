@@ -119,7 +119,10 @@ internal fun glassFill(color: Color): Color =
 @Composable
 internal fun Modifier.glassRim(shape: Shape): Modifier {
     if (!LocalGlassKeysEnabled.current || LocalGlassKeyAlpha.current >= 0.99f) return this
-    val strength = 0.6f
+    val strength = if (com.kingzcheung.xime.settings.KeysConfigHelper.isKeyboardGlassConfigured()) {
+        com.kingzcheung.xime.settings.KeysConfigHelper.getKeyboardGlass().key.rim.coerceIn(0f, 1f)
+    } else 0.6f
+    if (strength <= 0f) return this
     // 顶边迎光、底边保留余光，宽键沿水平方向保持一致亮度。
     val edge = Brush.verticalGradient(
         0.00f to Color.White.copy(alpha = 0.40f * strength),
