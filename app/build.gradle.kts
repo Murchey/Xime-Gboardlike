@@ -6,6 +6,13 @@ import java.util.Properties
 
 buildscript {
     repositories {
+        // 与 settings.gradle.kts 的插件/依赖仓库保持一致：优先镜像，避免 CI 直连 Maven Central 触发 429
+        maven { setUrl("https://mirrors.cloud.tencent.com/nexus/repository/maven-public") }
+        maven { setUrl("https://maven.aliyun.com/repository/central") }
+        maven { setUrl("https://maven.aliyun.com/repository/jcenter") }
+        maven { setUrl("https://maven.aliyun.com/repository/google") }
+        maven { setUrl("https://maven.aliyun.com/repository/gradle-plugin") }
+        maven { setUrl("https://maven.aliyun.com/repository/public") }
         google()
         mavenCentral()
     }
