@@ -23,6 +23,23 @@ object FloatingCardGeometry {
     /** 横屏悬浮键盘可用高度小，控制栏用紧凑高度，少占底部空间 */
     const val DRAG_BAR_COMPACT_HEIGHT_DP = 36
 
+    /** 横屏悬浮键盘触底后距屏幕底边的最小留白（dp）：只避开手势条，不再按整条导航栏悬空。 */
+    const val LANDSCAPE_MIN_BOTTOM_GAP_DP = 16
+
+    /**
+     * 悬浮键盘触底时的底边距（dp）：导航栏已排除时为 0；横屏只保留 [LANDSCAPE_MIN_BOTTOM_GAP_DP]，
+     * 竖屏沿用可见导航栏高度。
+     */
+    fun floatingMinBottomGapDp(
+        visibleNavBarHeightDp: Int,
+        navBarAlreadyExcluded: Boolean,
+        isLandscape: Boolean,
+    ): Int = when {
+        navBarAlreadyExcluded -> 0
+        isLandscape -> minOf(visibleNavBarHeightDp, LANDSCAPE_MIN_BOTTOM_GAP_DP)
+        else -> visibleNavBarHeightDp
+    }
+
     fun dragBarHeightDp(isLandscape: Boolean): Int =
         if (isLandscape) DRAG_BAR_COMPACT_HEIGHT_DP else DRAG_BAR_HEIGHT_DP
 

@@ -956,8 +956,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val physicalH = resources.displayMetrics.heightPixels / resources.displayMetrics.density
         val navBarAlreadyExcluded = (physicalH - screenH) >=
             (navBarDp + tryGetStatusBarHeightDp(this, window.window) - 3)
-        val minY = if (isFloatingMode && !navBarAlreadyExcluded) {
-            tryGetVisibleNavBarHeightDp(this, window.window)
+        val minY = if (isFloatingMode) {
+            FloatingCardGeometry.floatingMinBottomGapDp(
+                visibleNavBarHeightDp = tryGetVisibleNavBarHeightDp(this, window.window),
+                navBarAlreadyExcluded = navBarAlreadyExcluded,
+                isLandscape = isLandscape,
+            )
         } else 0
         val maxY = FloatingCardGeometry.clampOffsetY(Int.MAX_VALUE, minY, effectiveH, cardH)
         val clampedX = loadedX.coerceIn(-halfMargin, halfMargin)
@@ -2191,6 +2195,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     loadDarkModePreference()
                 }
                 val screenHeightDp = resources.configuration.screenHeightDp
+                val screenWidthDp = resources.configuration.screenWidthDp
+                val screenIsLandscape = screenWidthDp > screenHeightDp
                 val physicalScreenDp = (resources.displayMetrics.heightPixels / resources.displayMetrics.density).roundToInt()
                 val statusBarHeightDp = tryGetStatusBarHeightDp(this@XimeInputMethodService, window.window)
                 val navBarHeightDp = tryGetNavBarHeightDp(this@XimeInputMethodService, window.window)
@@ -2199,10 +2205,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 val effectiveScreenH = if (state.isFloatingMode) physicalScreenDp - statusBarHeightDp else screenHeightDp
                 val windowVisibleHeightDp = effectiveScreenH
                 val navBarAlreadyExcluded = (physicalScreenDp - screenHeightDp) >= (navBarHeightDp + statusBarHeightDp - 3)
-                val floatingMinY = if (navBarAlreadyExcluded) 0 else visibleNavBarHeightDp
+                val floatingMinY = FloatingCardGeometry.floatingMinBottomGapDp(
+                    visibleNavBarHeightDp = visibleNavBarHeightDp,
+                    navBarAlreadyExcluded = navBarAlreadyExcluded,
+                    isLandscape = screenIsLandscape,
+                )
 
-                val screenWidthDp = resources.configuration.screenWidthDp
-                val screenIsLandscape = screenWidthDp > screenHeightDp
                 val isLandscape = !state.isFloatingMode && screenIsLandscape
                 // 悬浮：统一由 floatingDisplayHeightDp 按“悬浮高度 > 停靠基准高 > 按可用高封顶”计算；
                 // 非悬浮：当前方向的停靠高度（横屏/竖屏各用各的存值与默认值）再按屏高封顶
@@ -4146,8 +4154,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                         win.setNavigationBarColor(android.graphics.Color.TRANSPARENT)
                     }
                 } else if (state.isFloatingMode) {
+                    // 悬浮键盘同样要能拖到屏幕底边：窗口 edge-to-edge，否则内容区被导航栏内缩，
+                    // 卡片最低只能停在导航栏上方（表现为「触底距离」不变）。
+                    androidx.core.view.WindowCompat.setDecorFitsSystemWindows(win, false)
                     win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
                     win.setDimAmount(0f)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        win.isNavigationBarContrastEnforced = false
+                    }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                         win.setNavigationBarColor(android.graphics.Color.TRANSPARENT)
                     }

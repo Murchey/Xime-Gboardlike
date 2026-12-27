@@ -121,6 +121,16 @@ class FloatingCardGeometryTest {
     }
 
     @Test
+    fun `landscape floating bottom gap only keeps gesture bar clearance`() {
+        // 横屏导航栏 inset 常报整条导航栏高度（48dp），触底不应悬空整条导航栏，只留 16dp
+        assertEquals(16, FloatingCardGeometry.floatingMinBottomGapDp(48, false, isLandscape = true))
+        assertEquals(8, FloatingCardGeometry.floatingMinBottomGapDp(8, false, isLandscape = true))
+        assertEquals(48, FloatingCardGeometry.floatingMinBottomGapDp(48, false, isLandscape = false))
+        assertEquals(0, FloatingCardGeometry.floatingMinBottomGapDp(48, true, isLandscape = true))
+        assertEquals(0, FloatingCardGeometry.floatingMinBottomGapDp(48, true, isLandscape = false))
+    }
+
+    @Test
     fun `floating display height matches resize preview in landscape without user height`() {
         // 横屏默认：悬浮高度未单独调过，基准高取竖屏长边 × 默认占比（837 × 35% = 292），
         // 再按横屏可用高度 358dp 封顶到 273dp；不能按横屏短边 341dp 重算成 119dp。
