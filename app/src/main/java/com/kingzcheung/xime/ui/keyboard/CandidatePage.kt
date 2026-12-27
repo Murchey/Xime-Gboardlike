@@ -939,6 +939,7 @@ private fun CandidateRailSymbolKey(
             .fillMaxWidth()
             // 非按压透明：容器已画 keyBg，条目再画一遍会把半透明主题键色叠两次
             // （合成后比键盘左栏面板更亮）；按压走统一反馈，与其余键区一致
+            .clip(RoundedCornerShape(8.dp))
             .keyPressFeedback(isPressed, Color.Transparent, RoundedCornerShape(8.dp))
             .tolerantClick(
                 showRipple = false,

@@ -133,7 +133,7 @@ fun MarketHubContent(
     onNavigateToLocal: () -> Unit = {},
     onNavigateToModelLocal: () -> Unit = {},
     onNavigateToLayoutLocal: () -> Unit = {},
-    initialTab: Int = 1,
+    initialTab: Int = 0,
 ) {
     val context = LocalContext.current
     var tabIndex by remember { mutableIntStateOf(initialTab) }
