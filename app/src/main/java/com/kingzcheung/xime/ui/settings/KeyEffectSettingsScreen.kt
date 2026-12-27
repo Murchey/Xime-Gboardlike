@@ -4,31 +4,41 @@ import com.kingzcheung.xime.R
 
 import com.kingzcheung.xime.i18n.tr
 
-import androidx.compose.foundation.background
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.twotone.GraphicEq
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kingzcheung.xime.settings.ImportKind
+import com.kingzcheung.xime.settings.ImportManager
+import com.kingzcheung.xime.settings.SchemaManager
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.declarative.SettingValue
 import com.kingzcheung.xime.viewmodel.KeyEffectSettingsViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,8 +48,36 @@ fun KeyEffectSettingsContent(
     val viewModel: KeyEffectSettingsViewModel = viewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     // 声明式设置层：与 SettingsPreferences 共用同一份 SharedPreferences
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val settingsStore = androidx.compose.runtime.remember(context) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var importingSound by remember { mutableStateOf(false) }
+    val soundPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val name = ImportManager.queryDisplayName(context, uri)
+            ?.let { SchemaManager.sanitizeDisplayName(it) }
+        if (name == null || !SchemaManager.isSound(name)) {
+            Toast.makeText(context, tr(R.string.s_yinxiao_geshibuzhichi), Toast.LENGTH_SHORT).show()
+            return@rememberLauncherForActivityResult
+        }
+        importingSound = true
+        scope.launch {
+            val message = when (val result = ImportManager.import(context, uri)) {
+                is ImportManager.ImportResult.Content -> when {
+                    !result.success -> result.message ?: tr(R.string.s_daorushibai)
+                    result.kind == ImportKind.SOUND -> tr(R.string.s_yinxiao_daoru_wancheng, name)
+                    else -> result.message ?: tr(R.string.s_daoruchenggong)
+                }
+                is ImportManager.ImportResult.Failed -> tr(R.string.s_daorushibai_2, result.reason)
+                is ImportManager.ImportResult.Unsupported -> tr(R.string.s_buzhichidewenjianleixing)
+                is ImportManager.ImportResult.Plugin -> tr(R.string.s_daorushibai)
+            }
+            importingSound = false
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
+    val settingsStore = remember(context) {
         com.kingzcheung.xime.settings.declarative.SharedPreferencesSettingsStore(
             SettingsPreferences.getPrefsPublic(context)
         )
@@ -78,6 +116,23 @@ fun KeyEffectSettingsContent(
                     DeclarativeSettingItems(
                         specs = KeyEffectSettingsSpecs.sound,
                         store = settingsStore,
+                    )
+                    SettingsItem(
+                        icon = Icons.TwoTone.GraphicEq,
+                        title = tr(R.string.s_yinxiao_daoru),
+                        subtitle = tr(R.string.s_yinxiao_daoru_fu),
+                        badgeText = if (importingSound) tr(R.string.s_jinxingzhong) else null,
+                        showArrow = true,
+                        onClick = {
+                            if (!importingSound) {
+                                soundPicker.launch(
+                                    arrayOf(
+                                        "audio/*", "application/ogg", "audio/ogg",
+                                        "audio/wav", "audio/x-wav", "audio/mpeg", "*/*",
+                                    )
+                                )
+                            }
+                        },
                     )
                 })
             }

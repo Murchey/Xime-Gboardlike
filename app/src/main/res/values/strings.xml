@@ -1983,6 +1983,9 @@
 <string name="s_daoru_peizhi_tishi">已保存到 rime 目录，部署后生效</string>
 <string name="s_daoru_ziyuan_tishi">已导入到本地资源</string>
 <string name="s_yinxiao_daoruchenggong">音效已导入到 rime/sounds/%1$s，可在按键配置中用 sound: sounds/%1$s 引用</string>
+<string name="s_yinxiao_daoru">导入自定义音效</string>
+<string name="s_yinxiao_daoru_wancheng">已导入音效：%1$s</string>
+<string name="s_yinxiao_daoru_fu">支持 OGG / WAV / MP3，单文件 ≤256KB、时长 ≤2 秒；导入后在按键配置中用 sound: sounds/文件名 引用</string>
 <string name="s_yinxiao_geshibuzhichi">只支持 OGG / WAV / MP3 音效文件</string>
 <string name="s_yinxiao_wenjianguoda">音效文件超过 256KB，未导入</string>
 <string name="s_yinxiao_shichangguoda">音效时长超过 2 秒，未导入</string>
