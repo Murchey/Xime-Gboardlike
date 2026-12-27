@@ -362,8 +362,8 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
 
     // Ktor embedded server for wireless import
-    implementation("io.ktor:ktor-server-core:3.6.0")
-    implementation("io.ktor:ktor-server-cio:3.6.0")
+    implementation("io.ktor:ktor-server-core:3.6.3")
+    implementation("io.ktor:ktor-server-cio:3.6.3")
     implementation(libs.kotlinx.serialization.json)
 
     // Room 3.0 (SQLite)
@@ -384,7 +384,7 @@ dependencies {
     testImplementation("org.mockito:mockito-core:5.24.0")
     testImplementation("org.mockito.kotlin:mockito-kotlin:6.4.0")
     // JVM 单测使用真实 org.json 实现（android.jar 内为抛异常的 stub）
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20261213")
 
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
