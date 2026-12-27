@@ -18,9 +18,9 @@ class T9LandscapeSplitTest {
     }
 
     @Test
-    fun digitPadCoversOneToNineInThreeRows() {
+    fun digitPadPutsSymbolInFirstCellThenTwoToNine() {
         assertEquals(
-            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9"),
+            listOf("symbol", "2", "3", "4", "5", "6", "7", "8", "9"),
             t9SplitDigitOrder(),
         )
     }
@@ -37,16 +37,9 @@ class T9LandscapeSplitTest {
     }
 
     @Test
-    fun digitPadOneShowsWordSeparatorFace() {
-        assertEquals(T9DigitFace.BADGE, t9SplitDigitFace("1"))
-        assertEquals(T9DigitFace.DIGIT, t9SplitDigitFace("2"))
-        assertEquals(T9DigitFace.DIGIT, t9SplitDigitFace("0"))
-    }
-
-    @Test
-    fun letterPanelCoversSymbolFirstThenTwoToNine() {
+    fun letterPanelPutsWordSeparatorInFirstCellThenTwoToNine() {
         assertEquals(
-            listOf("symbol", "2", "3", "4", "5", "6", "7", "8", "9"),
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9"),
             t9SplitLetterOrder(),
         )
     }

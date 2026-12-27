@@ -209,20 +209,13 @@ internal enum class T9DigitFace { BADGE, DIGIT, LETTERS }
 internal fun t9UsesLandscapeSplit(isLandscape: Boolean, isTablet: Boolean): Boolean =
     isLandscape && !isTablet
 
-/** 横屏数字盘顺序：1–9 三行（第 4 行是居中的 0，对齐 Gboard PIN 盘 3×4）。 */
+/** 横屏左侧数字盘顺序：符号键占第 1 格，其后依次为 2–9（第 4 行是居中的 0）。 */
 internal fun t9SplitDigitOrder(): List<String> =
-    listOf("1", "2", "3", "4", "5", "6", "7", "8", "9")
-
-/**
- * 横屏数字盘键面：1 是分词键（与竖屏一致显示「分词」+ 数字角标，避免横屏找不到分词入口），
- * 其余数字键仅显示纯数字。
- */
-internal fun t9SplitDigitFace(id: String): T9DigitFace =
-    if (id == "1") T9DigitFace.BADGE else T9DigitFace.DIGIT
-
-/** 横屏右侧字母盘顺序：symbol 固定在第 1 格（原 ABC 位置），其后依次为 2–9。 */
-internal fun t9SplitLetterOrder(): List<String> =
     listOf("symbol", "2", "3", "4", "5", "6", "7", "8", "9")
+
+/** 横屏右侧字母盘顺序：分词键(1)固定在第 1 格（原 ABC 位置），其后依次为 2–9。 */
+internal fun t9SplitLetterOrder(): List<String> =
+    listOf("1", "2", "3", "4", "5", "6", "7", "8", "9")
 
 internal fun t9HasLeftRail(isLandscape: Boolean, isTablet: Boolean): Boolean = !isLandscape || isTablet
 
@@ -1037,7 +1030,7 @@ private fun T9LandscapeSplitContent(
     val allRows = t9Layout.rows
     // 数字盘：Gboard PIN 盘同款 3×4（1–9 三行 + 居中 0），占左半 75% 宽度并居中。
     val digitRows = t9SplitDigitOrder().chunked(3)
-    // 字母盘 3×3：符号/ABC/DEF、GHI/JKL/MNO、PQRS/TUV/WXYZ。
+    // 字母盘 3×3：分词/ABC/DEF、GHI/JKL/MNO、PQRS/TUV/WXYZ。
     val letterRows = t9SplitLetterOrder().chunked(3)
     // 底行：配置 rows 的最后一行，剔除数字键后只保留 空格/地球 等功能键。
     val bottomRow = allRows.lastOrNull().orEmpty().filterNot { it.length == 1 && it[0] in '0'..'9' }
@@ -1061,7 +1054,7 @@ private fun T9LandscapeSplitContent(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         row.forEach { id ->
-                            renderCell(id, t9SplitDigitFace(id), Modifier.weight(1f))
+                            renderCell(id, T9DigitFace.DIGIT, Modifier.weight(1f))
                         }
                     }
                 }
