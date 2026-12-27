@@ -888,10 +888,10 @@ keyboard:
       earth: { width: 0.7, tap: { label: "@language", action: "toggle_ascii" }, long_press: { action: command, value: show_ime_picker, bubble: false } }
       enter: { width: 1.0, tap: { action: enter, bubble: false } }
 
-  # ── 常用符号键盘（rows 行布局；中英共用一套，不再分中/英两段、没有 En 键）──
-  # 符号字形跟随当前方案的半角/全角（full_shape）开关动态切换：半角模式全部转为半角
-  # ASCII（如 ＄→$、－→-、＠→@、，→,），全角模式转为全角字形（如 $→＄、-→－），
-  # 数字键保持半角；英文（ascii）模式下固定半角。此处为基准字形，渲染层按模式统一转换。
+  # 常用符号键盘（rows 行布局；中英共用一套，不再分中/英两段、没有 En 键）──
+  # 标点（括号、问号感叹号、逗号句号、冒号分号、引号）跟随中英文模式：中文模式显示并上屏
+  # 中文标点（（）、？！、，。、：；、“”），英文模式转为 ASCII；其余符号（＃＄－＋…）
+  # 跟随方案 full_shape（半角/全角）开关动态切换，数字键保持半角。
   # 符号键是值键（点按直接上屏）；功能键 back / number(切数字面板) /
   # open_symbols / space_key(空格) / delete / enter 行为内置，keys.<id> 只用来覆盖宽度与键面文字。
   # 键间距沿用 keyboard.key.symbol（面板旧名，与段名不同，保持老配置兼容）。
@@ -953,7 +953,7 @@ keyboard:
       # 其余（符号 / 运算符 / 功能列 delete·enter·space_key / 光标键 / back_right）都是标准键宽 = 1
 
   # 常用符号键盘（平板）：12 列 × 4 行，中英共用一套（与手机同一套字形：
-  # 字形随方案 full_shape 在半角/全角间转换，基准为全角；数字保持半角）
+  # 标点跟随中英文模式使用中文/ASCII 标点，其余符号随 full_shape 在半角/全角间转换，数字保持半角）
   common_symbols_tablet:
     type: full
     layout:

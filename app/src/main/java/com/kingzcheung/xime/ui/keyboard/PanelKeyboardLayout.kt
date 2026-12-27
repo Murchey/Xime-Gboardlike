@@ -55,10 +55,8 @@ import com.kingzcheung.xime.viewmodel.KeyboardUiState
 import com.kingzcheung.xime.viewmodel.KeyboardViewModel
 import com.kingzcheung.xime.viewmodel.SchemaSwitchUiState
 
-/**
- * 常用符号面板的半角字形：全角 ASCII 符号（＃＄－＋…）转半角，弯引号转对应 ASCII 引号；
- * 功能键 id 与中文标点原样保留。
- */
+/** 常用符号面板的半角字形：全角 ASCII 符号（＃＄－＋…）转半角，弯引号转对应 ASCII 引号；
+ * 功能键 id 与中文标点原样保留。 */
 internal fun toHalfwidthPanelSymbol(symbol: String): String {
     if (symbol.length != 1) return symbol
     val c = symbol[0]
@@ -83,9 +81,60 @@ internal fun toFullwidthPanelSymbol(symbol: String): String {
     }
 }
 
-/** 按方案半角/全角模式转换常用符号面板字形；功能键 id 不变。 */
-internal fun symbolPanelLayout(layout: PanelLayoutConfig, fullwidth: Boolean): PanelLayoutConfig {
-    val transform: (String) -> String = if (fullwidth) ::toFullwidthPanelSymbol else ::toHalfwidthPanelSymbol
+/** 中文模式标点：括号、问号感叹号、逗号句号、冒号分号与引号统一为中文标点（不受半角/全角开关影响）。 */
+internal fun chinesePanelPunctuation(symbol: String): String? {
+    if (symbol.length != 1) return null
+    return when (symbol[0]) {
+        '(', '（' -> "（"
+        ')', '）' -> "）"
+        '?', '？' -> "？"
+        '!', '！' -> "！"
+        ',', '，' -> "，"
+        '.', '。' -> "。"
+        ':', '：' -> "："
+        ';', '；' -> "；"
+        '"', '“' -> "“"
+        '”' -> "”"
+        '‘' -> "‘"
+        '\'', '’' -> "’"
+        else -> null
+    }
+}
+
+/** 英文模式标点：上述标点统一为 ASCII 字形。 */
+internal fun asciiPanelPunctuation(symbol: String): String? {
+    if (symbol.length != 1) return null
+    return when (symbol[0]) {
+        '(', '（' -> "("
+        ')', '）' -> ")"
+        '?', '？' -> "?"
+        '!', '！' -> "!"
+        ',', '，' -> ","
+        '.', '。' -> "."
+        ':', '：' -> ":"
+        ';', '；' -> ";"
+        '"', '“' -> "\""
+        '”' -> "'"
+        '\'', '‘', '’' -> "'"
+        else -> null
+    }
+}
+
+/**
+ * 按中英文模式与方案半角/全角转换常用符号面板字形；功能键 id 不变。
+ * 标点（括号/问号感叹号/逗号句号/冒号分号/引号）跟随中英文模式：
+ * 中文模式保持中文标点，英文模式保持 ASCII；其余符号跟随 full_shape 半角/全角。
+ */
+internal fun symbolPanelLayout(
+    layout: PanelLayoutConfig,
+    fullwidth: Boolean,
+    chineseMode: Boolean,
+): PanelLayoutConfig {
+    val baseTransform: (String) -> String = if (fullwidth) ::toFullwidthPanelSymbol else ::toHalfwidthPanelSymbol
+    val transform: (String) -> String = { symbol ->
+        (if (chineseMode) chinesePanelPunctuation(symbol) else asciiPanelPunctuation(symbol))
+            ?: baseTransform(symbol)
+    }
     return layout.copy(
         rows = layout.rows.map { row -> row.map(transform) },
         left = layout.left.map { column -> column.map(transform) },
@@ -106,8 +155,9 @@ internal fun isFullShapeEnabled(switches: List<SchemaSwitchUiState>): Boolean =
  *
  * 与旧硬编码面板的行为对齐：
  * - 按键统一发旧键值（"abc"/"number"/"symbol"/"emoji"/数字/运算符…），上层拦截链不变；
- * - 常用符号面板仍共用一套布局；字形跟随当前方案 `full_shape`（半角/全角）开关：
- *   半角模式全部转为半角 ASCII，全角模式转为全角字形；英文模式下固定半角；
+ * - 常用符号面板仍共用一套布局；其余符号字形跟随当前方案 `full_shape`（半角/全角）开关：
+ *   半角模式转为半角 ASCII，全角模式转为全角字形；标点（括号/问号感叹号/逗号句号/冒号分号/引号）
+ *   跟随中英文模式，中文模式显示中文标点、英文模式固定 ASCII；
  * - 数字键盘的返回键位置随 [backKeyOnLeft] 镜像（left 末键 ↔ rows 末行首键）。
  */
 @Composable
@@ -172,7 +222,7 @@ fun PanelKeyboardLayout(
     val rawLayout = KeysConfigHelper.getPanelLayout(section)
     val fullwidthSymbols = !isAsciiMode && isFullShapeEnabled(uiState.schemaSwitches)
     val layout = if (section == "common_symbols" && rawLayout != null) {
-        symbolPanelLayout(rawLayout, fullwidth = fullwidthSymbols)
+        symbolPanelLayout(rawLayout, fullwidth = fullwidthSymbols, chineseMode = !isAsciiMode)
     } else {
         rawLayout
     }

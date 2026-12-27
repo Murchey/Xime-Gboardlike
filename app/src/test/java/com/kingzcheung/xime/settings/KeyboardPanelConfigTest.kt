@@ -197,34 +197,62 @@ class KeyboardPanelConfigTest {
     // ═══ 3. 设备档变体（<section>_tablet）与自定义覆盖 ═══
 
     @Test
-    fun `常用符号面板半角模式全部转换为半角`() {
+    fun `常用符号面板中文半角模式标点保持中文其余符号半角`() {
         val text = assetXimeYaml()
         val mobile = KeysConfigHelper.parsePanelLayoutYamlText(text, "common_symbols")!!
-        val half = symbolPanelLayout(mobile, fullwidth = false)
+        val half = symbolPanelLayout(mobile, fullwidth = false, chineseMode = true)
         assertTrue("@ 应为半角", "@" in half.rows[1])
         assertTrue("/ 应为半角", "/" in half.rows[1])
         assertTrue("$ 应为半角", "$" in half.rows[1])
         assertTrue("- 应为半角", "-" in half.rows[1])
         assertTrue("# 应为半角", "#" in half.rows[1])
-        assertTrue("不应残留全角字符", half.rows.flatten().none { row -> row.any { it in '\uFF01'..'\uFF5E' } })
-        assertEquals("\"", half.rows[2][2])
-        assertEquals("'", half.rows[2][3])
-        assertEquals("!", half.rows[2][4])
-        assertEquals("?", half.rows[2][5])
+        // 括号 / 问号感叹号 / 逗号句号 / 引号保持中文标点
+        assertEquals("（", half.rows[1][7])
+        assertEquals("）", half.rows[1][8])
+        assertEquals("“", half.rows[2][2])
+        assertEquals("”", half.rows[2][3])
+        assertEquals("！", half.rows[2][4])
+        assertEquals("？", half.rows[2][5])
+        assertEquals("，", half.rows[2][6])
+        assertEquals("。", half.rows[2][7])
 
         val tablet = KeysConfigHelper.parsePanelLayoutYamlText(text, "common_symbols_tablet")!!
-        val halfTablet = symbolPanelLayout(tablet, fullwidth = false)
-        assertEquals(":", halfTablet.rows[2][4])
-        assertEquals(";", halfTablet.rows[2][5])
+        val halfTablet = symbolPanelLayout(tablet, fullwidth = false, chineseMode = true)
+        assertEquals("：", halfTablet.rows[2][4])
+        assertEquals("；", halfTablet.rows[2][5])
         assertEquals("$", halfTablet.rows[1][3])
         assertEquals("-", halfTablet.rows[1][6])
+        assertEquals("，", halfTablet.rows[2][9])
+        assertEquals("。", halfTablet.rows[2][10])
+    }
+
+    @Test
+    fun `常用符号面板英文模式标点转为ASCII`() {
+        val text = assetXimeYaml()
+        val mobile = KeysConfigHelper.parsePanelLayoutYamlText(text, "common_symbols")!!
+        val ascii = symbolPanelLayout(mobile, fullwidth = false, chineseMode = false)
+        assertEquals("(", ascii.rows[1][7])
+        assertEquals(")", ascii.rows[1][8])
+        assertEquals("\"", ascii.rows[2][2])
+        assertEquals("'", ascii.rows[2][3])
+        assertEquals("!", ascii.rows[2][4])
+        assertEquals("?", ascii.rows[2][5])
+        assertEquals(",", ascii.rows[2][6])
+        assertEquals(".", ascii.rows[2][7])
+
+        val tablet = KeysConfigHelper.parsePanelLayoutYamlText(text, "common_symbols_tablet")!!
+        val asciiTablet = symbolPanelLayout(tablet, fullwidth = false, chineseMode = false)
+        assertEquals(":", asciiTablet.rows[2][4])
+        assertEquals(";", asciiTablet.rows[2][5])
+        assertEquals(",", asciiTablet.rows[2][9])
+        assertEquals(".", asciiTablet.rows[2][10])
     }
 
     @Test
     fun `常用符号面板全角模式符号转为全角且数字保持半角`() {
         val text = assetXimeYaml()
         val mobile = KeysConfigHelper.parsePanelLayoutYamlText(text, "common_symbols")!!
-        val full = symbolPanelLayout(mobile, fullwidth = true)
+        val full = symbolPanelLayout(mobile, fullwidth = true, chineseMode = true)
         assertTrue("＄ 应为全角", "＄" in full.rows[1])
         assertTrue("－ 应为全角", "－" in full.rows[1])
         assertTrue("＠ 应为全角", "＠" in full.rows[1])
@@ -235,7 +263,7 @@ class KeyboardPanelConfigTest {
         assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), full.rows[0])
 
         val tablet = KeysConfigHelper.parsePanelLayoutYamlText(text, "common_symbols_tablet")!!
-        val fullTablet = symbolPanelLayout(tablet, fullwidth = true)
+        val fullTablet = symbolPanelLayout(tablet, fullwidth = true, chineseMode = true)
         assertTrue("：； 应为全角", "：" in fullTablet.rows[2] && "；" in fullTablet.rows[2])
         assertTrue("＄ 应为全角", "＄" in fullTablet.rows[1])
     }
