@@ -5,6 +5,7 @@ import com.kingzcheung.xime.i18n.tr
 import android.annotation.SuppressLint
 import android.content.res.Configuration
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -59,7 +60,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -645,6 +648,7 @@ private fun T9KeyboardContent(
             T9DigitFace.LETTERS -> digitLetters(digit)
         }
         val faceBadge = if (face == T9DigitFace.BADGE) digit else null
+        val customDigitIcon = rememberCustomKeyIconPainter(binding?.icon)
         if (longPress.isNullOrEmpty()) {
             // 无长按候选（默认 "1" 分词键）：无长按弹出、按下态不进滑动气泡层（历史路径）
             NineKeyButton(
@@ -658,6 +662,7 @@ private fun T9KeyboardContent(
                 shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                 fontSize = t9DigitFontSize,
                 swipes = swipesFor(digit),
+                icon = customDigitIcon,
             )
         } else {
             T9DigitKey(
@@ -683,6 +688,7 @@ private fun T9KeyboardContent(
                 onPress = { onKeyPressDown?.invoke(digit) },
                 shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                 fontSize = t9DigitFontSize,
+                icon = customDigitIcon,
             )
         }
     }
@@ -704,8 +710,11 @@ private fun T9KeyboardContent(
         val longPressConfig = binding?.longPress
         val longPressItems = longPressConfig?.let { KeysConfigHelper.longPressDisplayItems(it) }
         val longPressActionMap = longPressConfig?.let { KeysConfigHelper.longPressActionMap(it) }
+        val customKeyIcon = rememberCustomKeyIconPainter(binding?.icon)
         SwipeableKeyButton(
             text = label,
+            icon = customKeyIcon,
+            iconSize = if (customKeyIcon != null) 25.dp else 20.dp,
             // tap.bubble: false → 不弹按压气泡（默认 true，行为与改动前一致）
             pressText = label.takeIf { tap?.bubble ?: true },
             onClick = {
@@ -744,18 +753,36 @@ private fun T9KeyboardContent(
     fun KeyCell(id: String, modifier: Modifier, face: T9DigitFace = T9DigitFace.BADGE) {
         when (id) {
             "candidates" -> CandidatesPanel(modifier)
-            "symbol" -> KeyButton(
-                text = stringResource(R.string.keyboard_symbol),
-                onClick = { onKeyPress("symbol") },
-                backgroundColor = specialKeyBackgroundColor,
-                textColor = specialKeyTextColor,
-                modifier = modifier,
-                onPress = { onKeyPressDown?.invoke("symbol") },
-                shadowEnabled = shadowEnabled,
-                shadowElevation = shadowElevation,
-                shadowShapeRadius = shadowShapeRadius,
-                fontSize = ctrlFontSize,
-            )
+            "symbol" -> {
+                val symbolIcon = rememberCustomKeyIconPainter(KeysConfigHelper.getT9KeyGesture("symbol")?.icon)
+                if (symbolIcon != null) {
+                    IconKeyButton(
+                        icon = symbolIcon,
+                        iconSize = 23.dp,
+                        onClick = { onKeyPress("symbol") },
+                        backgroundColor = specialKeyBackgroundColor,
+                        iconColor = specialKeyTextColor,
+                        modifier = modifier,
+                        onPress = { onKeyPressDown?.invoke("symbol") },
+                        shadowEnabled = shadowEnabled,
+                        shadowElevation = shadowElevation,
+                        shadowShapeRadius = shadowShapeRadius,
+                    )
+                } else {
+                    KeyButton(
+                        text = stringResource(R.string.keyboard_symbol),
+                        onClick = { onKeyPress("symbol") },
+                        backgroundColor = specialKeyBackgroundColor,
+                        textColor = specialKeyTextColor,
+                        modifier = modifier,
+                        onPress = { onKeyPressDown?.invoke("symbol") },
+                        shadowEnabled = shadowEnabled,
+                        shadowElevation = shadowElevation,
+                        shadowShapeRadius = shadowShapeRadius,
+                        fontSize = ctrlFontSize,
+                    )
+                }
+            }
             "number" -> KeyButton(
                 text = "123",
                 onClick = { onKeyPress("number") },
@@ -782,19 +809,27 @@ private fun T9KeyboardContent(
                     onSwipeUp = swipeHandlerFor(spaceSwipe, commitDirect, callbacks.onGestureAction),
                     swipeUpBadge = if (hintsActive && spaceSwipe?.display != DisplayMode.BUBBLE)
                         spaceSwipe?.label?.ifEmpty { spaceSwipe?.value } else null,
+                    customIconSrc = KeysConfigHelper.getT9KeyGesture("space")?.icon,
                 )
             }
-            "earth" -> IconKeyButton(
-                icon = rememberVectorPainter(Icons.Default.Language),
-                onClick = { onKeyPress("ime_switch") },
+            "earth" -> {
+                val customIcon = rememberCustomKeyIconPainter(KeysConfigHelper.getT9KeyGesture("earth")?.icon)
+                IconKeyButton(
+                    icon = customIcon ?: rememberVectorPainter(Icons.Default.Language),
+                    iconSize = if (customIcon != null) 22.dp else 20.dp,
+                    onClick = { onKeyPress("ime_switch") },
                 backgroundColor = keyBackgroundColor, iconColor = keyTextColor,
                 modifier = modifier,
                 a11yDescription = tr(R.string.s_zhongyingqiehuan),
-                onPress = { onKeyPressDown?.invoke("ime_switch") },
-                shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
-            )
-            "delete" -> SwipeableIconKeyButton(
-                icon = rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace),
+                    onPress = { onKeyPressDown?.invoke("ime_switch") },
+                    shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
+                )
+            }
+            "delete" -> {
+                val customIcon = rememberCustomKeyIconPainter(KeysConfigHelper.getT9KeyGesture("delete")?.icon)
+                SwipeableIconKeyButton(
+                icon = customIcon ?: rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace),
+                iconSize = if (customIcon != null) 22.dp else 20.dp,
                 onClick = { onDelete() },
                 onLongClick = { onDelete() },
                 backgroundColor = specialKeyBackgroundColor,
@@ -818,7 +853,8 @@ private fun T9KeyboardContent(
                 shadowEnabled = shadowEnabled,
                 shadowElevation = shadowElevation,
                 shadowShapeRadius = shadowShapeRadius,
-            )
+                )
+            }
             "clear" -> ResetKey(
                 onClick = {
                     controller.clearAll()
@@ -835,18 +871,38 @@ private fun T9KeyboardContent(
                 shadowElevation = shadowElevation,
                 shadowShapeRadius = shadowShapeRadius,
                 compactMode = compactMode,
+                customIcon = rememberCustomKeyIconPainter(KeysConfigHelper.getT9KeyGesture("clear")?.icon),
             )
-            "enter" -> KeyButton(
-                text = uiState.enterKeyText,
-                onClick = { onKeyPress("enter") },
-                backgroundColor = specialKeyBackgroundColor,
-                textColor = specialKeyTextColor,
-                modifier = modifier,
-                onPress = { onKeyPressDown?.invoke("enter") },
-                shadowEnabled = shadowEnabled,
-                shadowElevation = shadowElevation,
-                shadowShapeRadius = shadowShapeRadius,
-            )
+            "enter" -> {
+                val enterBinding = KeysConfigHelper.getT9KeyGesture("enter")
+                val enterIcon = rememberCustomKeyIconPainter(enterBinding?.icon ?: enterBinding?.tap?.icon)
+                if (enterIcon != null) {
+                    IconKeyButton(
+                        icon = enterIcon,
+                        iconSize = 26.dp,
+                        onClick = { onKeyPress("enter") },
+                        backgroundColor = specialKeyBackgroundColor,
+                        iconColor = specialKeyTextColor,
+                        modifier = modifier,
+                        onPress = { onKeyPressDown?.invoke("enter") },
+                        shadowEnabled = shadowEnabled,
+                        shadowElevation = shadowElevation,
+                        shadowShapeRadius = shadowShapeRadius,
+                    )
+                } else {
+                    KeyButton(
+                        text = uiState.enterKeyText,
+                        onClick = { onKeyPress("enter") },
+                        backgroundColor = specialKeyBackgroundColor,
+                        textColor = specialKeyTextColor,
+                        modifier = modifier,
+                        onPress = { onKeyPressDown?.invoke("enter") },
+                        shadowEnabled = shadowEnabled,
+                        shadowElevation = shadowElevation,
+                        shadowShapeRadius = shadowShapeRadius,
+                    )
+                }
+            }
             else -> CustomKey(id, modifier, face)
         }
     }
@@ -1108,6 +1164,7 @@ private fun T9DigitKey(
     shadowShapeRadius: Dp = 8.dp,
     fontSize: androidx.compose.ui.unit.TextUnit = 16.sp,
     swipes: T9KeySwipes = T9KeySwipes(),
+    icon: Painter? = null,
 ) {
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnLongPressSelect by rememberUpdatedState(onLongPressSelect)
@@ -1116,6 +1173,8 @@ private fun T9DigitKey(
 
     SwipeableKeyButton(
         text = letters,
+        icon = icon,
+        iconSize = 26.dp,
         onClick = { currentOnClick() },
         backgroundColor = backgroundColor,
         textColor = textColor,
@@ -1125,7 +1184,7 @@ private fun T9DigitKey(
         longPressItems = longPressItems,
         onLongPressSelect = { letter -> currentOnLongPressSelect?.invoke(letter) },
         onSwipeStateChange = onSwipeStateChange,
-        badgeText = badge,
+        badgeText = if (icon == null) badge else null,
         a11yDescription = tr(R.string.s_shuzi_zimu, digit, letters),
         swipeText = currentSwipes.swipeUpText,
         swipeDownText = currentSwipes.swipeDownText,
@@ -1221,15 +1280,18 @@ private fun NineKeyButton(
     shadowShapeRadius: Dp = 8.dp,
     fontSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified,
     swipes: T9KeySwipes = T9KeySwipes(),
+    icon: Painter? = null,
 ) {
     SwipeableKeyButton(
         text = letters,
+        icon = icon,
+        iconSize = 26.dp,
         onClick = onClick,
         backgroundColor = backgroundColor,
         textColor = textColor,
         modifier = modifier,
         onPress = onPress,
-        badgeText = badge,
+        badgeText = if (icon == null) badge else null,
         a11yDescription = tr(R.string.s_shuzi_zimu, digit, letters),
         swipeText = swipes.swipeUpText,
         swipeDownText = swipes.swipeDownText,
@@ -1260,6 +1322,7 @@ private fun ResetKey(
     shadowElevation: Dp = 1.dp,
     shadowShapeRadius: Dp = 8.dp,
     compactMode: Boolean = false,
+    customIcon: Painter? = null,
 ) {
     var isPressed by remember { mutableStateOf(false) }
     val currentOnClick by rememberUpdatedState(onClick)
@@ -1298,12 +1361,21 @@ private fun ResetKey(
                 }, onTap = { currentOnClick() })
             }, contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = Icons.Default.Refresh,
-            contentDescription = tr(R.string.s_zhongshu),
-            tint = textColor,
-            modifier = Modifier.size(if (compactMode) 16.dp else 20.dp)
-        )
+        if (customIcon != null) {
+            Icon(
+                painter = customIcon,
+                contentDescription = tr(R.string.s_zhongshu),
+                tint = textColor,
+                modifier = Modifier.size(if (compactMode) 16.dp else 22.dp)
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Default.Refresh,
+                contentDescription = tr(R.string.s_zhongshu),
+                tint = textColor,
+                modifier = Modifier.size(if (compactMode) 16.dp else 20.dp)
+            )
+        }
 
         if (!compactMode) {
             Text(
@@ -1338,9 +1410,11 @@ private fun T9SpaceKey(
     onSwipeUp: (() -> Unit)? = null,
     /** 上滑键面角标（display: key 时显示，通常为滑动目标字符如 "0"）。 */
     swipeUpBadge: String? = null,
+    customIconSrc: String? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val customArt = rememberCustomKeyArtPainter(customIconSrc)
     val currentOnKeyPress by rememberUpdatedState(onKeyPress)
     val currentOnVoiceModeChange by rememberUpdatedState(onVoiceModeChange)
     val currentOnSwipeUp by rememberUpdatedState(onSwipeUp)
@@ -1425,7 +1499,14 @@ private fun T9SpaceKey(
                 .clip(RoundedCornerShape(LocalKeyCornerRadius.current))
                 .background(backgroundColor)
         )
-        if (voiceSticky) {
+        if (customArt != null && !voiceSticky) {
+            Image(
+                painter = customArt,
+                contentDescription = stringResource(R.string.keyboard_space),
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (voiceSticky) {
             Text(
                 text = tr(R.string.s_qingchujieshuyuyin),
                 color = textColor,

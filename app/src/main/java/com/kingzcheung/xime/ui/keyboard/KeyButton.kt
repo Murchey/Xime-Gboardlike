@@ -780,6 +780,7 @@ fun SwipeableKeyButton(
     isHighlighted: Boolean = false,
     layoutMode: ButtonLayout = ButtonLayout.STANDARD,
     icon: Painter? = null,
+    iconSize: Dp = 20.dp,
     /**
      * 按下键帽气泡文本；null = 不弹按压气泡（键配置 `tap.bubble: false`）。
      * 缺省跟随键面文本，与改动前行为一致。
@@ -1273,7 +1274,7 @@ fun SwipeableKeyButton(
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(top = 2.dp, start = 4.dp)
-                            .size(16.dp)
+                            .size(iconSize)
                     )
                 } else {
                     Text(
@@ -1349,7 +1350,7 @@ fun SwipeableKeyButton(
                         painter = icon,
                         contentDescription = text,
                         tint = textColor,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(iconSize)
                     )
                 } else {
                     Text(

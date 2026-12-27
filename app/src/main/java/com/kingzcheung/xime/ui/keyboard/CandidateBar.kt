@@ -176,6 +176,7 @@ fun CandidateBar(
     // 候选栏左右留白：参考 Gboard，首个候选和末个操作按钮都不贴屏幕边缘
     val horizontalPadding = 12.dp
     val context = LocalContext.current
+    val candidateBarIcons = rememberCandidateBarIconsConfig()
 
     // M3 角色色：图标按钮背景用 surface 与 primary 的混合色调（带种子色但不过于强烈），
     // 按压态用 onSurface 12% state layer
@@ -427,21 +428,28 @@ fun CandidateBar(
                                 )
                             }
                         } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    // 不铺底色：Gboard 的面板按钮是纯图标，和工具栏其它图标同款
-                                    .clickable { callbacks.onLogoClick?.invoke() },
-                                contentAlignment = Alignment.Center
+                            CandidateBarLogo(
+                                config = candidateBarIcons,
+                                isDarkTheme = visuals.isDarkTheme,
+                                containerColor = iconButtonContainer,
+                                onClick = { callbacks.onLogoClick?.invoke() },
                             ) {
-                                // Gboard 风格的四方块图标：比品牌 logo 更能表达"展开工具面板"
-                                ToolPanelGridIcon(
-                                    // 中性色：与工具栏其它图标一致，不用主题蓝抢注意力
-                                    tint = iconButtonTint,
-                                    modifier = Modifier.size(20.dp),
-                                    contentDescription = tr(R.string.s_dakaigongjumianban),
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        // 不铺底色：Gboard 的面板按钮是纯图标，和工具栏其它图标同款
+                                        .clickable { callbacks.onLogoClick?.invoke() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    // Gboard 风格的四方块图标：比品牌 logo 更能表达"展开工具面板"
+                                    ToolPanelGridIcon(
+                                        // 中性色：与工具栏其它图标一致，不用主题蓝抢注意力
+                                        tint = iconButtonTint,
+                                        modifier = Modifier.size(20.dp),
+                                        contentDescription = tr(R.string.s_dakaigongjumianban),
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.width(4.dp))
@@ -655,11 +663,19 @@ fun CandidateBar(
                                                     ),
                                                 contentAlignment = Alignment.Center,
                                             ) {
+                                                val actionTint = if (isPressed) iconButtonTint.copy(alpha = 0.6f) else iconButtonTint
                                                 ToolbarButtonIcon(
                                                     item = action.item,
-                                                    tint = if (isPressed) iconButtonTint.copy(alpha = 0.6f) else iconButtonTint,
+                                                    tint = actionTint,
                                                     modifier = Modifier.size(24.dp),
                                                     iconOverride = action.iconOverride,
+                                                    overrideIconSrc = candidateBarIcons.toolbarIconFor(
+                                                        action.item.id,
+                                                        visuals.isDarkTheme,
+                                                    ),
+                                                    overrideIconTint = actionTint.takeIf {
+                                                        candidateBarIcons.toolbarIconTint == true
+                                                    },
                                                 )
                                             }
                                         }
@@ -720,11 +736,20 @@ fun CandidateBar(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
+                            val hideTint = if (isHideKeyboardPressed) iconButtonTint.copy(alpha = 0.6f) else iconButtonTint
+                            CandidateBarGlyph(
+                                src = candidateBarIcons.toolbarIconFor("hide_keyboard", visuals.isDarkTheme),
                                 contentDescription = tr(R.string.s_shouqijianpan),
-                                tint = if (isHideKeyboardPressed) iconButtonTint.copy(alpha = 0.6f) else iconButtonTint,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(24.dp),
+                                tint = hideTint.takeIf { candidateBarIcons.toolbarIconTint == true },
+                                fallback = {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = tr(R.string.s_shouqijianpan),
+                                        tint = hideTint,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                },
                             )
                         }
                     }

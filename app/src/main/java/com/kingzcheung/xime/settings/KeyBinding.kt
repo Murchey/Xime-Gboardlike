@@ -42,6 +42,7 @@ class LongPressAction(
  *
  * @param width 布局宽度权重；null 时功能键用内置默认宽度、字母键为 1
  * @param sound 该键按下时的音效：内置名 / `none` / 相对 rime/ 的文件路径；null = 沿用旧的内置兜底
+ * @param icon 键面图标：相对 rime/ 的 SVG/PNG/WebP 资源路径；null = 沿用内置图标
  */
 class KeyBinding(
     val tap: KeyAction? = null,
@@ -53,13 +54,14 @@ class KeyBinding(
     val swipeRight: KeyAction? = null,
     val width: Float? = null,
     val sound: String? = null,
+    val icon: String? = null,
 )
 
-/** 只写了音效字段（sound）的覆盖。 */
+/** 只写了音效/图标字段（sound / icon）的覆盖。 */
 internal fun KeyBinding.isStyleOnlyOverride(): Boolean =
     tap == null && doubleTap == null && longPress == null &&
         swipeUp == null && swipeDown == null && swipeLeft == null && swipeRight == null &&
-        width == null && sound != null
+        width == null && (sound != null || icon != null)
 
 /**
  * 合并按键配置：
@@ -80,6 +82,7 @@ internal fun mergeKeyBinding(base: KeyBinding?, override: KeyBinding): KeyBindin
         swipeRight = base.swipeRight,
         width = base.width,
         sound = override.sound ?: base.sound,
+        icon = override.icon ?: base.icon,
     )
 }
 

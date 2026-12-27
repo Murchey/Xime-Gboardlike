@@ -56,6 +56,7 @@ import com.kingzcheung.xime.keyboard.ToolbarButtonItem
 import com.kingzcheung.xime.keyboard.isBuiltinToolbarButtonAvailable
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.ToolbarButtonIcon
+import com.kingzcheung.xime.ui.keyboard.rememberCandidateBarIconsConfig
 import com.kingzcheung.xime.ui.keyboard.WIDE_CONTAINER_WIDTH
 
 /**
@@ -81,9 +82,11 @@ fun ToolbarCustomizeView(
     onUpdateToolbarButtons: ((List<String>) -> Unit)?,
     onDismiss: () -> Unit,
     bottomPaddingDp: Int = 0,
+    isDarkTheme: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val candidateBarIcons = rememberCandidateBarIconsConfig()
     // 与候选栏显示同一口径：关掉语音转文本、未装手写模型时，定制列表里也不该出现
     val builtinButtons = ToolbarButton.entries
         .filter {
@@ -280,10 +283,15 @@ fun ToolbarCustomizeView(
                                                 .background(iconButtonContainer),
                                             contentAlignment = Alignment.Center
                                         ) {
+                                            val previewTint = keyTextColor.copy(alpha = 0.75f)
                                             ToolbarButtonIcon(
                                                 item = item,
-                                                tint = keyTextColor.copy(alpha = 0.75f),
+                                                tint = previewTint,
                                                 modifier = Modifier.size(22.dp),
+                                                overrideIconSrc = candidateBarIcons.toolbarIconFor(item.id, isDarkTheme),
+                                                overrideIconTint = previewTint.takeIf {
+                                                    candidateBarIcons.toolbarIconTint == true
+                                                },
                                             )
                                         }
                                         Box(
@@ -365,10 +373,15 @@ fun ToolbarCustomizeView(
                                         .clickable { addItem(button.id) },
                                     contentAlignment = Alignment.Center
                                 ) {
+                                    val previewTint = keyTextColor.copy(alpha = 0.8f)
                                     ToolbarButtonIcon(
                                         item = button,
-                                        tint = keyTextColor.copy(alpha = 0.8f),
+                                        tint = previewTint,
                                         modifier = Modifier.size(22.dp),
+                                        overrideIconSrc = candidateBarIcons.toolbarIconFor(button.id, isDarkTheme),
+                                        overrideIconTint = previewTint.takeIf {
+                                            candidateBarIcons.toolbarIconTint == true
+                                        },
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))

@@ -25,6 +25,19 @@ style:
   # 显示模式：0=浅色, 1=深色, 2=跟随系统（默认）
   dark_mode: 2
 
+# ── 候选栏图标自定义（可选，写在 xime.custom.yaml 顶层；与主题色里的候选栏底色分开）──
+# 资源路径规则与主题背景图一致（相对 rime/ 目录，或 rime/、/ 前缀），支持 PNG / WebP / JPG / SVG，
+# 文件不存在或加载失败自动回退内置图标。旧版本会忽略本段，不影响既有配置。
+# candidate_bar_icons:
+#   logo: "themes/christmas/logo.png"            # 左侧 logo：高 22dp，宽度按比例、最长 2.5 倍高（55dp）
+#   logo_dark: "themes/christmas/logo_dark.png"  # 暗色 logo（可选，不写则复用 logo）
+#   logo_background: false                       # 自定义 logo 是否套圆形按钮底（默认 false）
+#   toolbar_icon_tint: false                     # 外部工具栏图标是否用主题色着色（默认原图显示）
+#   toolbar_icons:                               # 工具栏图标按按钮 id 覆盖（emoji/clipboard/schema/.../hide_keyboard）
+#     emoji: "themes/christmas/icons/emoji.png"
+#   toolbar_icons_dark:                          # 暗色工具栏图标（可选，按 id 覆盖）
+#     emoji: "themes/christmas/icons/emoji_dark.png"
+
 # ── 邻键误触纠错 ──
 # schemas 声明启用纠错的方案（schema_id），未声明的方案不参与纠错（按键/候选零影响）。
 # 语言侧证据（词频/词条）永远用方案自己的词典：五笔查五笔词典、拼音查拼音词典，
@@ -127,6 +140,10 @@ color_schemes:
 #     不写时沿用旧兜底（delete/enter/space 各自内置音，其余 standard）。
 #     为避免内存/加载压力，单个文件 ≤ 256KB、时长 ≤ 2 秒，最多 48 个文件且总计 ≤ 2MB；
 #     超限/缺失/损坏的条目会回退到旧内置兜底并只记一次日志。
+#   - 键级可选 icon：键面图标（相对 rime/ 的 SVG/PNG/WebP 路径，如 themes/pixel/key_icons/shift.svg）；
+#     仅写 icon 属于外观覆盖，保留该键原有手势；适用于字母键（整图覆盖键面文字）、空格（整图铺满）、
+#     回车、shift/delete/earth、数字面板 back、常用符号面板 back、九键 earth/delete/clear/enter 等图标键；
+#     例：shift: { icon: "themes/pixel/key_icons/shift.svg" }
 #
 # long_press 示例（弹出多个选项供滑动选择）：
 #   long_press: { display: "bubble", values: [ { label: "大写", action: "commit", value: "A" }, { label: "Ä", action: "commit", value: "ä" } ] }

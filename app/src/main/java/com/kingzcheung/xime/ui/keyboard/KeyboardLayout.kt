@@ -10,8 +10,10 @@ import com.kingzcheung.xime.glide.LocalGlideContext
 
 import android.annotation.SuppressLint
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -1330,13 +1332,15 @@ private fun PanelActionCell(
     val tap = binding?.tap
     val action = tap?.action ?: defaultAction
     val value = tap?.value?.takeIf { it.isNotEmpty() } ?: defaultValue
-    val icon = tap?.icon?.takeIf { it.isNotEmpty() }?.let { panelKeyIcon(it) } ?: defaultIcon
+    val customIcon = rememberCustomKeyIconPainter(binding?.icon)
+    val icon = customIcon ?: tap?.icon?.takeIf { it.isNotEmpty() }?.let { panelKeyIcon(it) } ?: defaultIcon
     val gestures = functionKeyGestures(binding, env)
     val longPressConfig = binding?.longPress
     val longPressItems = longPressConfig?.let { KeysConfigHelper.longPressDisplayItems(it) }?.ifEmpty { null }
     val longPressMap = longPressConfig?.let { KeysConfigHelper.longPressActionMap(it) }
     SwipeableIconKeyButton(
         icon = icon,
+        iconSize = if (customIcon != null) 22.dp else 20.dp,
         onClick = {
             invokeKeyAction(
                 KeyAction(action = action, value = value),
@@ -1386,7 +1390,8 @@ private fun CursorMoveCell(direction: Int, env: QwertyRowEnv, modifier: Modifier
     val tap = binding?.tap
     val action = tap?.action
         ?: if (direction < 0) GestureAction.CURSOR_LEFT else GestureAction.CURSOR_RIGHT
-    val icon = tap?.icon?.takeIf { it.isNotEmpty() }?.let { panelKeyIcon(it) }
+    val customIcon = rememberCustomKeyIconPainter(binding?.icon)
+    val icon = customIcon ?: tap?.icon?.takeIf { it.isNotEmpty() }?.let { panelKeyIcon(it) }
         ?: rememberVectorPainter(
             if (direction < 0) Icons.AutoMirrored.Filled.KeyboardArrowLeft
             else Icons.AutoMirrored.Filled.KeyboardArrowRight
@@ -1397,6 +1402,7 @@ private fun CursorMoveCell(direction: Int, env: QwertyRowEnv, modifier: Modifier
     val longPressMap = longPressConfig?.let { KeysConfigHelper.longPressActionMap(it) }
     SwipeableIconKeyButton(
         icon = icon,
+        iconSize = if (customIcon != null) 22.dp else 20.dp,
         onClick = {
             invokeKeyAction(
                 KeyAction(action = action, value = tap?.value ?: ""),
@@ -1429,12 +1435,15 @@ private fun CursorMoveCell(direction: Int, env: QwertyRowEnv, modifier: Modifier
 
 /** 功能键图标名 → 内置图标（与 `label: "@xxx"` 的图标名约定一致）。 */
 @Composable
-private fun panelKeyIcon(name: String): Painter? = when (name) {
-    "language", "globe" -> rememberVectorPainter(Icons.Filled.Language)
-    "emoji", "mood", "emoji_emotions" -> rememberVectorPainter(Icons.Filled.EmojiEmotions)
-    "mic", "voice" -> rememberVectorPainter(Icons.Filled.Mic)
-    "symbol", "symbols", "keyboard" -> rememberVectorPainter(Icons.TwoTone.KeyboardAlt)
-    else -> null
+private fun panelKeyIcon(name: String): Painter? {
+    rememberCustomKeyIconPainter(name)?.let { return it }
+    return when (name) {
+        "language", "globe" -> rememberVectorPainter(Icons.Filled.Language)
+        "emoji", "mood", "emoji_emotions" -> rememberVectorPainter(Icons.Filled.EmojiEmotions)
+        "mic", "voice" -> rememberVectorPainter(Icons.Filled.Mic)
+        "symbol", "symbols", "keyboard" -> rememberVectorPainter(Icons.TwoTone.KeyboardAlt)
+        else -> null
+    }
 }
 
 @Composable
@@ -1511,12 +1520,14 @@ private fun ShiftCell(env: QwertyRowEnv, modifier: Modifier, id: String = "shift
                 }
             }
         } else null
+    val customShiftIcon = rememberCustomKeyIconPainter(shiftBinding?.icon ?: shiftTap?.icon)
     ShiftCapsKeyButton(
         shiftMode = env.shiftMode,
         onKeyPress = env.onKeyPress,
         onKeyPressDown = env.onKeyPressDown,
         backgroundColor = env.specialKeyBackgroundColor,
         iconColor = env.specialKeyTextColor,
+        customIcon = customShiftIcon,
         modifier = modifier,
         shadowEnabled = env.shadowEnabled,
         shadowElevation = env.shadowElevation,
@@ -1625,6 +1636,7 @@ private fun SpaceCell(env: QwertyRowEnv, modifier: Modifier) {
         isSttEnabled = env.isSttEnabled,
         isVoiceMode = env.isVoiceMode,
         voiceSticky = env.isVoiceSticky,
+        customIconSrc = spaceBinding?.icon,
         keyBackgroundColor = env.keyBackgroundColor,
         keyTextColor = env.keyTextColor,
         shadowEnabled = env.shadowEnabled,
@@ -1664,10 +1676,12 @@ private fun EnterCell(env: QwertyRowEnv, modifier: Modifier, fontSize: TextUnit?
     // 回车键此刻承担「发送」动作时（聊天回车发送 / 应用声明 IME_ACTION_SEND），
     // 键面显示「发送」文字而不是回车图标。
     val showSendLabel = env.enterKeyText == tr(R.string.s_fasong)
+    val customEnterIcon = rememberCustomKeyIconPainter(enterBinding?.icon ?: enterAction.icon)
     SwipeableKeyButton(
         text = if (showSendLabel) env.enterKeyText else "",
         // 其余情况键面保持回车图标；无障碍仍朗读配置的文字/「回车」
-        icon = if (showSendLabel) null else rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardReturn),
+        icon = if (showSendLabel) null else customEnterIcon ?: rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardReturn),
+        iconSize = 25.dp,
         pressText = if (showSendLabel) env.enterKeyText else null,
         a11yDescription = enterAction.label.ifEmpty { env.enterKeyText },
         onClick = { invokeKeyAction(enterAction, env.onKeyPress, env.onCommitText, env.onGestureAction) },
@@ -1718,8 +1732,10 @@ private fun DeleteCell(env: QwertyRowEnv, modifier: Modifier) {
     val cellModifier = modifier.onGloballyPositioned {
         KeyboardGeometry.deleteKeyBoundsPx = it.boundsInRoot()
     }
+    val customDeleteIcon = rememberCustomKeyIconPainter(delBinding?.icon ?: delTap.icon)
     SwipeableIconKeyButton(
-        icon = rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace),
+        icon = customDeleteIcon ?: rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace),
+        iconSize = if (customDeleteIcon != null) 22.dp else 20.dp,
         onClick = { invokeKeyAction(delTap, env.onKeyPress, env.onCommitText, env.onGestureAction) },
         backgroundColor = env.specialKeyBackgroundColor,
         iconColor = env.specialKeyTextColor,
@@ -1976,7 +1992,8 @@ private fun EarthCell(env: QwertyRowEnv, modifier: Modifier) {
     val isEarthDefaultTap = k4KeyGesture?.tap == null
     val k4TapValue = k4KeyGesture?.tap?.value?.takeIf { it.isNotEmpty() } ?: "ime_switch"
     val k4TapLabel = k4KeyGesture?.tap?.label?.takeIf { it.isNotEmpty() } ?: tr(R.string.s_zhong)
-    val k4Icon: Painter? = k4KeyGesture?.tap?.icon?.takeIf { it.isNotEmpty() }?.let { iconName ->
+    val k4CustomIcon = rememberCustomKeyIconPainter(k4KeyGesture?.icon)
+    val k4Icon: Painter? = k4CustomIcon ?: k4KeyGesture?.tap?.icon?.takeIf { it.isNotEmpty() }?.let { iconName ->
         val iv = when (iconName) {
             "language", "globe" -> Icons.Default.Language
             else -> null
@@ -2064,6 +2081,7 @@ private fun EarthCell(env: QwertyRowEnv, modifier: Modifier) {
         // 图标形态：用可手势的图标键，避免「配了滑动但走 IconKeyButton 被丢弃」
         SwipeableIconKeyButton(
             icon = k4Icon ?: rememberVectorPainter(Icons.Default.Language),
+            iconSize = if (k4CustomIcon != null) 22.dp else 20.dp,
             onClick = k4OnClick,
             backgroundColor = env.keyBackgroundColor,
             iconColor = env.keyTextColor,
@@ -2389,6 +2407,10 @@ fun KeyboardRowWithConfig(
             // tap 动作接线：非 COMMIT/SEND_RIME 的动作（复制/粘贴/面板切换等）走手势分发，
             // 其余沿用原有上屏路径（shift 大写与输入法组合语义不变）
             val tapAction = KeysConfigHelper.getKeyGesture(key, isAsciiMode)?.tap
+            // 按键级图标（自定义键可用 icon 覆盖键面文字）
+            val customKeyIcon = rememberCustomKeyIconPainter(
+                KeysConfigHelper.getKeyGesture(key, isAsciiMode)?.icon
+            )
             val onClick: () -> Unit = remember(key, commitValue, tapAction, onKeyPress, onCommitText, onGestureAction) {
                 { dispatchKeyActionOrPress(tapAction, commitValue, onKeyPress, onCommitText, onGestureAction) }
             }
@@ -2482,6 +2504,8 @@ fun KeyboardRowWithConfig(
             SwipeableKeyButton(
                 layoutMode = KeysConfigHelper.getButtonLayout(isAsciiMode),
                 text = displayText,
+                icon = customKeyIcon,
+                iconSize = 22.dp,
                 // tap.bubble: false → 不弹按压气泡（默认 true，行为与改动前一致）
                 pressText = displayText.takeIf { tapAction?.bubble ?: true },
                 onClick = onClick,
@@ -2531,6 +2555,8 @@ private fun ShiftCapsKeyButton(
     onDoubleTap: (() -> Unit)? = null,
     /** 滑动手势：参数为方向 "up"/"down"/"left"/"right"；为 null 时不检测滑动。 */
     onSwipe: ((String) -> Unit)? = null,
+    /** 自定义键面图标（配置 keys.shift.icon 等）；为空时用内置大小写图标。 */
+    customIcon: Painter? = null,
 ) {
     var isPressed by remember { mutableStateOf(false) }
     val currentOnTap by rememberUpdatedState(onTap)
@@ -2611,7 +2637,16 @@ private fun ShiftCapsKeyButton(
             },
         contentAlignment = Alignment.Center
     ) {
-        ShiftKeyIcon(shiftMode = shiftMode, color = iconColor)
+        if (customIcon != null) {
+            Icon(
+                painter = customIcon,
+                contentDescription = tr(R.string.s_daxiaoxieqiehuan),
+                tint = iconColor,
+                modifier = Modifier.size(22.dp),
+            )
+        } else {
+            ShiftKeyIcon(shiftMode = shiftMode, color = iconColor)
+        }
     }
 }
 
@@ -2785,6 +2820,7 @@ private fun SpaceKey(
     isSttEnabled: Boolean,
     isVoiceMode: Boolean,
     voiceSticky: Boolean,
+    customIconSrc: String? = null,
     keyBackgroundColor: Color,
     keyTextColor: Color,
     shadowEnabled: Boolean,
@@ -2811,6 +2847,7 @@ private fun SpaceKey(
     val currentOnKeyPress by rememberUpdatedState(onKeyPress)
     val currentOnKeyPressDown by rememberUpdatedState(onKeyPressDown)
     val currentOnKeyRelease by rememberUpdatedState(onKeyRelease)
+    val customArt = rememberCustomKeyArtPainter(customIconSrc)
     val currentOnLongPressSelect by rememberUpdatedState(onLongPressSelect)
     val currentLongPressItems by rememberUpdatedState(longPressItems)
     val currentLongPressDrawableIds by rememberUpdatedState(longPressDrawableIds)
@@ -3053,6 +3090,14 @@ private fun SpaceKey(
         contentAlignment = Alignment.Center
     ) {
         when {
+            customArt != null && !voiceSticky && !isVoiceMode -> {
+                Image(
+                    painter = customArt,
+                    contentDescription = tr(R.string.s_kongge),
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             voiceSticky -> {
                 Text(
                     text = tr(R.string.s_qingchujieshuyuyin),
