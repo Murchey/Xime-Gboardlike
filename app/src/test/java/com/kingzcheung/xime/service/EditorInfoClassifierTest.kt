@@ -130,6 +130,33 @@ class EditorInfoClassifierTest {
         )
     }
 
+    // ── supportsHintLocales：NO_SUGGESTIONS 输入框仍按 hintLocales 适配语言 ──
+
+    @Test
+    fun `文本类非秘密输入框参与hintLocales语言适配`() {
+        val text = InputType.TYPE_CLASS_TEXT
+        assertTrue(EditorInfoClassifier.supportsHintLocales(text))
+        assertTrue(EditorInfoClassifier.supportsHintLocales(text or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS))
+        assertTrue(
+            EditorInfoClassifier.supportsHintLocales(text or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        )
+    }
+
+    @Test
+    fun `秘密输入框与非文本输入框不参与hintLocales语言适配`() {
+        val text = InputType.TYPE_CLASS_TEXT
+        assertFalse(EditorInfoClassifier.supportsHintLocales(InputType.TYPE_NULL))
+        assertFalse(EditorInfoClassifier.supportsHintLocales(text or InputType.TYPE_TEXT_VARIATION_PASSWORD))
+        assertFalse(EditorInfoClassifier.supportsHintLocales(text or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD))
+        assertFalse(EditorInfoClassifier.supportsHintLocales(text or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
+        assertFalse(EditorInfoClassifier.supportsHintLocales(InputType.TYPE_CLASS_NUMBER))
+        assertFalse(
+            EditorInfoClassifier.supportsHintLocales(
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            )
+        )
+    }
+
     // ── isSecretEditor ──
 
     @Test

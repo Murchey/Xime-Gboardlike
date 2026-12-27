@@ -5,7 +5,6 @@ import com.kingzcheung.xime.R
 import com.kingzcheung.xime.i18n.tr
 
 import android.view.inputmethod.EditorInfo
-import android.text.InputType
 import com.kingzcheung.xime.rime.RimeEngine
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.Dispatchers
@@ -123,8 +122,7 @@ internal class AsciiModeController(private val service: XimeInputMethodService) 
         if (!RimeEngine.isInitialized()) return service.uiState.value.isAsciiMode
         if (restarting || hasExplicitChoiceThisSession) return service.rimeEngine.isAsciiMode()
         val hintLocales = attribute?.takeIf {
-            (it.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT &&
-                !EditorInfoClassifier.isRestrictedEditor(it)
+            EditorInfoClassifier.supportsHintLocales(it.inputType)
         }?.hintLocales?.let { locales ->
             List(locales.size()) { index -> locales[index] }
         }

@@ -1,5 +1,7 @@
 package com.kingzcheung.xime.service
 
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,6 +58,17 @@ class HintLocalesAsciiPolicyTest {
         for ((label, hintLocales) in cases) {
             assertTrue(label, HintLocalesAsciiPolicy.shouldUseAscii(hintLocales, isPassword = true))
         }
+    }
+
+    @Test
+    fun `no_suggestions 文本框仍按 hintLocales 适配语言`() {
+        val inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        val info = EditorInfo().apply { this.inputType = inputType }
+        assertTrue(EditorInfoClassifier.supportsHintLocales(inputType))
+        val password = EditorInfoClassifier.isPasswordEditor(info)
+        assertFalse(password)
+        assertTrue(HintLocalesAsciiPolicy.shouldUseAscii(locales("en"), password))
+        assertFalse(HintLocalesAsciiPolicy.shouldUseAscii(locales("zh-CN"), password))
     }
 
     @Test
