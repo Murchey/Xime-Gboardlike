@@ -18,11 +18,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,6 +54,22 @@ fun KeyEffectSettingsContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var importingSound by remember { mutableStateOf(false) }
+    var selectedSoundStyle by remember { mutableStateOf(SettingsPreferences.getSoundStyle(context)) }
+    var soundListVersion by remember { mutableIntStateOf(0) }
+    var styleChipsRefreshKey by remember { mutableIntStateOf(0) }
+    val customSounds = remember(soundListVersion) {
+        SchemaManager.getSoundsDir(context).listFiles()
+            ?.filter { it.isFile && SchemaManager.isSound(it.name) }
+            ?.map { it.name }
+            ?.sortedBy { it.lowercase() }
+            .orEmpty()
+    }
+    fun useSound(ref: String) {
+        SettingsPreferences.setSoundStyle(context, ref)
+        selectedSoundStyle = ref
+        // 重建声明式音色 chips，避免自定义音色选中后「手机触控音/电脑键盘音」仍显示选中
+        styleChipsRefreshKey++
+    }
     val soundPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -63,7 +82,8 @@ fun KeyEffectSettingsContent(
         }
         importingSound = true
         scope.launch {
-            val message = when (val result = ImportManager.import(context, uri)) {
+            val result = ImportManager.import(context, uri)
+            val message = when (result) {
                 is ImportManager.ImportResult.Content -> when {
                     !result.success -> result.message ?: tr(R.string.s_daorushibai)
                     result.kind == ImportKind.SOUND -> tr(R.string.s_yinxiao_daoru_wancheng, name)
@@ -74,6 +94,9 @@ fun KeyEffectSettingsContent(
                 is ImportManager.ImportResult.Plugin -> tr(R.string.s_daorushibai)
             }
             importingSound = false
+            if (result is ImportManager.ImportResult.Content && result.success) {
+                soundListVersion++
+            }
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
     }
@@ -113,10 +136,34 @@ fun KeyEffectSettingsContent(
 
             item {
                 SettingsGroup(title = tr(R.string.s_anjianyinxiao), content = {
-                    DeclarativeSettingItems(
-                        specs = KeyEffectSettingsSpecs.sound,
-                        store = settingsStore,
-                    )
+                    key(styleChipsRefreshKey) {
+                        DeclarativeSettingItems(
+                            specs = KeyEffectSettingsSpecs.sound,
+                            store = settingsStore,
+                            onChange = { spec, value ->
+                                if (spec.key == SettingsPreferences.KEY_SOUND_STYLE) {
+                                    selectedSoundStyle = (value as SettingValue.Text).value
+                                }
+                            },
+                        )
+                    }
+                    customSounds.forEach { soundName ->
+                        val ref = "sounds/$soundName"
+                        val selected = selectedSoundStyle == ref
+                        SettingsRow(
+                            title = soundName,
+                            summary = if (selected) tr(R.string.s_dangqianshiyongzhong)
+                            else tr(R.string.s_yinxiao_zidingyi_dianji),
+                            icon = Icons.TwoTone.GraphicEq,
+                            onClick = { useSound(ref) },
+                            trailing = {
+                                RadioButton(
+                                    selected = selected,
+                                    onClick = { useSound(ref) },
+                                )
+                            },
+                        )
+                    }
                     SettingsItem(
                         icon = Icons.TwoTone.GraphicEq,
                         title = tr(R.string.s_yinxiao_daoru),

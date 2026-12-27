@@ -16,6 +16,16 @@ internal object KeySoundConfig {
 
     fun isNone(ref: String): Boolean = ref.equals(NONE, ignoreCase = true)
 
+    /** 是否自定义音效文件引用（非内置名/音色名/none/空）。 */
+    fun isCustomRef(ref: String): Boolean {
+        val trimmed = ref.trim()
+        return trimmed.isNotEmpty() &&
+            trimmed != "touch" &&
+            trimmed != "mechanical" &&
+            !isBuiltin(trimmed) &&
+            !isNone(trimmed)
+    }
+
     /** 未配置 sound 时按按键 id 回退到既有内置分类。 */
     fun legacyKeyType(key: String): String = when (key) {
         "delete", "clear_composition" -> "delete"

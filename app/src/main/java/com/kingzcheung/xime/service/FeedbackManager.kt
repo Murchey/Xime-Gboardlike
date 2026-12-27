@@ -204,8 +204,9 @@ class FeedbackManager(private val context: Context) {
      */
     fun reloadSoundConfig() {
         val refs = KeysConfigHelper.getSoundRefs()
-        val customRefs = refs.filter {
-            !KeySoundConfig.isBuiltin(it) && !KeySoundConfig.isNone(it)
+        val customStyleRef = soundStyle.trim().takeIf { KeySoundConfig.isCustomRef(it) }
+        val customRefs = (refs + listOfNotNull(customStyleRef)).filter {
+            KeySoundConfig.isCustomRef(it)
         }.toSet()
         synchronized(soundReloadLock) {
             if (customRefs == loadedCustomRefs) return
@@ -305,7 +306,10 @@ class FeedbackManager(private val context: Context) {
                     updateSoundPool()
                 }
                 "sound_volume" -> soundVolume = SettingsPreferences.getSoundVolume(context)
-                "key_sound_style" -> soundStyle = SettingsPreferences.getSoundStyle(context)
+                "key_sound_style" -> {
+                    soundStyle = SettingsPreferences.getSoundStyle(context)
+                    reloadSoundConfig()
+                }
                 "haptic_mode" -> hapticMode = HapticMode.fromValue(SettingsPreferences.getHapticMode(context))
                 "haptic_on_keyup" -> hapticOnKeyUp = SettingsPreferences.isHapticOnKeyUp(context)
                 "vibration_press_duration" -> pressDuration = SettingsPreferences.getVibrationPressDuration(context).toLong()
@@ -337,7 +341,13 @@ class FeedbackManager(private val context: Context) {
         val gain = if (soundStyle == "mechanical") 2.0f else 1.0f
 
         fun playBuiltin(type: String): Boolean {
-            val preferred = if (soundStyle == "mechanical") "mech_$type" else type
+            val style = soundStyle.trim()
+            // 用户选中的自定义音色：作为全局默认音效，加载未就绪/失败时回退内置音
+            if (KeySoundConfig.isCustomRef(style)) {
+                val customId = resolveCustomSoundId(style)
+                if (customId != null && pool.play(customId, volume, volume, 1, 0, 1.0f) != 0) return true
+            }
+            val preferred = if (style == "mechanical") "mech_$type" else type
             val id = soundIds[preferred] ?: soundIds[type] ?: soundIds["standard"] ?: return false
             if (id == 0 || id in failedIds) return false
             val v = (volume * gain).coerceAtMost(1f)

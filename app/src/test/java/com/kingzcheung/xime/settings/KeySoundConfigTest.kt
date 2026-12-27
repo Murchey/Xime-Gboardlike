@@ -2,6 +2,7 @@ package com.kingzcheung.xime.settings
 
 import com.kingzcheung.xime.keyboard.GestureAction
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -126,6 +127,17 @@ class KeySoundConfigTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `自定义音色引用判定`() {
+        assertTrue(KeySoundConfig.isCustomRef("sounds/click.wav"))
+        assertTrue(KeySoundConfig.isCustomRef(" sounds/a.ogg "))
+        assertFalse(KeySoundConfig.isCustomRef("standard"))
+        assertFalse(KeySoundConfig.isCustomRef("mechanical"))
+        assertFalse(KeySoundConfig.isCustomRef("touch"))
+        assertFalse(KeySoundConfig.isCustomRef("NONE"))
+        assertFalse(KeySoundConfig.isCustomRef("   "))
     }
 
     @Test
