@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -95,6 +96,7 @@ fun LayoutLocalContent(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var confirmReset by remember { mutableStateOf(false) }
     var confirmApplyId by remember { mutableStateOf<String?>(null) }
+    var confirmDeleteId by remember { mutableStateOf<String?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     var showWirelessSheet by remember { mutableStateOf(false) }
     val importLauncher = rememberLauncherForActivityResult(
@@ -196,6 +198,34 @@ fun LayoutLocalContent(
             },
             dismissButton = {
                 TextButton(onClick = { confirmApplyId = null }) { Text(tr(R.string.s_quxiao)) }
+            },
+        )
+    }
+
+    confirmDeleteId?.let { id ->
+        val row = downloadedRows.firstOrNull { it.id == id }
+        val name = row?.name ?: layoutById[id]?.layout?.name?.ifBlank { id } ?: id
+        val applied = uiState.appliedLayoutId == id
+        AlertDialog(
+            onDismissRequest = { confirmDeleteId = null },
+            title = { Text(tr(R.string.s_shanchubuju)) },
+            text = {
+                Text(
+                    tr(
+                        if (applied) R.string.s_shanchubuju_dangqian_queren
+                        else R.string.s_shanchubuju_queren,
+                        name,
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDeleteId = null
+                    viewModel.deleteLayout(id)
+                }) { Text(tr(R.string.s_shanchu), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteId = null }) { Text(tr(R.string.s_quxiao)) }
             },
         )
     }
@@ -352,8 +382,10 @@ fun LayoutLocalContent(
                             row = row,
                             applied = uiState.appliedLayoutId == row.id,
                             installing = uiState.installingId == row.id,
+                            deleting = uiState.deletingId == row.id,
                             currentMeta = null,
                             onApply = { confirmApplyId = row.id },
+                            onDelete = { confirmDeleteId = row.id },
                         )
                         if (index != downloadedRows.lastIndex) {
                             HorizontalDivider(
@@ -376,6 +408,8 @@ private fun DownloadedLayoutItemRow(
     installing: Boolean,
     currentMeta: String?,
     onApply: () -> Unit,
+    deleting: Boolean = false,
+    onDelete: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -445,6 +479,14 @@ private fun DownloadedLayoutItemRow(
         }
         Spacer(Modifier.width(10.dp))
         when {
+            deleting -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr(R.string.s_zhengzaishanchu), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
             installing -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -469,6 +511,20 @@ private fun DownloadedLayoutItemRow(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             ) {
                 Text(tr(R.string.s_yingyong))
+            }
+        }
+        if (onDelete != null) {
+            Spacer(Modifier.width(4.dp))
+            IconButton(
+                onClick = onDelete,
+                enabled = !deleting && !installing,
+            ) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = tr(R.string.s_shanchubuju),
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }

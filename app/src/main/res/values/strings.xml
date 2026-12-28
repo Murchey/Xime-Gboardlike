@@ -2033,4 +2033,9 @@
 <string name="s_dangqianbuju">当前布局</string>
 <string name="s_buju_daoru">导入布局</string>
 <string name="s_buju_daoru_jianjie">从文件选择 .xly 布局包或 xime.custom.yaml</string>
+<string name="s_shanchubuju">删除布局</string>
+<string name="s_shanchubuju_queren">删除布局「%1$s」？将删除本地布局包及已释放的资源文件，释放应用占用空间；之后可在布局市场重新下载。</string>
+<string name="s_shanchubuju_dangqian_queren">布局「%1$s」正在使用中。删除后将恢复默认布局，并删除本地布局包及资源文件，释放应用占用空间。</string>
+<string name="s_yishanchu_buju">已删除布局「%1$s」</string>
+<string name="s_zhengzaishanchu">删除中…</string>
 </resources>

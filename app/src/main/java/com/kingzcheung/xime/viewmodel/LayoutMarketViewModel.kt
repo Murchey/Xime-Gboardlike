@@ -37,6 +37,8 @@ data class LayoutMarketUiState(
     val downloadProgress: Float = 0f,
     /** 正在应用的布局 id */
     val installingId: String? = null,
+    /** 正在删除本地布局包的布局 id */
+    val deletingId: String? = null,
     /** 本次刷新/下载/应用提示 */
     val errorMessage: String? = null,
     val toastMessage: String? = null,
@@ -112,6 +114,8 @@ class LayoutMarketViewModel(application: Application) : AndroidViewModel(applica
                 MarketVersionStore.getAllLayoutVersions(context)
                     .filterKeys { LayoutStore.isDownloaded(context, it) }
             }
+            // 本地已下载/导入布局不依赖联网索引：先刷新，离线或索引失败时也能在布局管理中管理、删除
+            _uiState.update { it.copy(downloadedVersions = downloadedVersions) }
             val installedSchemaIds = withContext(Dispatchers.IO) {
                 SchemaManager.discoverSchemas(context).map { it.schemaId }.toSet()
             }
@@ -296,6 +300,55 @@ class LayoutMarketViewModel(application: Application) : AndroidViewModel(applica
                     hasAppliedLayout = false,
                     layouts = state.layouts.map { it.copy(appliedVersion = null) },
                     toastMessage = tr(R.string.s_yihuifumoren),
+                )
+            }
+        }
+    }
+
+    /**
+     * 删除已下载布局包并释放其占用空间。
+     * 若该布局正在使用，删除本地布局包后会恢复默认布局（回收已释放的配置/主题/字体/音效文件）。
+     */
+    fun deleteLayout(layoutId: String) {
+        if (layoutId.isBlank()) return
+        if (_uiState.value.deletingId != null || _uiState.value.installingId != null) return
+        val layoutName = _uiState.value.layouts.firstOrNull { it.layout.id == layoutId }
+            ?.layout?.name?.ifBlank { null }
+            ?: MarketVersionStore.getLayoutName(context, layoutId)
+            ?: layoutId
+        viewModelScope.launch {
+            _uiState.update { it.copy(deletingId = layoutId) }
+            val wasApplied = _uiState.value.appliedLayoutId == layoutId ||
+                SettingsPreferences.getAppliedLayoutId(context) == layoutId
+            val deleted = withContext(Dispatchers.IO) {
+                LayoutStore.deleteDownload(context, layoutId)
+            }
+            if (!deleted) {
+                _uiState.update {
+                    it.copy(deletingId = null, toastMessage = tr(R.string.s_shanchushibai))
+                }
+                return@launch
+            }
+            if (wasApplied) {
+                val files = SettingsPreferences.getAppliedLayoutFiles(context)
+                withContext(Dispatchers.IO) { XimeIndexSource.resetLayout(context, files) }
+                SettingsPreferences.clearAppliedLayout(context)
+                reloadKeyboardConfig()
+            }
+            MarketUpdateChecker.refreshNow(context)
+            refreshAppliedState()
+            _uiState.update { state ->
+                state.copy(
+                    deletingId = null,
+                    downloadedVersions = state.downloadedVersions - layoutId,
+                    layouts = state.layouts.map { item ->
+                        if (item.layout.id == layoutId) {
+                            item.copy(downloadedVersion = null, appliedVersion = null)
+                        } else {
+                            item
+                        }
+                    },
+                    toastMessage = tr(R.string.s_yishanchu_buju, layoutName),
                 )
             }
         }
