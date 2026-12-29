@@ -263,6 +263,62 @@ public:
      * （僵死会话）：此时 hasSession() 撒谎，按键全部落到已释放的会话上，
      * 表现为「能敲出编码、但没有候选」。部署结束后必须显式销毁再重建。
      */
+    /**
+     * 会话级选项快照：用户词库读写、同步、部署等后台操作会销毁并重建 Rime 会话，
+     * 新会话默认回到方案 reset 值（ascii_mode=false），若用户正在英文输入会被强制切回中文。
+     * 这些操作前后保存/恢复会话选项，保证后台维护不改变当前输入语言/全半角状态。
+     */
+    struct SessionOptions
+    {
+        bool valid = false;
+        bool ascii_mode = false;
+        bool full_shape = false;
+        bool ascii_punct = false;
+    };
+
+    SessionOptions captureSessionOptions()
+    {
+        SessionOptions opts;
+        if (!rime)
+            return opts;
+        if (session_id_)
+        {
+            RIME_STRUCT(RimeStatus, status);
+            if (rime->get_status(session_id_, &status))
+            {
+                opts.valid = true;
+                opts.ascii_mode = status.is_ascii_mode;
+                opts.full_shape = status.is_full_shape;
+                opts.ascii_punct = status.is_ascii_punct;
+                rememberSessionOptions(opts);
+                rime->free_status(&status);
+                return opts;
+            }
+        }
+        // 会话已失效（维护/部署刚销毁）时回退到最近一次读到的状态
+        if (last_session_valid_)
+        {
+            opts.valid = true;
+            opts.ascii_mode = last_ascii_mode_;
+            opts.full_shape = last_full_shape_;
+            opts.ascii_punct = last_ascii_punct_;
+        }
+        return opts;
+    }
+
+    void restoreSessionOptions(const SessionOptions &opts)
+    {
+        if (!rime || !session_id_)
+            return;
+        if (opts.valid)
+        {
+            rime->set_option(session_id_, "ascii_mode", opts.ascii_mode);
+            rime->set_option(session_id_, "full_shape", opts.full_shape);
+            rime->set_option(session_id_, "ascii_punct", opts.ascii_punct);
+            rememberSessionOptions(opts);
+        }
+    }
+
     bool recreateSession()
     {
         if (!rime)
@@ -270,13 +326,17 @@ public:
             LOGE("recreateSession: rime not available");
             return false;
         }
+        const SessionOptions saved = captureSessionOptions();
         destroyBypassSession();
         if (session_id_)
         {
             rime->destroy_session(session_id_);
             session_id_ = 0;
         }
-        return createSession();
+        if (!createSession())
+            return false;
+        restoreSessionOptions(saved);
+        return true;
     }
 
     bool hasSession()
@@ -880,6 +940,8 @@ public:
 
         // 使用 set_option 来设置 ascii_mode
         rime->set_option(session_id_, "ascii_mode", new_ascii_mode);
+        last_ascii_mode_ = new_ascii_mode;
+        last_session_valid_ = true;
 
         // 验证是否设置成功
         RIME_STRUCT(RimeStatus, new_status);
@@ -905,6 +967,10 @@ public:
         if (rime->get_status(session_id_, &status))
         {
             bool result = status.is_ascii_mode;
+            last_ascii_mode_ = result;
+            last_full_shape_ = status.is_full_shape;
+            last_ascii_punct_ = status.is_ascii_punct;
+            last_session_valid_ = true;
             rime->free_status(&status);
             return result;
         }
@@ -1067,6 +1133,7 @@ public:
         }
 
         LOGI("Starting deployment...");
+        const SessionOptions saved = captureSessionOptions();
 
         // 先销毁旧session
         destroyBypassSession();
@@ -1118,6 +1185,7 @@ public:
         }
         LOGI("New session created: %lu", (unsigned long)session_id_);
         reapplyPageSizeIfNeeded();
+        restoreSessionOptions(saved);
 
         LOGI("Deployment completed successfully");
         return true;
@@ -1142,6 +1210,7 @@ public:
         rime::Service::instance().deployer().sync_dir =
             rime::path(user_data_dir_ + "/sync");
         LOGI("Syncing user data, sync_dir=%s/sync", user_data_dir_.c_str());
+        const SessionOptions saved = captureSessionOptions();
 
         // 与 deploy() 一致先销毁旧会话；同步任务内部亦会清理全部会话
         destroyBypassSession();
@@ -1192,6 +1261,7 @@ public:
             return false;
         }
         reapplyPageSizeIfNeeded();
+        restoreSessionOptions(saved);
 
         LOGI("User dict sync completed successfully");
         return true;
@@ -1211,6 +1281,7 @@ public:
     template <typename F>
     auto withUserDictClosed(F op) -> decltype(op())
     {
+        const SessionOptions saved = captureSessionOptions();
         rime::T9DigitUserDict::ReleaseDb();
         if (session_id_)
         {
@@ -1226,6 +1297,7 @@ public:
         else
         {
             reapplyPageSizeIfNeeded();
+            restoreSessionOptions(saved);
         }
         rime::T9DigitUserDict::AcquireDb();
         return result;
@@ -1418,6 +1490,7 @@ public:
         }
 
         LOGI("Deploying single schema: %s", schemaPath.c_str());
+        const SessionOptions saved = captureSessionOptions();
 
         // 先销毁旧session
         destroyBypassSession();
@@ -1442,6 +1515,7 @@ public:
         // 重新创建session
         session_id_ = rime->create_session();
         reapplyPageSizeIfNeeded();
+        restoreSessionOptions(saved);
         LOGI("Deploy schema completed: %s", schemaId);
         return true;
     }
@@ -1541,6 +1615,24 @@ public:
             return;
         }
         rime->set_option(session_id_, option, value);
+        if (option)
+        {
+            if (std::strcmp(option, "ascii_mode") == 0)
+            {
+                last_ascii_mode_ = value;
+                last_session_valid_ = true;
+            }
+            else if (std::strcmp(option, "full_shape") == 0)
+            {
+                last_full_shape_ = value;
+                last_session_valid_ = true;
+            }
+            else if (std::strcmp(option, "ascii_punct") == 0)
+            {
+                last_ascii_punct_ = value;
+                last_session_valid_ = true;
+            }
+        }
         LOGI("setOption: %s = %s", option, value ? "true" : "false");
     }
 
@@ -1569,6 +1661,7 @@ public:
             rime->finalize();
         }
         initialized_ = false;
+        last_session_valid_ = false;
     }
 
     // 读取方案配置中的字符串项（schema + custom.yaml patch 合并后的最终值）
@@ -1710,6 +1803,16 @@ public:
     const std::string &get_shared_data_dir() const { return shared_data_dir_; }
 
 private:
+    void rememberSessionOptions(const SessionOptions &opts)
+    {
+        if (!opts.valid)
+            return;
+        last_ascii_mode_ = opts.ascii_mode;
+        last_full_shape_ = opts.full_shape;
+        last_ascii_punct_ = opts.ascii_punct;
+        last_session_valid_ = true;
+    }
+
     RimeApi *rime;
     RimeSessionId session_id_ = 0;
     // 旁路会话（只读查询编码→候选，供智能纠错），与主会话独立
@@ -1718,6 +1821,11 @@ private:
     std::string user_data_dir_;
     std::string shared_data_dir_;
     bool initialized_ = false;
+    // 最近一次已知的会话级选项：后台操作销毁会话后重建时用于恢复
+    bool last_session_valid_ = false;
+    bool last_ascii_mode_ = false;
+    bool last_full_shape_ = false;
+    bool last_ascii_punct_ = false;
     // app 设置的每页候选数覆盖值（<=0 表示未设置）；会话重建后由
     // reapplyPageSizeIfNeeded 重新对齐，保证不被方案自带值（PC 默认 5）漂移
     int page_size_override_ = 0;
