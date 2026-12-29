@@ -1278,6 +1278,7 @@ object KeysConfigHelper {
      * 表现为「部署完成、方案也切了，键盘还是旧布局/旧键序」。
      */
     internal fun invalidateConfigCache() { _loadedCustomStamp = null }
+    @Synchronized
     fun loadConfig(context: Context): KeysConfig {
         // 取提示符号时要用到 Context（见 SymbolHintRuntime）
         com.kingzcheung.xime.ui.keyboard.SymbolHintRuntime.appContext = context.applicationContext
@@ -2504,6 +2505,7 @@ object KeysConfigHelper {
         }
     }
 
+    @Synchronized
     private fun loadMergedConfig(context: Context): XimeConfig {
         val currentVersion = _configVersion.value
         if (mergedConfigCache != null && mergedConfigVersion == currentVersion) {

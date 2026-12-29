@@ -3,6 +3,7 @@ package com.kingzcheung.xime.ui.keyboard
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -47,6 +48,14 @@ fun KeyboardLayoutScreen(
     // 整棵键盘树（面板 40+ 键）要多重组一遍，这就是 ?123 切换的「延迟感」来源之一。
     LaunchedEffect(keyboardState, uiState.isAsciiMode) {
         FileLogger.d("XimeKeyboard", "render keyboard: $keyboardState, ui ascii=${uiState.isAsciiMode}")
+    }
+    // 只订阅“是否有组合态”这一布尔结果：候选列表每次按键都会变，
+    // 直接读 candidateState.value 会让整棵键盘布局跟着每次候选更新重组，
+    // 派生状态把重组收敛到组合开始/结束两次。
+    val composing by remember(candidateState) {
+        derivedStateOf {
+            candidateState.value.isComposing || candidateState.value.inputText.isNotEmpty()
+        }
     }
     val kbColors = KeysConfigHelper.getKeyboardColors()
     val longToColor: (Long) -> Color = { if (it > 0xFFFFFF) Color(it) else Color(0xFF000000 or it) }
@@ -172,8 +181,7 @@ fun KeyboardLayoutScreen(
                         isAsciiMode = false,
                         modifier = modifier,
                         // 组合态：Shift 键变分词（全部中文方案）
-                        isComposing = candidateState.value.isComposing ||
-                            candidateState.value.inputText.isNotEmpty(),
+                        isComposing = composing,
                     )
                 }
             }

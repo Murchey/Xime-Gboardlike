@@ -321,15 +321,15 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     init {
-        serviceScope.launch {
+        // 队列消费者跑在 key-processing 线程上：逐任务 join 保证按键按序执行，
+        // 同时避免再绕主线程（主线程绘制繁忙时会把按键启动推迟一帧）。
+        serviceScope.launch(keyProcessingDispatcher) {
             keyJobs.consumeEach { job ->
                 try {
                     job.join()
                 } catch (e: CancellationException) {
-                    // 服务销毁时正常取消：必须继续向上抛出，否则消费者会吞掉取消信号
                     throw e
                 } catch (e: Throwable) {
-                    // 单个按键任务失败不能让消费者协程退出，否则后续按键/候选点选会永久堆积失效
                     FileLogger.e(TAG, "key job failed, keep consuming", e)
                 }
             }

@@ -23,6 +23,8 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -117,7 +119,12 @@ object RimeConfigHelper {
         return changed
     }
 
-    suspend fun initializeRimeDataAsync(context: Context): Pair<String, String> {
+    private val initDataMutex = Mutex()
+
+    // Application 预初始化与 IME 服务会并发调用本方法：串行化避免两边同时改写
+    // 方案/默认配置，导致部署 hash 竞态失配、连带触发重复部署。
+    suspend fun initializeRimeDataAsync(context: Context): Pair<String, String> =
+        initDataMutex.withLock {
         val rimeDir = SchemaManager.getRimeDir(context)
         
         // 迁移旧目录结构 (rime/shared/ + rime/user/) → 单一 rime/ 目录
@@ -155,8 +162,8 @@ object RimeConfigHelper {
         // 不再在初始化阶段删 build：build 是否重建统一由 ensureDeployment()
         // 按增量优先策略决定，避免配置变化即全量重编译（60MB 词库持锁 30s+）。
 
-        return Pair(rimeDir.absolutePath, rimeDir.absolutePath)
-    }
+        Pair(rimeDir.absolutePath, rimeDir.absolutePath)
+        }
 
     /**
      * 统一部署入口（进程内互斥）：
@@ -1007,6 +1014,9 @@ object RimeConfigHelper {
                     if (logicalName.endsWith(".custom.yaml")) continue
                     // 共享预设正被方案包覆盖：保留第三方内容
                     if (assetSub.isEmpty() && SharedPresetOverrides.hasActiveOverride(context, logicalName)) continue
+                    // default.yaml 的 schema_list 由 applyEnabledSchemasToDefaultYaml 按启用方案维护，
+                    // 每次启动拿 assets 覆盖会造成文件反复改写、部署 hash 竞态与无谓重编译。
+                    if (assetSub.isEmpty() && logicalName == "default.yaml") continue
                     if (!childTarget.exists() || !assetContentEquals(context, "$ASSETS_RIME_DIR/$childAsset", childTarget)) {
                         copyAssetFile(context, "$ASSETS_RIME_DIR/$childAsset", childTarget)
                         updated++

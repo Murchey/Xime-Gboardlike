@@ -2,6 +2,7 @@ package com.kingzcheung.xime.service
 
 import android.os.Handler
 import android.os.Looper
+import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.personalngram.PersonalNgramRerank
 import com.kingzcheung.xime.rerank.CandidateRerankActivation
 import com.kingzcheung.xime.rerank.CandidateRerankConfig
@@ -90,28 +91,30 @@ internal class CandidateRerankCoordinator(private val service: XimeInputMethodSe
             val modelElapsedMs = (System.nanoTime() - modelStartNs) / 1_000_000.0
             val modelFailed = useModel && modelScores == null
             val order = if (modelFailed) null else CandidateRerankEngine.order(page, context, modelScores, RerankFusionWeights(), personalScores)
-            val scoreText = modelScores?.let { scores ->
-                page.sentenceIndices.joinToString(",") { idx ->
-                    "$idx:" + String.format(Locale.US, "%.4f", scores[idx])
-                }
-            } ?: "none"
-            val orderText = order?.let { indices ->
-                val head = indices.take(8).joinToString(",")
-                if (indices.size > 8) "$head,..." else head
-            } ?: "none"
-            val personalText = personalScores?.let { scores ->
-                page.sentenceIndices.joinToString(",") { idx ->
-                    "$idx:" + String.format(Locale.US, "%.4f", scores[idx] ?: Double.NaN)
-                }
-            } ?: "none"
-            FileLogger.d(
-                TAG,
-                "snapshot candidates=${page.candidates.size} sentences=${page.sentenceIndices.size} " +
-                    "words=${page.candidates.sumOf { it.words.size }} start=${context.isSentenceStart} " +
-                    "paused=$isPaused model=${model != null} modelUsed=$useModel modelFailed=$modelFailed changed=${order != null} " +
-                    "modelMs=${String.format(Locale.US, "%.1f", modelElapsedMs)} " +
-                    "scores=[$scoreText] personal=[$personalText] order=[$orderText]"
-            )
+            if (BuildConfig.DEBUG) {
+                val scoreText = modelScores?.let { scores ->
+                    page.sentenceIndices.joinToString(",") { idx ->
+                        "$idx:" + String.format(Locale.US, "%.4f", scores[idx])
+                    }
+                } ?: "none"
+                val orderText = order?.let { indices ->
+                    val head = indices.take(8).joinToString(",")
+                    if (indices.size > 8) "$head,..." else head
+                } ?: "none"
+                val personalText = personalScores?.let { scores ->
+                    page.sentenceIndices.joinToString(",") { idx ->
+                        "$idx:" + String.format(Locale.US, "%.4f", scores[idx] ?: Double.NaN)
+                    }
+                } ?: "none"
+                FileLogger.d(
+                    TAG,
+                    "snapshot candidates=${page.candidates.size} sentences=${page.sentenceIndices.size} " +
+                        "words=${page.candidates.sumOf { it.words.size }} start=${context.isSentenceStart} " +
+                        "paused=$isPaused model=${model != null} modelUsed=$useModel modelFailed=$modelFailed changed=${order != null} " +
+                        "modelMs=${String.format(Locale.US, "%.1f", modelElapsedMs)} " +
+                        "scores=[$scoreText] personal=[$personalText] order=[$orderText]"
+                )
+            }
             val display = order?.let { CandidateRerankPresentation.apply(engineCandidates, it) }
             val result = display?.let {
                 CandidateTransformResult(it.candidates, it.engineIndices.map { index -> CandidateAction.engine(index) })

@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -167,18 +168,19 @@ fun KeyboardView(
 
     // 候选展开页自动收起：候选选完（只剩智能推测联想）就收起；
     // 仍有待选候选时保持展开，避免长候选选择中选一个字就收起。
-    LaunchedEffect(
-        candidatePageExpanded,
-        candidateState.value.candidates.size,
-        candidateState.value.associationCandidates.size
-    ) {
-        if (CandidatePageRules.shouldAutoCollapse(
-                candidatePageExpanded,
-                candidateState.value.candidates.size,
-                candidateState.value.associationCandidates.size,
-            )
-        ) {
-            viewModel.setCandidatePageExpanded(false)
+    // 用 snapshotFlow 在协程里读状态，避免组合期订阅候选状态导致整个键盘每次按键重组。
+    LaunchedEffect(candidatePageExpanded, viewModel) {
+        snapshotFlow {
+            candidateState.value.candidates.size to candidateState.value.associationCandidates.size
+        }.collect { (candidateCount, associationCount) ->
+            if (CandidatePageRules.shouldAutoCollapse(
+                    candidatePageExpanded,
+                    candidateCount,
+                    associationCount,
+                )
+            ) {
+                viewModel.setCandidatePageExpanded(false)
+            }
         }
     }
     val viewState by viewModel.viewState.collectAsStateWithLifecycle()
@@ -1115,7 +1117,9 @@ fun KeyboardView(
                             )
                         }
 
-                        val fullScreenOnKeyPress: (String) -> Unit = { key ->
+                        val fullScreenOnKeyPress: (String) -> Unit = remember(
+                            viewModel, callbacks, keyboardState, state.isAsciiMode, context
+                        ) { { key ->
                             when (key) {
                                 "shift" -> viewModel.toggleShift()
                                 "shift_single" -> viewModel.singleTapShift()
@@ -1165,8 +1169,10 @@ fun KeyboardView(
                                     viewModel.onCharacterTyped()
                                 }
                             }
-                        }
-                        val numberOnKeyPress: (String) -> Unit = { key ->
+                        } }
+                        val numberOnKeyPress: (String) -> Unit = remember(
+                            viewModel, callbacks, state.isAsciiMode, state.currentSchemaId
+                        ) { { key ->
                             when (key) {
                                 // 面板上的 shift/caps 键（caps 功能键 id 发 "shift_caps"）：
                                 // 接入 26 键同款 shift 状态机，避免字符串落到引擎被当成编码
@@ -1183,8 +1189,10 @@ fun KeyboardView(
                                 }
                                 else -> callbacks.onKeyPress(key, false)
                             }
-                        }
-                        val symbolOnKeyPress: (String) -> Unit = { key ->
+                        } }
+                        val symbolOnKeyPress: (String) -> Unit = remember(
+                            viewModel, callbacks, keyboardState, state.isAsciiMode
+                        ) { { key ->
                             when (key) {
                                 "abc" -> viewModel.returnToMain(state.isAsciiMode, state.currentSchemaId)
                                 "?123" -> {
@@ -1196,8 +1204,10 @@ fun KeyboardView(
                                 }
                                 else -> callbacks.onKeyPress(key, false)
                             }
-                        }
-                        val commonSymbolOnKeyPress: (String) -> Unit = { key ->
+                        } }
+                        val commonSymbolOnKeyPress: (String) -> Unit = remember(
+                            viewModel, callbacks, keyboardState, state.isAsciiMode, state.currentSchemaId
+                        ) { { key ->
                             when (key) {
                                 "shift", "shift_single", "shift_caps" -> viewModel.consumeShiftKey(key)
                                 // 返回主键盘：符号/数字页不碰引擎中英态，布局跟随引擎当前状态
@@ -1215,8 +1225,10 @@ fun KeyboardView(
                                 }
                                 else -> callbacks.onKeyPress(key, false)
                             }
-                        }
-                        val strokeOnKeyPress: (String) -> Unit = { key ->
+                        } }
+                        val strokeOnKeyPress: (String) -> Unit = remember(
+                            viewModel, callbacks, keyboardState, state.isAsciiMode
+                        ) { { key ->
                             when (key) {
                                 "abc" -> viewModel.setKeyboardState(keyboardState.transition(
                                     KeyboardLayoutAction.SwitchToFull, state.isAsciiMode
@@ -1228,8 +1240,10 @@ fun KeyboardView(
                                 "emoji" -> callbacks.onEmoji?.invoke()
                                 else -> callbacks.onKeyPress(key, false)
                             }
-                        }
-                        val t9OnKeyPress: (String) -> Unit = { key ->
+                        } }
+                        val t9OnKeyPress: (String) -> Unit = remember(
+                            viewModel, callbacks, keyboardState, state.isAsciiMode, state.currentSchemaId
+                        ) { { key ->
                             when (key) {
                                 "abc" -> viewModel.setKeyboardState(
                                     initialKeyboardLayoutState(state.isAsciiMode, state.currentSchemaId)
@@ -1248,6 +1262,9 @@ fun KeyboardView(
                                 }
                                 else -> callbacks.onKeyPress(key, false)
                             }
+                        } }
+                        val layoutScreenModifier = remember(cursorMod) {
+                            Modifier.weight(1f).then(cursorMod)
                         }
                         val currentOnKeyPress = when (keyboardState) {
                             is KeyboardLayoutState.Chinese,
@@ -1273,16 +1290,20 @@ fun KeyboardView(
                                 viewModel = viewModel,
                                 callbacks = callbacks,
                                 onKeyPress = currentOnKeyPress,
-                                modifier = Modifier.weight(1f).then(cursorMod),
+                                modifier = layoutScreenModifier,
                                 isHandwritingLookup = isHandwritingLookup,
-                                onHandwritingCandidates = { candidates ->
-                                    val chars = candidates.map { it.char }
-                                    handwritingCandidates = chars
-                                    handwritingComments = chars.map { RimeEngine.getInstance().lookupText(it) }
+                                onHandwritingCandidates = remember {
+                                    { candidates: List<com.kingzcheung.xime.handwriting.HandwritingCandidate> ->
+                                        val chars = candidates.map { it.char }
+                                        handwritingCandidates = chars
+                                        handwritingComments = chars.map { RimeEngine.getInstance().lookupText(it) }
+                                    }
                                 },
-                                onHandwritingButtonFeedback = { key -> callbacks.onKeyPressDown?.invoke(key) },
+                                onHandwritingButtonFeedback = remember(callbacks) {
+                                    { key: String -> callbacks.onKeyPressDown?.invoke(key) }
+                                },
                                 handwritingClearSignal = handwritingClearSignal,
-                                onHandwritingLookupExit = { isHandwritingLookup = false },
+                                onHandwritingLookupExit = remember { { isHandwritingLookup = false } },
                                 t9Controller = t9Controller,
                             )
                             if (state.keyboardBottomPaddingDp > 0) {

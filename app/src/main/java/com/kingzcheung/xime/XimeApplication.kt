@@ -206,6 +206,19 @@ class XimeApplication : Application(), ImageLoaderFactory {
         // 初始化模型运行时（内存管理 + 生命周期）
         ModelRuntime.attach(this)
 
+        // 键盘 YAML 解析在主线程同步执行会阻塞 200~400ms：启动后立刻在 IO 线程预热，
+        // 与 Service 创建并行；IME 侧首次取配置时若已就绪可直接复用，减少主线程等待。
+        if (!com.kingzcheung.xime.settings.KeysConfigHelper.isConfigLoaded()) {
+            applicationScope.launch(Dispatchers.IO) {
+                runCatching {
+                    com.kingzcheung.xime.settings.KeysConfigHelper.loadConfig(this@XimeApplication)
+                    com.kingzcheung.xime.settings.KeysConfigHelper.markConfigLoaded()
+                }.onFailure {
+                    com.kingzcheung.xime.util.FileLogger.w("XimeApplication", "preload keys config failed", it)
+                }
+            }
+        }
+
         preInitializeRimeEngine()
     }
     

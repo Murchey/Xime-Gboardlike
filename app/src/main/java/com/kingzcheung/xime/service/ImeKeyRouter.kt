@@ -308,7 +308,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 }
                 "space" -> {
                     if (hasComposing && candState.candidates.isNotEmpty()) {
-                        // 组合态：空格选第一个候选（keyJobs 保序）
+                        // 组合态：空格选第一个候选（key-processing 队列保序）
                         postRimeJob { selectCandidateAsync(0) }
                     } else {
                         ToolPanelEditTextHolder.editText?.let { et ->
@@ -321,11 +321,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 }
                 else -> {
                     if (key.length == 1) {
-                        val isLetter = key.matches(Regex("[a-zA-Z]"))
+                        val isLetter = key[0] in 'a'..'z' || key[0] in 'A'..'Z'
                         val isChineseMode = !service.uiState.value.isAsciiMode
                         if (isLetter && isChineseMode) {
                             // 中文模式：字母进 Rime 拼音组合，候选栏选词后经 commitText 重定向进面板输入框
-                            val keyCode = key.lowercase()[0].code
+                            val keyCode = key[0].lowercaseChar().code
                             val result = service.rimeEngine.processKeyAndGetResult(keyCode, 0, sentenceStartAutoCap = false)
                             if (result.processed) {
                                 sendTransformedResult(result)
@@ -409,7 +409,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 service.endVoiceSession()
             }
         }
-        // 长按退格以固定频率重复派发，走合并路径，避免 keyJobs 堆积导致候选栏抖动
+        // 长按退格以固定频率重复派发，走合并路径，避免任务堆积导致候选栏抖动
         if (key == "delete") {
             handleDeleteKey()
             return
@@ -709,9 +709,13 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     }
 
                     val pendingEnglish = candState.pendingEnglishText
+                    val isDigitKey = key.length == 1 && key[0] in '0'..'9'
+                    val isCalcOpKey = key.length == 1 && key[0] in "+-*/."
+                    val isLetterKey = key.length == 1 &&
+                        (key[0] in 'a'..'z' || key[0] in 'A'..'Z')
                     
                     // 非计算器键清除计算器状态
-                    if (!key.matches(Regex("[0-9]")) && key !in listOf("+", "-", "*", "/", ".")) {
+                    if (!isDigitKey && !isCalcOpKey) {
                         if (service.calculatorEngine.isActive() || service.calculatorEngine.getCandidate() != null) {
                             service.calculatorEngine.clear()
                             updateCalculatorCandidates()
@@ -719,8 +723,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     }
                     
                     // 计算器模式：追踪数字、运算符和小数点
-                    if (key.matches(Regex("[0-9]")) || key in listOf("+", "-", "*", "/", ".")) {
-                        if (key.matches(Regex("[0-9]")) || key == ".") {
+                    if (isDigitKey || isCalcOpKey) {
+                        if (isDigitKey || key == ".") {
                             service.calculatorEngine.handleDigit(key)
                         } else {
                             service.calculatorEngine.handleOperator(key)
@@ -747,7 +751,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     // 字母键不进入此分支（即使 pendingEnglish 非空），需要继续积累编码
                     // 英文模式（isAsciiMode）下非字母键（QWERTY 上滑的数字/符号、数字/符号面板）
                     // 直接上屏，不进入 Rime 引擎与 pendingEnglish 累积（上滑字符即输即上）。
-                    if ((state.isAsciiMode || pendingEnglish.isNotEmpty()) && !key.matches(Regex("[a-zA-Z]"))) {
+                    if ((state.isAsciiMode || pendingEnglish.isNotEmpty()) && !isLetterKey) {
                         val finalKey = key
                         withContext(Dispatchers.Main) {
                             // 直接上屏模式：pendingEnglish 对应字符已逐字落盘，只提交增量键值。
@@ -761,9 +765,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     } else {
                         val isChinese = !state.isAsciiMode
                         val char = key
-                        val keyCode = key.lowercase()[0].code
+                        val keyCode = key[0].lowercaseChar().code
                         val mask = if (isShifted) KeyEvent.META_SHIFT_ON else 0
-                        val isLetter = key.matches(Regex("[a-zA-Z]"))
+                        val isLetter = isLetterKey
                         val isShiftedChinese = isShifted && isChinese && isLetter
 
                         // ── 五笔 z 键拼音反查（app 层兜底）──────────────────────────────
@@ -1457,7 +1461,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     }
 
     /**
-     * Posts a rime operation to [keyJobs] for sequential execution.
+     * Posts a rime operation to the key-processing queue for sequential execution.
      * Ensures no interleaving with key processing.
      */
     internal fun postRimeJob(block: suspend CoroutineScope.() -> Unit) {
