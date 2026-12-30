@@ -1,6 +1,13 @@
 package com.kingzcheung.xime.service
 
 import android.view.KeyEvent
+import com.kingzcheung.xime.settings.GridSchemaGenerator
+
+internal fun hardwareGridKey(key: String, schemaId: String, isAsciiMode: Boolean, isShifted: Boolean): String {
+    if (isAsciiMode || isShifted || key.length != 1 || key[0] !in 'a'..'z') return key
+    val code = GridSchemaGenerator.groupCodeFor(schemaId, key[0])
+    return if (code == key[0]) key else code.toString()
+}
 
 /** 物理键码是否为左右 Shift（修饰键，不产生字符，单击语义由调用方定义）。 */
 internal fun isShiftKeyCode(keyCode: Int): Boolean =

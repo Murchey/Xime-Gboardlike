@@ -378,8 +378,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     private var hostAreaView: View? = null
     private var hasHardwareKeyboard = false
-    /** 物理 Shift 按下到抬起之间是否有其他按键（组合输入大写等），抬起时据此决定是否切换中英文。 */
-    private var shiftComboDetected = false
+    private var standaloneShiftKey = KeyEvent.KEYCODE_UNKNOWN
     /** 当前输入框是否受限（密码/终端/NO_SUGGESTIONS，见 EditorInfoClassifier）。
      *  主线程写（onStartInput）、key-processing 线程读（英文联想短路），volatile 保证可见性。 */
     @Volatile
@@ -3171,20 +3170,31 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
     }
 
+    private fun hasOtherShift(keyCode: Int, metaState: Int): Boolean {
+        val otherShift = if (keyCode == KeyEvent.KEYCODE_SHIFT_LEFT) {
+            KeyEvent.META_SHIFT_RIGHT_ON
+        } else {
+            KeyEvent.META_SHIFT_LEFT_ON
+        }
+        return metaState and otherShift != 0
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val e = event ?: return super.onKeyDown(keyCode, event)
+        if (!isShiftKeyCode(keyCode)) standaloneShiftKey = KeyEvent.KEYCODE_UNKNOWN
         if (keyCode == KeyEvent.KEYCODE_BACK && uiState.value.showEmojiPanel &&
             com.kingzcheung.xime.ui.emoji.EmojiSearchInput.searchMode &&
             !com.kingzcheung.xime.ui.emoji.EmojiSearchInput.keyboardHidden) {
             e.startTracking()
             return true
         }
-        // 物理 Shift 单击切中英文的组合检测：Shift 按下重置标记，期间任何其他键按下即视为组合
-        // （如 Shift+字母大写），抬起时不再触发切换。
         if (isShiftKeyCode(keyCode)) {
-            if (e.repeatCount == 0) shiftComboDetected = false
-        } else {
-            shiftComboDetected = true
+            if (e.repeatCount == 0) {
+                standaloneShiftKey = if (!hasOtherShift(keyCode, e.metaState) &&
+                    !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed && !e.isSymPressed && !e.isFunctionPressed
+                ) keyCode else KeyEvent.KEYCODE_UNKNOWN
+            }
+            return super.onKeyDown(keyCode, event)
         }
         // Ctrl 编辑快捷键（复制/剪切/粘贴/全选/撤销）：必须在 rime 路由之前拦截，
         // 否则字母会被当作拼音吞掉（如 Ctrl+C 变成向引擎输入 c，复制失效）。
@@ -3254,7 +3264,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val key = keyCodeToKey(keyCode, isShifted)
         if (key != null) {
             // 硬件 Shift+符号：keyCodeToKey 不转换 Shift，系统 keyCharacterMap 已被消费，在此补转换
-            val effKey = if (isShifted) (shiftedSymbol(key, !uiState.value.isAsciiMode) ?: key) else key
+            val state = uiState.value
+            val effKey = if (isShifted) shiftedSymbol(key, !state.isAsciiMode) ?: key
+                else hardwareGridKey(key, state.currentSchemaId, state.isAsciiMode, isShifted)
             keyRouter.handleKeyPress(effKey, isShifted)
             return true
         }
@@ -3269,12 +3281,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             hideKeyboard()
             return true
         }
-        // 物理 Shift 单击（按下到抬起间无其他按键）切换中英文，与 PC 中文输入法习惯一致；
-        // 复用软键盘 earth 键的 ime_switch 链路（USER_TOGGLE，会话级不持久化）。
-        // 组合使用（Shift+字母等）时放行 super；CapsLock 按住时按 Shift 是换挡意图，不切。
-        if (isShiftKeyCode(keyCode) && !shiftComboDetected && event?.isCapsLockOn != true) {
-            dispatchKey("ime_switch")
-            return true
+        if (isShiftKeyCode(keyCode)) {
+            val toggle = standaloneShiftKey == keyCode && event != null &&
+                !event.isCanceled && !event.isCapsLockOn
+            standaloneShiftKey = KeyEvent.KEYCODE_UNKNOWN
+            if (event != null && !hasOtherShift(keyCode, event.metaState)) {
+                currentInputConnection?.clearMetaKeyStates(KeyEvent.META_SHIFT_ON)
+            }
+            if (toggle) dispatchKey("ime_switch")
         }
         if (keyCode == KeyEvent.KEYCODE_DEL) keyRouter.finishDeleteBatch()
         return super.onKeyUp(keyCode, event)
@@ -4245,6 +4259,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onFinishInput() {
+        standaloneShiftKey = KeyEvent.KEYCODE_UNKNOWN
         super.onFinishInput()
         cancelStartDecisionRetry()
         pendingStartDecision = false

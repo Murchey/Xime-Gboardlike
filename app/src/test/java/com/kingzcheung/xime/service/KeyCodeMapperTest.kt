@@ -7,6 +7,31 @@ import org.junit.Test
 class KeyCodeMapperTest {
 
     @Test
+    fun `18键实体键盘的组内第二字母映射为组码`() {
+        val expected = "ew, tr, oi, ds, gf, kj, cx, nb".split(", ")
+        for ((letter, code) in expected.map { it[0] to it[1] }) {
+            assertEquals(code.toString(), hardwareGridKey(letter.toString(), "rime_ice_18jian", false, false))
+        }
+    }
+
+    @Test
+    fun `实体字母按生效方案的键数和排列映射`() {
+        assertEquals("q", hardwareGridKey("w", "rime_ice_14jian", false, false))
+        assertEquals("y", hardwareGridKey("u", "double_pinyin_flypy_17jian", false, false))
+        assertEquals("o", hardwareGridKey("p", "rime_ice_18jian_abcde", false, false))
+        assertEquals("p", hardwareGridKey("p", "rime_ice_18jian", false, false))
+    }
+
+    @Test
+    fun `英文与普通方案和非编码键保持原样`() {
+        assertEquals("e", hardwareGridKey("e", "rime_ice_18jian", true, false))
+        assertEquals("E", hardwareGridKey("E", "rime_ice_18jian", false, true))
+        assertEquals("e", hardwareGridKey("e", "rime_ice", false, false))
+        assertEquals(";", hardwareGridKey(";", "double_pinyin_mspy_18jian", false, false))
+        assertEquals("space", hardwareGridKey("space", "rime_ice_18jian", false, false))
+    }
+
+    @Test
     fun `shift符号英文模式转换`() {
         assertEquals("?", shiftedSymbol("/", chineseMode = false))
         assertEquals(":", shiftedSymbol(";", chineseMode = false))

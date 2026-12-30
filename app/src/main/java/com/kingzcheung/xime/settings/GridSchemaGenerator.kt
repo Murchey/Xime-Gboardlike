@@ -46,6 +46,22 @@ object GridSchemaGenerator {
         return "qwerty_" + layout + (if (abcde.isNotEmpty()) "_abcde" else "")
     }
 
+    internal fun groupCodeFor(schemaId: String, letter: Char): Char {
+        val suffix = DERIVED.find(schemaId) ?: return letter
+        val layout = suffix.groupValues[1]
+        val order = if (suffix.groupValues[2].isEmpty()) KeyboardLayoutPreset.ORDER_QWERTY
+            else KeyboardLayoutPreset.ORDER_ABCDE
+        return groupMaps.getValue(layout to order)[letter - 'a']
+    }
+
+    private val groupMaps by lazy {
+        KeyboardLayoutPreset.LAYOUTS.filter { it != KeyboardLayoutPreset.LAYOUT_26 }
+            .flatMap { layout ->
+                listOf(KeyboardLayoutPreset.ORDER_QWERTY, KeyboardLayoutPreset.ORDER_ABCDE)
+                    .map { order -> (layout to order) to groupMapOf(groupsOf(layout, order)) }
+            }.toMap()
+    }
+
     private val DERIVED = Regex("""_(14|17|18)jian(_abcde)?$""")
 
     /** 早期随包发布的合并键方案（pinyin_14jian 等）→ 现在由派生承载（rime_ice_14jian 等）。 */
