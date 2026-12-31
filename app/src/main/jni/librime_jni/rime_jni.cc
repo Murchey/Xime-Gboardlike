@@ -239,7 +239,7 @@ public:
 
     bool createSession()
     {
-        if (!rime)
+        if (!rime || isMaintaining())
             return false;
         session_id_ = rime->create_session();
         if (session_id_ != 0)
@@ -248,6 +248,7 @@ public:
             // 会话重建后的初始 Schema 可能读到部署产物里的旧 page_size
             // （方案自带/第三方为 PC 默认 5），重新对齐到 app 覆盖值
             reapplyPageSizeIfNeeded();
+            restoreSessionOptions({last_session_valid_, last_ascii_mode_, last_full_shape_, last_ascii_punct_});
         }
         else
         {
@@ -341,7 +342,7 @@ public:
 
     bool hasSession()
     {
-        return session_id_ != 0;
+        return rime && session_id_ != 0 && rime->find_session(session_id_);
     }
 
     bool isMaintaining()

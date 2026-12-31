@@ -62,6 +62,62 @@ class RimeEngineTest {
     }
 
     @Test
+    fun recreatedSessionPreservesAsciiAndShapeOptions() {
+        val (userDataDir, sharedDataDir) = RimeConfigHelper.initializeRimeData(context)
+        val engine = RimeEngine.getInstance()
+        engine.initialize(userDataDir, sharedDataDir)
+        rimeInitialized = true
+        assertTrue("English schema should deploy", engine.deploySchema("english"))
+        assertTrue(engine.ensureSession())
+        assertTrue(engine.switchSchema("english"))
+        engine.setOption("ascii_mode", true)
+        engine.setOption("full_shape", true)
+        engine.setOption("ascii_punct", true)
+        engine.processKeyAndGetResult('a'.code, 0)
+
+        assertTrue(engine.recreateSession())
+
+        assertTrue(engine.isAsciiMode())
+        assertTrue(engine.getOption("full_shape"))
+        assertTrue(engine.getOption("ascii_punct"))
+    }
+
+    @Test
+    fun lockedAsciiStateReadsKeepLastKnownMode() {
+        val (userDataDir, sharedDataDir) = RimeConfigHelper.initializeRimeData(context)
+        val engine = RimeEngine.getInstance()
+        engine.initialize(userDataDir, sharedDataDir)
+        rimeInitialized = true
+        assertTrue("English schema should deploy", engine.deploySchema("english"))
+        assertTrue(engine.ensureSession())
+        assertTrue(engine.switchSchema("english"))
+        engine.setOption("ascii_mode", true)
+
+        val locked = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val worker = Thread {
+            RimeEngine.rimeLock.lock()
+            try {
+                locked.countDown()
+                release.await()
+            } finally {
+                RimeEngine.rimeLock.unlock()
+            }
+        }
+        worker.start()
+        try {
+            assertTrue(locked.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(engine.getComposition().isAsciiMode)
+            assertTrue(engine.getProcessResult(false).isAsciiMode)
+            assertTrue(engine.processKeyAndGetResult('a'.code, 0).isAsciiMode)
+            assertTrue(engine.isAsciiMode())
+        } finally {
+            release.countDown()
+            worker.join(5000)
+        }
+    }
+
+    @Test
     fun getInstanceReturnsSingleton() {
         val instance1 = RimeEngine.getInstance()
         val instance2 = RimeEngine.getInstance()

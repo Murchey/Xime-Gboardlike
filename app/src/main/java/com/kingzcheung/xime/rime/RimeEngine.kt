@@ -180,6 +180,8 @@ class RimeEngine {
     private val initLock = Any()
     @Volatile
     private var userDataDir: String = ""
+    @Volatile
+    private var lastKnownAsciiMode = false
 
     /** 初始化时补齐/刷新应用托管补丁是否有文件变化；有则升级后也必须增量部署一遍。 */
     @Volatile
@@ -212,6 +214,12 @@ class RimeEngine {
             rimeLock.unlock()
         }
     }
+
+    private fun defaultProcessResult(): RimeProcessResult =
+        RimeProcessResult(false, "", "", "", emptyArray(), lastKnownAsciiMode, false, false)
+
+    private fun defaultComposition(): RimeComposition =
+        RimeComposition("", "", "", emptyArray(), false, false, lastKnownAsciiMode)
 
     private fun notifyDeploymentStatus(isDeploying: Boolean, message: String) {
         deploymentCallback?.invoke(isDeploying, message)
@@ -250,8 +258,8 @@ class RimeEngine {
     fun ensureSession(timeoutMs: Long = 60000L): Boolean {
         if (!isInitialized) return false
 
-        // Quick check without lock — native calls are thread-safe reads
-        if (nativeHasSession() && getAvailableSchemas().isNotEmpty()) return true
+        // 快速检查也要持锁，避免与后台销毁会话并发。
+        if (tryLocked(false) { nativeHasSession() && getAvailableSchemas().isNotEmpty() }) return true
 
         // 等待编译完成（不持有 rimeLock，避免阻塞主线程 UI 操作）
         var waited = 0L
@@ -295,8 +303,8 @@ class RimeEngine {
     }
 
     fun getCurrentSchema(): String {
-        if (!nativeHasSession()) return ""
         return tryLocked("") {
+            if (!nativeHasSession()) return@tryLocked ""
             nativeGetCurrentSchema() ?: ""
         }
     }
@@ -311,12 +319,12 @@ class RimeEngine {
     }
 
     fun processKeyAndGetResult(keycode: Int, mask: Int, sentenceStartAutoCap: Boolean = false): RimeProcessResult {
-        if (!isInitialized) return RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)
-        return tryLocked(RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)) {
+        if (!isInitialized) return defaultProcessResult()
+        return tryLocked(defaultProcessResult()) {
             if (!nativeHasSession() && !createSessionWithOptions())
-                return@tryLocked RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)
+                return@tryLocked defaultProcessResult()
             applySentenceCapsAtNewComposition(sentenceStartAutoCap)
-            nativeProcessKeyAndGetResult(keycode, mask)
+            nativeProcessKeyAndGetResult(keycode, mask).also { lastKnownAsciiMode = it.isAsciiMode }
         }
     }
 
@@ -329,13 +337,14 @@ class RimeEngine {
     }
 
     fun getProcessResult(processed: Boolean): RimeProcessResult {
-        if (!isInitialized) return RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)
+        if (!isInitialized) return defaultProcessResult()
         // 必须持 rimeLock：nativeGetProcessResult 内部 RimeGetContext → Menu::Prepare
         // 会惰性生成候选页（遍历 translations），与 t9FlushRimeInput（set_input → Reset，
         // 释放旧 translations）并发会导致悬空 → ScriptTranslation::Peek 空指针崩溃。
         // 部署/编译持锁期间拿不到锁直接返回空结果（不进 native），避免阻塞调用线程。
-        return tryLocked(RimeProcessResult(false, "", "", "", emptyArray(), false, false, false)) {
-            nativeGetProcessResult(processed)
+        return tryLocked(defaultProcessResult()) {
+            if (!nativeHasSession()) return@tryLocked defaultProcessResult()
+            nativeGetProcessResult(processed).also { lastKnownAsciiMode = it.isAsciiMode }
         }
     }
 
@@ -416,8 +425,9 @@ class RimeEngine {
      * 是 T9 路径 updateUI 的首选查询接口，可替代多次独立 JNI 调用。
      */
     fun getComposition(): RimeComposition {
-        return tryLocked(RimeComposition("", "", "", emptyArray(), false, false, false)) {
-            nativeGetComposition()
+        return tryLocked(defaultComposition()) {
+            if (!nativeHasSession()) return@tryLocked defaultComposition()
+            nativeGetComposition().also { lastKnownAsciiMode = it.isAsciiMode }
         }
     }
 
@@ -509,8 +519,8 @@ class RimeEngine {
     }
 
     fun clearComposition() {
-        if (!nativeHasSession()) return
         tryLocked(Unit) {
+            if (!nativeHasSession()) return@tryLocked
             nativeClearComposition()
             applySentenceCapsAtNewComposition(false)
         }
@@ -539,14 +549,14 @@ class RimeEngine {
         // 不静默失败；调用方保证不在主线程执行（ImeKeyRouter 的 key-process 线程）。
         return locked {
             if (!nativeHasSession() && !createSessionWithOptions()) return@locked false
-            nativeToggleAsciiMode()
+            nativeToggleAsciiMode().also { if (it) lastKnownAsciiMode = nativeIsAsciiMode() }
         }
     }
 
     fun isAsciiMode(): Boolean {
-        return tryLocked(false) {
-            if (!nativeHasSession() && !createSessionWithOptions()) return@tryLocked false
-            nativeIsAsciiMode()
+        return tryLocked(lastKnownAsciiMode) {
+            if (!nativeHasSession() && !createSessionWithOptions()) return@tryLocked lastKnownAsciiMode
+            nativeIsAsciiMode().also { lastKnownAsciiMode = it }
         }
     }
 
@@ -590,6 +600,7 @@ class RimeEngine {
         tryLocked(Unit) {
             if (!nativeHasSession()) return@tryLocked
             nativeSetOption(option, value)
+            if (option == "ascii_mode") lastKnownAsciiMode = value
         }
     }
 
@@ -891,6 +902,7 @@ class RimeEngine {
         if (isInitialized) {
             locked {
                 nativeDestroy()
+                lastKnownAsciiMode = false
                 isInitialized = false
             }
         }
