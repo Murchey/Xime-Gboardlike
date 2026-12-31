@@ -15,6 +15,7 @@ import com.kingzcheung.xime.rime.resolveRimeCandidateIndex
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.KeyboardLayoutState
 import com.kingzcheung.xime.ui.keyboard.isT9Schema
+import com.kingzcheung.xime.ui.keyboard.usesEnglishKeyboard
 import com.kingzcheung.xime.settings.WubiPinyinReverse
 import com.kingzcheung.xime.settings.WubiSchemas
 import com.kingzcheung.xime.util.FileLogger
@@ -763,11 +764,16 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                             )
                         }
                     } else {
-                        val isChinese = !state.isAsciiMode
+                        val isChinese = !usesEnglishKeyboard(state.isAsciiMode, state.currentSchemaId)
                         val char = key
-                        val keyCode = key[0].lowercaseChar().code
-                        val mask = if (isShifted) KeyEvent.META_SHIFT_ON else 0
                         val isLetter = isLetterKey
+                        val isEnglishCandidateLetter = !state.isAsciiMode && !isChinese && isLetter
+                        val keyCode = if (isEnglishCandidateLetter && isShifted) {
+                            key[0].uppercaseChar().code
+                        } else {
+                            key[0].lowercaseChar().code
+                        }
+                        val mask = if (isShifted && !isEnglishCandidateLetter) KeyEvent.META_SHIFT_ON else 0
                         val isShiftedChinese = isShifted && isChinese && isLetter
 
                         // ── 五笔 z 键拼音反查（app 层兜底）──────────────────────────────
@@ -861,10 +867,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                             // librime caret 恒在编码末尾，候选始终针对整个编码转换。
                             val editingCaret = service.editingCaretPos
                             val editingInput = if (editingCaret >= 0) service.rimeEngine.getInput() else ""
-                            if (!state.isAsciiMode && candState.isComposing && !isShifted &&
+                            if (!state.isAsciiMode && candState.isComposing && (!isShifted || isEnglishCandidateLetter) &&
                                 editingCaret in 0..editingInput.length && editingInput.isNotEmpty()
                             ) {
-                                val ch = key.lowercase()[0]
+                                val ch = keyCode.toChar()
                                 val newInput = editingInput.substring(0, editingCaret) + ch +
                                     editingInput.substring(editingCaret)
                                 service.editingCaretPos = editingCaret + 1

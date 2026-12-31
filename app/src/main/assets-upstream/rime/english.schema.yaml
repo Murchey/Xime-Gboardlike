@@ -38,10 +38,9 @@ engine:
     - punct_segmentor
     - fallback_segmentor
   translators:
-    - table_translator
+    - lua_translator@*english_translator
     - punct_translator
   filters:
-    - lua_filter@*autocap_filter
     - lua_filter@*english_spacing
 
 translator:

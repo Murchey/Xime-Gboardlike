@@ -24,6 +24,15 @@ class KeyboardModeTest {
     }
 
     @Test
+    fun `English schema keeps English keyboard in candidate mode`() {
+        assertEquals(KeyboardLayoutState.English, initialKeyboardLayoutState(false, "english"))
+        assertEquals(
+            KeyboardLayoutState.English,
+            KeyboardLayoutState.Number.transition(KeyboardLayoutAction.SwitchToFull, false, "english"),
+        )
+    }
+
+    @Test
     fun `transition to Number works from any state`() {
         val state = KeyboardLayoutState.Chinese
         val next = state.transition(

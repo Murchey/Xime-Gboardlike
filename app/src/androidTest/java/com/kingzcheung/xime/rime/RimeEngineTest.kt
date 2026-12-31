@@ -31,6 +31,37 @@ class RimeEngineTest {
     }
     
     @Test
+    fun englishCandidateSchemaPreservesMixedCaseInputAndOffersWords() {
+        val (userDataDir, sharedDataDir) = RimeConfigHelper.initializeRimeData(context)
+        val engine = RimeEngine.getInstance()
+        engine.initialize(userDataDir, sharedDataDir)
+        rimeInitialized = true
+        assertTrue("English schema should deploy", engine.deploySchema("english"))
+        assertTrue("Rime session should be ready", engine.ensureSession())
+        assertTrue("English schema should be available", engine.switchSchema("english"))
+        assertEquals("english", engine.getCurrentSchema())
+        engine.setOption("ascii_mode", false)
+        engine.setOption("english_spacing", false)
+        assertFalse(engine.isAsciiMode())
+
+        for (word in listOf("hello", "Hello", "heLlo", "HElLo", "HELLO")) {
+            engine.clearComposition()
+            for (key in word) {
+                val result = engine.processKeyAndGetResult(key.code, 0)
+                assertTrue("$key should be accepted while typing $word", result.processed)
+                assertEquals("", result.committedText)
+            }
+            assertEquals(word, engine.getInput())
+            assertEquals(word, engine.getProcessResult(true).preeditText)
+            val candidates = engine.getCandidates()
+            val index = candidates.indexOf(word)
+            assertTrue("$word should appear in ${candidates.contentToString()}", index >= 0)
+            assertTrue(engine.selectCandidate(index))
+            assertEquals(word, engine.commit())
+        }
+    }
+
+    @Test
     fun getInstanceReturnsSingleton() {
         val instance1 = RimeEngine.getInstance()
         val instance2 = RimeEngine.getInstance()

@@ -64,7 +64,8 @@ sealed class KeyboardLayoutAction {
  * [KeyboardLayoutState] 的纯函数转移。
  *
  * @param action 触发转移的动作
- * @param isAsciiMode 当前是否为 ASCII 模式（影响切换到 FULL 时选中文还是英文）
+ * @param isAsciiMode 当前是否为 ASCII 直输模式
+ * @param schemaId 当前输入方案，用于确定主键盘布局
  * @return 转移后的新状态
  */
 fun KeyboardLayoutState.transition(
@@ -78,12 +79,15 @@ fun KeyboardLayoutState.transition(
         KeyboardLayoutAction.SwitchToCommonSymbol -> KeyboardLayoutState.CommonSymbol
         KeyboardLayoutAction.SwitchToStroke -> KeyboardLayoutState.Stroke
         KeyboardLayoutAction.SwitchToFull -> when {
-            isAsciiMode -> KeyboardLayoutState.English
+            usesEnglishKeyboard(isAsciiMode, schemaId) -> KeyboardLayoutState.English
             isT9Schema(schemaId) -> KeyboardLayoutState.T9Pinyin
             else -> KeyboardLayoutState.Chinese
         }
     }
 }
+
+internal fun usesEnglishKeyboard(isAsciiMode: Boolean, schemaId: String): Boolean =
+    isAsciiMode || schemaId == "english"
 
 /**
  * 根据外部状态计算初始 [KeyboardLayoutState]。
@@ -94,7 +98,7 @@ fun initialKeyboardLayoutState(
 ): KeyboardLayoutState = when {
     isT9Schema(schemaId) && !isAsciiMode -> KeyboardLayoutState.T9Pinyin
     isStrokeSchema(schemaId) && !isAsciiMode -> KeyboardLayoutState.Stroke
-    isAsciiMode -> KeyboardLayoutState.English
+    usesEnglishKeyboard(isAsciiMode, schemaId) -> KeyboardLayoutState.English
     isStrokeSchema(schemaId) -> KeyboardLayoutState.Stroke
     isT9Schema(schemaId) -> KeyboardLayoutState.T9Pinyin
     else -> KeyboardLayoutState.Chinese

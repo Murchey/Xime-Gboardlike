@@ -1155,7 +1155,7 @@ fun KeyboardView(
                                     // 读 StateFlow 现值而非组合捕获值：快速连打时上一键消费 shift 后
                                     // Compose 可能尚未重组，避免把下一字母误当大写输入。
                                     val liveShifted = viewModel.isShifted.value
-                                    val chineseAutoShift = viewModel.autoShift.value && !state.isAsciiMode
+                                    val chineseAutoShift = viewModel.autoShift.value && keyboardState != KeyboardLayoutState.English
                                     val isLetterKey = key.length == 1 && key[0].isLetter()
                                     val inputKey = when {
                                         chineseAutoShift -> key.lowercase()
