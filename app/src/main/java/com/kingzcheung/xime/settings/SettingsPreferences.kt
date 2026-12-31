@@ -58,6 +58,9 @@ private const val KEY_DEPLOYED_VERSION_CODE = "deployed_version_code"
 
     /** 字母键符号提示排布（fcitx5 / gboard）。 */
     const val KEY_SYMBOL_HINT_STYLE = "symbol_hint_style"
+    const val KEY_SYMBOL_SWIPE_DIRECTION = "symbol_swipe_direction"
+
+    internal val symbolSwipeDirection = androidx.compose.runtime.mutableStateOf(SymbolSwipeDirection.LAYOUT)
 
     /** 键盘布局设置里选的基础方案 id。 */
     private const val KEY_KEYBOARD_LAYOUT_BASE_SCHEMA = "keyboard_layout_base_schema"
@@ -271,7 +274,11 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
     private fun getPrefs(context: Context): SharedPreferences {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (symbolHintListener == null) {
+            symbolSwipeDirection.value = SymbolSwipeDirection.from(prefs.getString(KEY_SYMBOL_SWIPE_DIRECTION, null))
             val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == KEY_SYMBOL_SWIPE_DIRECTION) {
+                    symbolSwipeDirection.value = SymbolSwipeDirection.from(prefs.getString(KEY_SYMBOL_SWIPE_DIRECTION, null))
+                }
                 if (key == KEY_SYMBOL_HINT_STYLE) {
                     symbolHintStyleVersion.value++
                     // 让键盘立即重组（角标在渲染时按当前偏好现算）
@@ -1186,6 +1193,13 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
         getPrefs(context).getBoolean(KEY_SYMBOL_CANCEL_SECOND_BACK, true)
 
     /** 字母键右上角符号提示的排布：fcitx5（默认）或 gboard。 */
+    internal fun getSymbolSwipeDirection(context: Context): SymbolSwipeDirection =
+        SymbolSwipeDirection.from(getPrefs(context).getString(KEY_SYMBOL_SWIPE_DIRECTION, null))
+
+    fun setSymbolSwipeDirection(context: Context, direction: String) {
+        getPrefs(context).edit().putString(KEY_SYMBOL_SWIPE_DIRECTION, direction).apply()
+    }
+
     const val SYMBOL_HINT_FCITX5 = "fcitx5"
     const val SYMBOL_HINT_GBOARD = "gboard"
 

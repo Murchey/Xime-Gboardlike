@@ -155,6 +155,16 @@ color_schemes:
 #   # 单个动作可直写（不写 values，等价于只含这一项的列表）；bubble: false 时不弹气泡、长按直接执行：
 #   long_press: { label: "语音", action: "voice", bubble: false }
 keyboard:
+  # 按压预览气泡（不影响长按候选和划动提示）。尺寸与间距为 dp，文字大小为 sp。
+  # shape: auto（字母圆形，其余连体）/ circle / rounded / attached / none
+  # 可选 width、height、corner_radius、background/_dark、text_color/_dark（0xRRGGBB / 0xAARRGGBB）
+  bubble:
+    shape: auto
+    gap: 4
+    tail_ratio: 0.62
+    shadow: 3
+    text_size: 20
+    bold: true
   # ── 键盘颜色配置（可选，不设置则使用内置默认值）──
   # 背景色已由 color_schemes.*.keyboard_background 接管
   # key_bg_color             - 按键底色（亮色）

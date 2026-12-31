@@ -66,7 +66,7 @@ internal val KEY_COLOR_TOKENS: Set<String> = setOf(
  * @param sound 该键按下时的音效：内置名 / `none` / 相对 rime/ 的文件路径；null = 沿用旧的内置兜底
  * @param icon 键面图标：相对 rime/ 的 SVG/PNG/WebP 资源路径；null = 沿用内置图标
  */
-class KeyBinding(
+data class KeyBinding(
     val tap: KeyAction? = null,
     val doubleTap: KeyAction? = null,
     val longPress: LongPressAction? = null,
@@ -82,6 +82,8 @@ class KeyBinding(
     val textColorDark: KeyColor? = null,
     val sound: String? = null,
     val icon: String? = null,
+    val pressBubbleText: String? = null,
+    internal val customBehavior: Boolean = false,
 )
 
 /** 只写了外观/音效字段（corner_radius / background / text_color / sound / icon 等）的覆盖。 */
@@ -90,7 +92,7 @@ internal fun KeyBinding.isStyleOnlyOverride(): Boolean =
         swipeUp == null && swipeDown == null && swipeLeft == null && swipeRight == null &&
         width == null &&
         (cornerRadius != null || background != null || backgroundDark != null ||
-            textColor != null || textColorDark != null || sound != null || icon != null)
+            textColor != null || textColorDark != null || sound != null || icon != null || pressBubbleText != null)
 
 /**
  * 合并按键配置：
@@ -100,16 +102,9 @@ internal fun KeyBinding.isStyleOnlyOverride(): Boolean =
  * 这样彩色键盘示例只写 background/corner_radius 也不会把上滑数字、长按候选等弄丢。
  */
 internal fun mergeKeyBinding(base: KeyBinding?, override: KeyBinding): KeyBinding {
-    if (base == null || !override.isStyleOnlyOverride()) return override
-    return KeyBinding(
-        tap = base.tap,
-        doubleTap = base.doubleTap,
-        longPress = base.longPress,
-        swipeUp = base.swipeUp,
-        swipeDown = base.swipeDown,
-        swipeLeft = base.swipeLeft,
-        swipeRight = base.swipeRight,
-        width = base.width,
+    if (!override.isStyleOnlyOverride()) return override.copy(customBehavior = true)
+    if (base == null) return override
+    return base.copy(
         cornerRadius = override.cornerRadius ?: base.cornerRadius,
         background = override.background ?: base.background,
         backgroundDark = override.backgroundDark ?: base.backgroundDark,
@@ -117,6 +112,7 @@ internal fun mergeKeyBinding(base: KeyBinding?, override: KeyBinding): KeyBindin
         textColorDark = override.textColorDark ?: base.textColorDark,
         sound = override.sound ?: base.sound,
         icon = override.icon ?: base.icon,
+        pressBubbleText = override.pressBubbleText ?: base.pressBubbleText,
     )
 }
 

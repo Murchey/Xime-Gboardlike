@@ -150,6 +150,18 @@ object LayoutDisplaySettingsSpecs {
             descriptionRes = R.string.s_yincangdibudaohanglanhuoshoush_daf00,
             default = false,
         ),
+        SettingSpec.Choice(
+            key = SettingsPreferences.KEY_SYMBOL_SWIPE_DIRECTION,
+            titleRes = R.string.s_symbol_swipe_direction,
+            descriptionRes = R.string.s_symbol_swipe_direction_summary,
+            default = "layout",
+            options = listOf(
+                ChoiceOption("layout", R.string.s_symbol_swipe_layout),
+                ChoiceOption("up", R.string.s_symbol_swipe_up),
+                ChoiceOption("down", R.string.s_symbol_swipe_down),
+                ChoiceOption("disabled", R.string.s_symbol_swipe_disabled),
+            ),
+        ),
         // 字母键右上角符号提示的排布：fcitx5（现状）或 Gboard 的键面符号
         SettingSpec.Choice(
             key = SettingsPreferences.KEY_SYMBOL_HINT_STYLE,

@@ -30,6 +30,29 @@ class GlideGestureArbiterTest {
         assertEquals(D.EMIT_TAP, a.onUp(1))
     }
 
+    @Test fun `垂直方向手势交回单键滑动处理`() {
+        val a = GlideGestureArbiter(
+            eligibleStart = { true }, glideEnabled = { true }, slopPx = 10f,
+            minDistinctKeys = 2, verticalThreshold = { 10f }, verticalTolerance = { 3f },
+        )
+        a.onDown(1, 10f, 10f, "q")
+        a.onMove(1, 10f, 21f, "q", false)
+        assertEquals(O.DIRECTION, a.state.owner)
+        assertFalse(a.allowFallbackClick())
+        assertEquals(D.COLLECT, a.onUp(1))
+    }
+
+    @Test fun `垂直阈值前小幅点按仍然是tap`() {
+        val a = GlideGestureArbiter(
+            eligibleStart = { true }, glideEnabled = { true }, slopPx = 10f,
+            minDistinctKeys = 2, verticalThreshold = { 20f }, verticalTolerance = { 3f },
+        )
+        a.onDown(1, 10f, 10f, "q")
+        a.onMove(1, 10f, 18f, "q", false)
+        assertEquals(O.PENDING, a.state.owner)
+        assertEquals(D.EMIT_TAP, a.onUp(1))
+    }
+
     @Test fun `跨键滑过阈值升级Glide 抬手交给解码`() {
         val a = arb()
         a.onDown(1, 10f, 10f, "q")

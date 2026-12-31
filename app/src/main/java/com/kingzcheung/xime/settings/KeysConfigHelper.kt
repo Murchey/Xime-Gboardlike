@@ -13,6 +13,8 @@ import com.charleskorn.kaml.YamlNode
 import com.charleskorn.kaml.YamlScalar
 import com.kingzcheung.xime.keyboard.GestureAction
 import com.kingzcheung.xime.ui.TABLET_SMALLEST_WIDTH_DP
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -57,7 +59,7 @@ enum class ButtonLayout(val value: String) {
  *
  * - COMMIT 走 [onCommitText]：落点由布局决定（九键直接上屏数字——T9 模式 onKeyPress(数字)
  *   会进拼音数字码组合，笔画则沿用按键路由保持原语义）；
- * - NONE 视为未绑定；
+ * - NONE 默认不绑定回调；`bubble: false` 时吸收手势且不上屏；
  * - 其余动作（复制/粘贴/光标移动/面板切换等）走 [onGestureAction]（UI 拦截层 → 动作分发）。
  */
 internal fun swipeHandlerFor(
@@ -66,7 +68,7 @@ internal fun swipeHandlerFor(
     onGestureAction: ((GestureAction, String) -> Unit)?,
 ): (() -> Unit)? {
     val action = def?.action ?: return null
-    if (action == GestureAction.NONE) return null
+    if (action == GestureAction.NONE) return if (def.bubble) null else ({})
     val value = def.value.ifEmpty { def.label }
     return {
         if (action == GestureAction.COMMIT) onCommitText(value)
@@ -285,6 +287,7 @@ internal fun parseKeyBinding(
     var textColorDark: KeyColor? = null
     var sound: String? = null
     var icon: String? = null
+    var pressBubbleText: String? = null
     for ((kNode, vNode) in map.entries) {
         val name = (kNode as? com.charleskorn.kaml.YamlScalar)?.content ?: continue
         val scalar = (vNode as? com.charleskorn.kaml.YamlScalar)?.content
@@ -305,11 +308,13 @@ internal fun parseKeyBinding(
             "text_color_dark" -> textColorDark = scalar?.let(::parseKeyColor)
             "sound" -> sound = scalar?.trim()?.takeIf { it.isNotEmpty() }
             "icon" -> icon = scalar?.trim()?.takeIf { it.isNotEmpty() }
+            "press_bubble_text" -> pressBubbleText = scalar
         }
     }
     return KeyBinding(
         tap, doubleTap, longPress, swipeUp, swipeDown, swipeLeft, swipeRight, width,
         cornerRadius, background, backgroundDark, textColor, textColorDark, sound, icon,
+        pressBubbleText = pressBubbleText,
     )
 }
 
@@ -947,6 +952,17 @@ object KeysConfigHelper {
     private val _keyGestureConfigEn = mutableStateOf<Map<String, KeyBinding>>(emptyMap())
     val keyGestureConfigEn: Map<String, KeyBinding> get() = _keyGestureConfigEn.value
     
+    private var keyboardBubbleConfig by mutableStateOf(KeyboardBubbleConfig())
+    internal fun getKeyboardBubbleConfig(): KeyboardBubbleConfig = keyboardBubbleConfig
+
+    internal fun parseBubbleTexts(defaultText: String, customText: String?): KeyboardBubbleConfig {
+        fun bubble(text: String?): YamlMap? {
+            val root = text?.takeIf { it.isNotBlank() }?.let { runCatching { cachedYamlNode(it) }.getOrNull() } as? YamlMap
+            return root?.opt<YamlMap>("keyboard")?.opt<YamlMap>("bubble")
+        }
+        return parseKeyboardBubbleConfig(bubble(defaultText), bubble(customText))
+    }
+
     // 键盘颜色配置缓存
     private var keyboardColorsConfig: KeyboardColorsConfig = KeyboardColorsConfig()
     
@@ -1347,6 +1363,12 @@ object KeysConfigHelper {
         assetTextCache.clear()
         yamlNodeCache.clear()
         try {
+            val builtInText = readAssetText(context, XIME_CONFIG_FILE)
+            val customTextForPanel = readCustomText(context)
+            keyboardBubbleConfig = parseBubbleTexts(builtInText.orEmpty(), customTextForPanel)
+            layoutSymbolDirection = SymbolSwipeDirection.from(
+                parseTopLevelSymbolDirection(builtInText.orEmpty(), customTextForPanel),
+            )
             // 键盘手势（从原始 YAML 手动解析）
             val parsed = parseKeyboardFromAssets(context)
             _rawKeyGestureZh = parsed?.first ?: emptyMap()
@@ -1362,6 +1384,7 @@ object KeysConfigHelper {
             keyboardGlassConfigured = glassParsed.second
             // 键盘按键（从原始 YAML 手动解析）
             keyboardKeyConfig = parseKeyboardKeyFromAssets(context)
+
             // 字体配置（从原始 YAML 手动解析）
             keyboardFontConfig = FontPreferences.applyOverrides(context, parseKeyboardFontsFromAssets(context))
             com.kingzcheung.xime.ui.keyboard.AppFonts.loadCustomFonts(keyboardFontConfig)
@@ -1375,8 +1398,6 @@ object KeysConfigHelper {
             _enLayout.value = parsedRows.enLayout
             // 合并键绑定（keyboard.<section>.schemas，custom 覆盖 builtIn 同名方案的绑定）
             // 内置/自定义两份 YAML 文本只读一次，后面几处复用（面板段装载也用同一份）
-            val builtInText = readAssetText(context, XIME_CONFIG_FILE)
-            val customTextForPanel = readCustomText(context)
             val builtInBindings = builtInText?.let { parseSchemaBindingsYamlText(it) } ?: emptyMap()
             val customBindings = customTextForPanel
                 ?.let { parseSchemaBindingsYamlText(it) } ?: emptyMap()
@@ -2747,15 +2768,15 @@ object KeysConfigHelper {
     /** 从 xime.yaml 加载默认主题 ID（style.color_scheme 的 light 字段）。 */
     fun loadDefaultThemeId(context: Context): String {
         val merged = loadMergedConfig(context)
-        return merged.style?.colorScheme?.light ?: "lavender_purple"
+        return merged.style?.colorScheme?.light ?: "gboard_black"
     }
 
     /** 根据显示模式加载对应的默认主题 ID。 */
     fun loadThemeIdForMode(context: Context, isDark: Boolean): String {
         val merged = loadMergedConfig(context)
-        val cs = merged.style?.colorScheme ?: return "lavender_purple"
-        return if (isDark) (cs.dark ?: cs.light ?: "lavender_purple")
-               else cs.light ?: "lavender_purple"
+        val cs = merged.style?.colorScheme ?: return "gboard_black"
+        return if (isDark) (cs.dark ?: cs.light ?: "gboard_black")
+               else cs.light ?: "gboard_black"
     }
 
     /** 从 xime.yaml 加载默认显示模式（style.dark_mode）。 */
@@ -2820,7 +2841,8 @@ object KeysConfigHelper {
 
     /** 获取九键数字键手势配置（xime.yaml keyboard.t9.keys，custom 键级覆盖）。
      *  键 id 为数字字符串 "1"~"9"；无配置返回 null（布局不启用滑动）。 */
-    fun getT9KeyGesture(key: String): KeyBinding? = _t9GestureConfigs[key]
+    fun getT9KeyGesture(key: String): KeyBinding? =
+        _t9GestureConfigs[key]?.withSymbolSwipeDirection(resolveSymbolDirection())
 
     /** 获取笔画左侧快捷符号列（keyboard.stroke.side_symbols，可自定义）。 */
     fun getStrokeSideSymbols(): List<String> =
@@ -2828,16 +2850,27 @@ object KeysConfigHelper {
 
     /** 获取笔画键手势配置（xime.yaml keyboard.stroke.keys，custom 键级覆盖）。
      *  键 id 为键面标签：一/丨/丿/丶/乛、*、分词、，、英。 */
-    fun getStrokeKeyGesture(key: String): KeyBinding? = _strokeGestureConfigs[key]
+    fun getStrokeKeyGesture(key: String): KeyBinding? =
+        _strokeGestureConfigs[key]?.withSymbolSwipeDirection(resolveSymbolDirection())
 
     /** 获取手写键盘按键配置（keyboard.handwriting.keys，用于按键级配色等外观覆盖）。 */
     fun getHandwritingKeyGesture(key: String): KeyBinding? = _handwritingGestureConfigs[key]
 
-    /** 获取某个按键的手势配置。 */
-    /**
-     * 字母键右上角的符号提示换成所选风格（Gboard）：只改 swipe_up 的显示与上屏值，
-     * 其他手势、长按、宽度原样保留。中文标点规则不受影响（那套在标点键/标点开关里）。
-     */
+    private var layoutSymbolDirection by mutableStateOf(SymbolSwipeDirection.LAYOUT)
+
+    private fun resolveSymbolDirection(): SymbolSwipeDirection =
+        SettingsPreferences.symbolSwipeDirection.value.takeUnless { it == SymbolSwipeDirection.LAYOUT }
+            ?: layoutSymbolDirection
+
+    internal fun parseTopLevelSymbolDirection(defaultText: String, customText: String?): String? {
+        fun extract(text: String?): String? = runCatching {
+            (text?.let { cachedYamlNode(it) } as? YamlMap)
+                ?.opt<YamlMap>("keyboard")?.opt<YamlScalar>("symbol_swipe_direction")?.content
+                ?.takeIf { value -> SymbolSwipeDirection.entries.any { it.value == value } }
+        }.getOrNull()
+        return extract(customText) ?: extract(defaultText)
+    }
+
     private fun restyleSymbolHints(
         context: Context,
         map: Map<String, KeyBinding>,
@@ -2845,10 +2878,9 @@ object KeysConfigHelper {
         val style = SettingsPreferences.getSymbolHintStyle(context)
         if (style != SettingsPreferences.SYMBOL_HINT_GBOARD) return map
         return map.mapValues { (key, binding) ->
-            // 合并键（18键 "we"/"rt" 等）无对应 Gboard 数字符号，跳过覆盖
-            val baseKey = if (key.length == 1 && key[0].isLetter()) key else null
+            val baseKey = key.takeIf { it.length in 1..2 && it.all { ch -> ch in 'a'..'z' } }?.take(1)
             val hint = baseKey?.let { com.kingzcheung.xime.settings.SymbolHintStyles.hintFor(style, it) }
-            if (hint == null) {
+            if (hint == null || binding.customBehavior || !binding.swipeUp.isSymbolShortcut()) {
                 binding
             } else {
                 // 长按气泡：把 Gboard 符号放到第一项（长按即出该符号），
@@ -2868,37 +2900,24 @@ object KeysConfigHelper {
                     ) + keepValues,
                     defaultIndex = originalLongPress?.defaultIndex,
                 )
-                KeyBinding(
-                    tap = binding.tap,
-                    doubleTap = binding.doubleTap,
+                binding.copy(
                     longPress = newLongPress,
                     swipeUp = KeyAction(
                         action = com.kingzcheung.xime.keyboard.GestureAction.COMMIT,
                         value = hint,
                         label = hint,
                     ),
-                    swipeDown = binding.swipeDown,
-                    swipeLeft = binding.swipeLeft,
-                    swipeRight = binding.swipeRight,
-                    width = binding.width,
-                    cornerRadius = binding.cornerRadius,
-                    background = binding.background,
-                    backgroundDark = binding.backgroundDark,
-                    textColor = binding.textColor,
-                    textColorDark = binding.textColorDark,
-                    sound = binding.sound,
-                    icon = binding.icon,
                 )
             }
         }
     }
 
-    fun getKeyGesture(key: String): KeyBinding? = keyGestureConfig[key.lowercase()]
+    fun getKeyGesture(key: String): KeyBinding? = getKeyGesture(key, false)
 
     /** 根据输入模式获取某个按键的手势配置。 */
     fun getKeyGesture(key: String, isAsciiMode: Boolean): KeyBinding? {
         val config = if (isAsciiMode) _keyGestureConfigEn.value else _keyGestureConfig.value
-        return config[key.lowercase()]
+        return config[key.lowercase()]?.withSymbolSwipeDirection(resolveSymbolDirection())
     }
 
     fun getKeyDisplayLabel(key: String, isAsciiMode: Boolean = false): String {
@@ -2921,24 +2940,11 @@ object KeysConfigHelper {
     
     fun getConfig(): KeysConfig = config
     
-    fun getSwipeUpText(key: String, isAsciiMode: Boolean = false): String? {
-        val configMap = if (isAsciiMode) _keyGestureConfigEn.value else _keyGestureConfig.value
-        val gesture = configMap[key.lowercase()]?.swipeUp
-        if (gesture != null) {
-            if (gesture.value.isNotEmpty()) return gesture.value
-            if (gesture.label.isNotEmpty()) return gesture.label
-        }
-        return config.swipeUp[key.lowercase()]
-    }
+    fun getSwipeUpText(key: String, isAsciiMode: Boolean = false): String? =
+        getSwipeUpCommitValue(key, isAsciiMode)
 
-    fun getSwipeUpAction(key: String, isAsciiMode: Boolean = false): GestureAction? {
-        // Gboard 风格下上滑一律走 commit（原样上屏符号）
-        com.kingzcheung.xime.ui.keyboard.SymbolHintRuntime.appContext?.let { ctx ->
-            if (symbolHintOverride(ctx, key) != null) return GestureAction.COMMIT
-        }
-        val configMap = if (isAsciiMode) _keyGestureConfigEn.value else _keyGestureConfig.value
-        return configMap[key.lowercase()]?.swipeUp?.action
-    }
+    fun getSwipeUpAction(key: String, isAsciiMode: Boolean = false): GestureAction? =
+        swipeUpActionForDisplay(key, isAsciiMode)?.action
 
     /** 中文模式下把 ASCII 符号换成对应中文标点（键面角标仍显示 ASCII）。 */
     private fun chineseSymbol(symbol: String): String = when (symbol) {
@@ -2969,8 +2975,8 @@ object KeysConfigHelper {
         }
 
     /** Gboard 风格下该键上屏的值：中文模式用中文标点，c 的句号保持英文。 */
-    private fun symbolHintValue(ctx: Context, key: String, isAsciiMode: Boolean): String? {
-        val hint = symbolHintOverride(ctx, key) ?: return null
+    private fun symbolHintValue(key: String, isAsciiMode: Boolean): String? {
+        val hint = symbolHintForKey(key, isAsciiMode) ?: return null
         return symbolCommitValue(key, hint, isAsciiMode)
     }
 
@@ -2979,18 +2985,24 @@ object KeysConfigHelper {
      * 否则沿用配置里的动作（可能是智能引号/切换语言等）。
      */
     fun swipeUpActionForDisplay(key: String, isAsciiMode: Boolean = false): KeyAction? {
-        val ctx = com.kingzcheung.xime.ui.keyboard.SymbolHintRuntime.appContext
-        if (ctx != null) {
-            val hint = symbolHintOverride(ctx, key)
-            if (hint != null) {
-                return KeyAction(
-                    action = com.kingzcheung.xime.keyboard.GestureAction.COMMIT,
-                    value = symbolHintValue(ctx, key, isAsciiMode) ?: hint,
-                    label = hint,
-                )
-            }
-        }
-        return getKeyGesture(key, isAsciiMode)?.swipeUp
+        val binding = getKeyGesture(key, isAsciiMode)
+        val action = binding?.swipeUp ?: return null
+        val hint = symbolHintForKey(key, isAsciiMode)
+        if (hint == null || binding.customBehavior || action.action != GestureAction.COMMIT || action.label != hint) return action
+        return KeyAction(
+            action = action.action, value = symbolCommitValue(key, hint, isAsciiMode),
+            label = hint, display = action.display, bubble = action.bubble,
+        )
+    }
+
+    fun swipeDownActionForDisplay(key: String, isAsciiMode: Boolean = false): KeyAction? {
+        val action = getKeyGesture(key, isAsciiMode)?.swipeDown ?: return null
+        val hint = symbolHintForKey(key, isAsciiMode)
+        if (hint == null || action.action != GestureAction.COMMIT || action.label != hint) return action
+        return KeyAction(
+            action = action.action, value = symbolCommitValue(key, hint, isAsciiMode),
+            label = hint, display = action.display, bubble = action.bubble,
+        )
     }
 
     /**
@@ -2998,9 +3010,10 @@ object KeysConfigHelper {
      * 任何风格下单字母键都会补上大小写与注音/变音变体（[LetterLongPressVariants]）。
      */
     fun longPressForStyle(key: String, isAsciiMode: Boolean = false): LongPressAction? {
-        val original = getKeyGesture(key, isAsciiMode)?.longPress
-        val ctx = com.kingzcheung.xime.ui.keyboard.SymbolHintRuntime.appContext
-        val hint = ctx?.let { symbolHintOverride(it, key) }
+        val binding = getKeyGesture(key, isAsciiMode)
+        val original = binding?.longPress
+        if (binding?.customBehavior == true) return original
+        val hint = symbolHintForKey(key, isAsciiMode)
         val styled: LongPressAction? = if (hint == null) {
             original
         } else {
@@ -3028,7 +3041,7 @@ object KeysConfigHelper {
             } else {
                 KeyAction(
                     action = GestureAction.COMMIT,
-                    value = symbolHintValue(ctx!!, key, isAsciiMode) ?: hint,
+                    value = symbolHintValue(key, isAsciiMode) ?: hint,
                     label = hint,
                 )
             }
@@ -3110,50 +3123,28 @@ object KeysConfigHelper {
     }
 
     /** Gboard 风格下字母键的提示符号（合并键取组内首字母）；没有对应样式返回 null。 */
-    private fun symbolHintOverride(context: Context, key: String): String? {
-        val style = SettingsPreferences.getSymbolHintStyle(context)
-        val base = if (key.length in 1..2 && key.all { it.isLetter() }) key.first().toString() else key
-        return com.kingzcheung.xime.settings.SymbolHintStyles.hintFor(
-            SettingsPreferences.getSymbolHintStyle(context),
-            base,
-        )
+    fun symbolHintForKey(key: String, isAsciiMode: Boolean = false): String? {
+        val map = if (isAsciiMode) _keyGestureConfigEn.value else _keyGestureConfig.value
+        if (map[key.lowercase()]?.customBehavior == true) return null
+        val context = com.kingzcheung.xime.ui.keyboard.SymbolHintRuntime.appContext ?: return null
+        val base = if (key.length in 1..2 && key.all { it in 'a'..'z' }) key.take(1) else key
+        return SymbolHintStyles.hintFor(SettingsPreferences.getSymbolHintStyle(context), base)
     }
 
-    /** 获取上滑显示文本（优先 label，fallback value；仅未配置 swipe_up 时用旧默认表） */
     fun getSwipeUpLabel(key: String, isAsciiMode: Boolean = false): String? {
-        // 符号提示排布：Gboard 风格直接覆盖（不依赖 config 重载时机）
-        com.kingzcheung.xime.ui.keyboard.SymbolHintRuntime.appContext?.let { ctx ->
-            symbolHintOverride(ctx, key)?.let { return it }
-        }
-        val configMap = if (isAsciiMode) _keyGestureConfigEn.value else _keyGestureConfig.value
-        val gesture = configMap[key.lowercase()]?.swipeUp
-        if (gesture != null) {
-            if (gesture.label.isNotEmpty()) return gesture.label
-            if (gesture.value.isNotEmpty()) return gesture.value
-            // 显式配置了 swipe_up（如只写了 action）时不再回退旧默认符号表，
-            // 否则键面/气泡会显示与该手势无关的默认符号（q→"1"）。
-            return null
-        }
+        val action = swipeUpActionForDisplay(key, isAsciiMode)
+        if (action != null) return action.label.ifEmpty { action.value }.takeIf { it.isNotEmpty() }
+        if (getKeyGesture(key, isAsciiMode) != null) return null
         return config.swipeUp[key.lowercase()]
     }
 
-    /** 获取上滑提交值（优先 value，fallback label；仅未配置 swipe_up 时用旧默认表） */
     fun getSwipeUpCommitValue(key: String, isAsciiMode: Boolean = false): String? {
-        com.kingzcheung.xime.ui.keyboard.SymbolHintRuntime.appContext?.let { ctx ->
-            // 中文模式下上屏中文标点（键面仍显示 ASCII 符号）
-            symbolHintValue(ctx, key, isAsciiMode)?.let { return it }
-        }
-        // Gboard 风格：上滑提交值就是符号本身
-        val configMap = if (isAsciiMode) _keyGestureConfigEn.value else _keyGestureConfig.value
-        val gesture = configMap[key.lowercase()]?.swipeUp
-        if (gesture != null) {
-            if (gesture.value.isNotEmpty()) return gesture.value
-            if (gesture.label.isNotEmpty()) return gesture.label
-            return null
-        }
+        val action = swipeUpActionForDisplay(key, isAsciiMode)
+        if (action != null) return action.value.ifEmpty { action.label }.takeIf { it.isNotEmpty() }
+        if (getKeyGesture(key, isAsciiMode) != null) return null
         return config.swipeUp[key.lowercase()]
     }
-    
+
     fun getSwipeDownEnglishText(key: String, isAsciiMode: Boolean = false): String? {
         val configMap = if (isAsciiMode) _keyGestureConfigEn.value else _keyGestureConfig.value
         val fromYaml = configMap[key.lowercase()]?.swipeDown?.label
@@ -3168,28 +3159,24 @@ object KeysConfigHelper {
     }
 
     /** 获取下滑显示位置：key（按键上）或 bubble（气泡） */
-    fun getSwipeDownDisplay(key: String, isAsciiMode: Boolean = false): DisplayMode {
-        val configMap = if (isAsciiMode) _keyGestureConfigEn.value else _keyGestureConfig.value
-        return configMap[key.lowercase()]?.swipeDown?.display ?: DisplayMode.BOTH
-    }
+    fun getSwipeDownDisplay(key: String, isAsciiMode: Boolean = false): DisplayMode =
+        getKeyGesture(key, isAsciiMode)?.swipeDown?.display ?: DisplayMode.BOTH
+
 
     /** 获取上滑显示位置：key（按键上）或 bubble（气泡） */
-    fun getSwipeUpDisplay(key: String, isAsciiMode: Boolean = false): DisplayMode {
-        val configMap = if (isAsciiMode) _keyGestureConfigEn.value else _keyGestureConfig.value
-        return configMap[key.lowercase()]?.swipeUp?.display ?: DisplayMode.BOTH
-    }
+    fun getSwipeUpDisplay(key: String, isAsciiMode: Boolean = false): DisplayMode =
+        getKeyGesture(key, isAsciiMode)?.swipeUp?.display ?: DisplayMode.BOTH
+
 
     /** 上滑运行时是否弹出内容气泡（与 [getSwipeUpDisplay] 无关）。 */
-    fun getSwipeUpBubble(key: String, isAsciiMode: Boolean = false): Boolean {
-        val configMap = if (isAsciiMode) _keyGestureConfigEn.value else _keyGestureConfig.value
-        return configMap[key.lowercase()]?.swipeUp?.bubble ?: true
-    }
+    fun getSwipeUpBubble(key: String, isAsciiMode: Boolean = false): Boolean =
+        getKeyGesture(key, isAsciiMode)?.swipeUp?.bubble ?: true
+
 
     /** 下滑运行时是否弹出内容气泡（与 [getSwipeDownDisplay] 无关）。 */
-    fun getSwipeDownBubble(key: String, isAsciiMode: Boolean = false): Boolean {
-        val configMap = if (isAsciiMode) _keyGestureConfigEn.value else _keyGestureConfig.value
-        return configMap[key.lowercase()]?.swipeDown?.bubble ?: true
-    }
+    fun getSwipeDownBubble(key: String, isAsciiMode: Boolean = false): Boolean =
+        getKeyGesture(key, isAsciiMode)?.swipeDown?.bubble ?: true
+
 
     private fun getDefaultSwipeUp(): Map<String, String> = mapOf(
         "q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5",

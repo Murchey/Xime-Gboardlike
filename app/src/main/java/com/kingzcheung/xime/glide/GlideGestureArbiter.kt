@@ -25,8 +25,10 @@ class GlideGestureArbiter(
     private val slopPx: Float = DEFAULT_SLOP_PX,
     /** 起点之外经过至少这么多不同键才认定为 Glide（防上滑符号误判）。 */
     private val minDistinctKeys: Int = 2,
+    private val verticalThreshold: () -> Float = { Float.POSITIVE_INFINITY },
+    private val verticalTolerance: () -> Float = { 0f },
 ) {
-    enum class Owner { NONE, PENDING, TAP, LONG_PRESS, GLIDE, CANCELLED }
+    enum class Owner { NONE, PENDING, TAP, LONG_PRESS, DIRECTION, GLIDE, CANCELLED }
     enum class Decision {
         /** 继续收集，不执行任何输入动作（不显示长按、不触发方向动作、不补点击）。 */
         COLLECT,
@@ -83,6 +85,16 @@ class GlideGestureArbiter(
         val distinct = if (keyId != null) (cur.distinctKeys + 1).coerceAtLeast(cur.distinctKeys) else cur.distinctKeys
         val next = cur.copy(maxDisplacement = maxOf(cur.maxDisplacement, disp), distinctKeys = distinct)
         if (cur.owner == Owner.PENDING) {
+            val vertical = kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.5f &&
+                kotlin.math.abs(dx) < verticalTolerance()
+            if (vertical) {
+                if (kotlin.math.abs(dy) >= verticalThreshold()) {
+                    _state = next.copy(owner = Owner.DIRECTION)
+                } else {
+                    _state = next
+                }
+                return Decision.COLLECT
+            }
             // 跨键滑动 + 超过抖动阈值才升级
             if (distinct >= minDistinctKeys && disp >= slopPx) {
                 _state = next.copy(owner = Owner.GLIDE)
@@ -114,6 +126,7 @@ class GlideGestureArbiter(
         if (cur.pointerId != pointerId) return Decision.COLLECT
         return when (cur.owner) {
             Owner.GLIDE -> { _state = State(); Decision.EMIT_GLIDE }
+            Owner.DIRECTION -> { _state = State(); Decision.COLLECT }
             Owner.LONG_PRESS -> { _state = State(); Decision.COLLECT } // 长按动作已在 timeout 时执行
             Owner.PENDING -> { _state = State(); Decision.EMIT_TAP }
             else -> { _state = State(); Decision.COLLECT }
@@ -134,7 +147,7 @@ class GlideGestureArbiter(
      * 由原有点击链路自行决定；CANCELLED 同样必须拦截（系统取消不补字）。
      */
     fun allowFallbackClick(): Boolean = when (_state.owner) {
-        Owner.GLIDE, Owner.LONG_PRESS, Owner.CANCELLED -> false
+        Owner.GLIDE, Owner.DIRECTION, Owner.LONG_PRESS, Owner.CANCELLED -> false
         else -> true
     }
 }

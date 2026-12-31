@@ -921,9 +921,6 @@ fun SwipeableKeyButton(
             .fillMaxHeight()
             .fillMaxWidth()
             .pointerInput(glideCtxLocal.enabled) {
-                // 滑动输入开启时字母键不挂载拖动手势：整条手势交给父层 glide 采集，
-                // 从根上避免逐键上屏、上滑符号与补点击。
-                if (glideCtxLocal.enabled) return@pointerInput
                 detectDragGestures(
                     onDragStart = {
                         dragActivated = true
@@ -2370,11 +2367,10 @@ fun SwipeableKeyButtonLandscape(
             // 与 hasTriggeredSwipe*，点击分支随后把同一个抬手当成 tap（issue #1130：
             // 横屏分体上滑后又上屏一次 tap）。
             .then(
-                if (swipeText != null || swipeDownText != null ||
+                if (onSwipe != null || onSwipeDown != null ||
                     onSwipeLeft != null || onSwipeRight != null
                 ) {
                     Modifier.pointerInput(glideCtxLocal.enabled) {
-                        if (glideCtxLocal.enabled) return@pointerInput
                         detectDragGestures(
                             onDragStart = {
                                 dragActivated = true
@@ -2430,6 +2426,7 @@ fun SwipeableKeyButtonLandscape(
                                 currentOnSwipeStateChange?.invoke(SwipeState(), buttonBounds)
                             },
                             onDrag = { _: androidx.compose.ui.input.pointer.PointerInputChange, dragAmount: Offset ->
+                                if (glideCtxLocal.enabled && glideCtxLocal.controller?.isCapturing == true) return@detectDragGestures
                                 dragOffsetX += dragAmount.x
                                 dragOffsetY += dragAmount.y
 

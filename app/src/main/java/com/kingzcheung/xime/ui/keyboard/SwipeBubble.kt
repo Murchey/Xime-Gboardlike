@@ -31,6 +31,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.keyboard.KeyboardDimensions
+import com.kingzcheung.xime.settings.KeysConfigHelper
+import com.kingzcheung.xime.settings.PressBubbleShape
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -83,6 +85,9 @@ data class BubbleDrawData(
     val longPressColumns: Int = 0,
     /** 字母键按压气泡：圆形、无尖角。 */
     val isCircularPress: Boolean = false,
+    val customBackground: Boolean = false,
+    val customTextColor: Boolean = false,
+    val bold: Boolean = true,
     /** 缩放动画进度 0→1（Gboard scale 段，220ms）。 */
     val appearProgress: Float = 1f,
     /** 透明度动画进度 0→1（Gboard alpha 段，150ms，比缩放先到 1）。 */
@@ -242,7 +247,9 @@ fun rememberSwipeBubbleDrawData(
     appearAlpha: Float = 1f,
 ): BubbleDrawData? {
     val context = LocalContext.current
-    // 点按气泡恒开：非滑动、非点按、非长按时不绘制
+    val bubbleConfig = KeysConfigHelper.getKeyboardBubbleConfig()
+    val isPressPreview = swipeState.isPressed && !swipeState.isLongPress && !swipeState.isSwiping
+    if (isPressPreview && bubbleConfig.shape == PressBubbleShape.NONE) return null
     if (!swipeState.isSwiping && !swipeState.isPressed && !swipeState.isLongPress) return null
 
     val isLongPressMode = swipeState.isLongPress && swipeState.longPressItems.isNotEmpty()
@@ -271,51 +278,38 @@ fun rememberSwipeBubbleDrawData(
     // Gboard 实际观感：点按（含字母键）浮起的是**圆形**气泡。
     // 因此点按气泡与单项长按同为圆形，只有多项长按（符号/变音候选）才用圆角矩形网格。
     val singleLongPress = isLongPressMode && swipeState.longPressItems.size == 1
-    val circularPress = swipeState.isPressed && !swipeState.isLongPress && swipeState.isLetterPress
+    val circularPress = isPressPreview && when (bubbleConfig.shape) {
+        PressBubbleShape.CIRCLE -> true
+        PressBubbleShape.ROUNDED,
+        PressBubbleShape.ATTACHED -> false
+        else -> swipeState.isLetterPress
+    }
     val isRoundBubble = singleLongPress || circularPress
-    // 圆形气泡直径：逐值取自 Gboard 反编译资源。
-    //
-    // 布局 res/layout/0x7f0e063f（tag=".popup-item.for-keytop-popup"）的
-    // android:minWidth 与 android:minHeight 指向同一个 attr 0x7f0402a2 —— 方形下限，
-    // 这正是圆形气泡的直径来源。该 attr 在 arsc 里的取值是 40/44/46/50dp（主题变体），
-    // 手机取 40dp、平板取 46dp。气泡内字号来自主题属性 0x7f0402f6 = 25/28/30dp（默认 28dp）。
-    //
-    // 结论：Gboard 的圆形气泡直径是**固定的 40dp 量级**，不跟随键高。
-    // 之前用键高(61.8dp)当直径，比 Gboard 大 55%，这就是"大小明显不同"的主因。
     val circularBaseDp = if (bubbleScale > 1.2f) 50.dp else 46.dp
-    // 用户微调：在基准直径上再补半径（直径 = +2×该值）。当前 +3px 半径，
-    // 对应直径 +6px —— 字母长按/悬浮的圆形气泡看着更饱满一点。
-    val circularRadiusExtraPx = 3f
+    val configuredDiameter = (bubbleConfig.width ?: bubbleConfig.height).takeIf { isPressPreview }
     val roundTextPx = with(density) { 27.sp.toPx() }
-    val roundDiameterPx = maxOf(
-        with(density) { circularBaseDp.toPx() },
-        roundTextPx * 1.15f + with(density) { 8.dp.toPx() },
-    ) + circularRadiusExtraPx * 2f
+    val roundDiameterPx = configuredDiameter?.let { with(density) { it.dp.toPx() } }
+        ?: maxOf(
+            with(density) { circularBaseDp.toPx() },
+            roundTextPx * 1.15f + with(density) { 8.dp.toPx() },
+        ) + 6f
     val bodyHeightPx = if (isRoundBubble) {
         roundDiameterPx
     } else {
-        rowHeightPx * longPressRows
+        bubbleConfig.height?.takeIf { isPressPreview }?.let { with(density) { it.dp.toPx() } }
+            ?: rowHeightPx * longPressRows
     }
-    // Gboard MaterialPopupView：下方提示块高度 = tailSize(≈键高的一半) + 键高 - 键底内边距，
-    // 宽度等于主体宽度（整块下方)，用来罩住手指按住的键位；不是细尖角。
-    // 长按气泡没有下方块，整体悬在键上方。
-    val pointerHeightPx = if (isLongPressMode || circularPress) 0f else keyBounds.height * 0.62f
-    val cornerRadiusPx = when {
-        // 圆形气泡：半径取自加高后的高度
-        isRoundBubble -> bodyHeightPx / 2f
-        // 多项长按气泡：圆角同样 +2px，与点击气泡的放大幅度保持一致
-        isLongPressMode -> with(density) { BubbleCornerRadius.toPx() } * bubbleScale +
-            BUBBLE_RADIUS_DELTA_PX
-        // 点按气泡：圆角与长按气泡同步放大，保持视觉一致
-        else -> with(density) { BubbleCornerRadius.toPx() } * bubbleScale +
-            BUBBLE_RADIUS_DELTA_PX
-    }
+    val pointerHeightPx = if (isLongPressMode || circularPress) 0f else
+        keyBounds.height * (if (isPressPreview) bubbleConfig.tailRatio else 0.62f)
+    val configuredCorner = bubbleConfig.cornerRadius?.takeIf { isPressPreview }?.let { with(density) { it.dp.toPx() } }
+    val cornerRadiusPx = if (isRoundBubble) bodyHeightPx / 2f else
+        configuredCorner ?: (with(density) { BubbleCornerRadius.toPx() } * bubbleScale + BUBBLE_RADIUS_DELTA_PX)
     val screenMarginPx = with(density) { BubbleScreenMargin.toPx() }
     val keyWidthPx = keyWidth
     // Gboard：气泡主体宽度取内容宽（文字 + 内边距）与键宽两者的较大值，不再强制 1.8 倍键宽；
     // 过宽会让气泡明显大于按键、也不再贴合键位。
     val minBodyWidthPx = keyWidthPx
-    val shadowRadiusPx = with(density) { 3.dp.toPx() } * bubbleScale
+    val shadowRadiusPx = with(density) { (if (isPressPreview) bubbleConfig.shadow else 3f).dp.toPx() } * bubbleScale
 
     val accentArgb = accentColor.toArgb()
     val selectedTextColorArgb = if (Color(accentArgb).luminance() > 0.5f) {
@@ -332,14 +326,20 @@ fun rememberSwipeBubbleDrawData(
 
     // 气泡字号：圆形气泡 20sp（直径已固定 40dp，字号若随键尺寸放大就会撑满圆），
     // 多项长按 18sp，滑动气泡 20sp。
-    val targetTextSizeSp = if (isRoundBubble) 20.sp else if (isLongPressMode) 18.sp else 20.sp
+    val targetTextSizeSp = when {
+        isPressPreview -> bubbleConfig.textSize.sp
+        isLongPressMode && !isRoundBubble -> 18.sp
+        else -> 20.sp
+    }
     // 圆形气泡不再乘以 bubbleScale：直径固定为 40dp，字号也应固定，
     // 否则 20sp × 1.1558 ≈ 23sp 会把 40dp 的圆撑得过满。
     val textScale = if (isRoundBubble) 1f else bubbleScale
-    val textPaint = remember(textScale, targetTextSizeSp) {
+    val textPaint = remember(density, textScale, targetTextSizeSp, keyLabelTypeface, isPressPreview, bubbleConfig.bold) {
         Paint().apply {
             textSize = with(density) { targetTextSizeSp.toPx() } * textScale
             isAntiAlias = true
+            typeface = keyLabelTypeface
+            isFakeBoldText = !isPressPreview || bubbleConfig.bold
         }
     }
 
@@ -404,7 +404,7 @@ fun rememberSwipeBubbleDrawData(
     // 尖端从宽体底部向下延伸 pointerHeightPx（≈按键上半部）指示归属键。
     // 单项圆形气泡没有尖角，额外留 4dp 间隙。
     // 长按与短按气泡共用同一垂直位置，消除两类气泡的错位（原先 10dp/4dp/0dp 三档间隙）
-    val boxTop = keyBounds.top - bodyHeightPx - with(density) { 4.dp.toPx() }
+    val boxTop = keyBounds.top - bodyHeightPx - with(density) { (if (isPressPreview) bubbleConfig.gap else 4f).dp.toPx() }
     val boxRight = maxOf(bodyRight, pointerRight)
 
     // 下方块与主体同宽后不再有"尖角贴边"的差异，左右缘恒等——flush 分支自然消失。
@@ -432,25 +432,41 @@ fun rememberSwipeBubbleDrawData(
         }
     }
 
+    val isDark = LocalIsDarkTheme.current
+    val customBackground = if (isDark) bubbleConfig.backgroundDark ?: bubbleConfig.background else bubbleConfig.background
+    val customText = if (isDark) bubbleConfig.textColorDark ?: bubbleConfig.textColor else bubbleConfig.textColor
+    val pressWidth = if (isPressPreview && !circularPress) {
+        bubbleConfig.width?.let { with(density) { it.dp.toPx() } } ?: bodyWidth
+    } else bodyWidth
+    val resolvedWidth = if (isPressPreview && keyboardWidth > 0f) {
+        pressWidth.coerceAtMost((keyboardWidth - screenMarginPx * 2).coerceAtLeast(1f))
+    } else pressWidth
+    val resolvedLeft = if (isPressPreview && keyboardWidth > 0f) {
+        (anchorX - resolvedWidth / 2).coerceIn(screenMarginPx, maxOf(screenMarginPx, keyboardWidth - resolvedWidth - screenMarginPx))
+    } else boxLeft
+    val resolvedPointer = if (isPressPreview && bubbleConfig.shape == PressBubbleShape.ROUNDED) 0f else pointerHeightPx
     return BubbleDrawData(
-        boxLeft = boxLeft,
+        boxLeft = resolvedLeft,
         boxTop = boxTop,
         pathBodyLeft = pathBodyLeft,
-        pathBodyWidth = pathBodyWidth,
+        pathBodyWidth = resolvedWidth,
         pointerLeftInBox = pointerLeftInBox,
         keyWidthPx = keyWidthPx,
         bodyHeightPx = bodyHeightPx,
-        pointerHeightPx = pointerHeightPx,
+        pointerHeightPx = resolvedPointer,
         cornerRadiusPx = cornerRadiusPx,
         isLeftFlush = isLeftFlush,
         isRightFlush = isRightFlush,
-        bgColor = bgColor,
-        textColor = textColor,
+        bgColor = customBackground?.takeIf { isPressPreview }?.let { Color(it).toArgb() } ?: bgColor,
+        textColor = customText?.takeIf { isPressPreview }?.let { Color(it).toArgb() } ?: textColor,
         displayText = displayText,
         isLongPressMode = isLongPressMode,
         longPressItems = swipeState.longPressItems,
         selectedLongPressIndex = swipeState.selectedLongPressIndex,
-        bodyWidth = bodyWidth,
+        bodyWidth = resolvedWidth,
+        customBackground = isPressPreview && customBackground != null,
+        customTextColor = isPressPreview && customText != null,
+        bold = !isPressPreview || bubbleConfig.bold,
         textStartX = bodyLeftInBox + paddingPx,
         keyLabelTypeface = keyLabelTypeface,
         shadowRadiusPx = shadowRadiusPx,
@@ -485,7 +501,7 @@ private fun buildBubblePath(data: BubbleDrawData): Path {
         bubblePath.addOval(0f, 0f, bodyWidth, bodyHeight, Path.Direction.CW)
         return bubblePath
     }
-    if (data.isLongPressMode) {
+    if (data.isLongPressMode || pointerHeight == 0f) {
         bubblePath.rewind()
         bubblePath.addRoundRect(
             0f, 0f, bodyWidth, bodyHeight, cornerRadius, cornerRadius, Path.Direction.CW
@@ -548,14 +564,16 @@ fun DrawScope.drawSwipeBubble(data: BubbleDrawData) {
 
         // 阴影：向下偏移的半透明暗色路径（硬件画布兼容）。setShadowLayer 在硬件加速的
         // drawPath 上不渲染且会触发软件回退（GPU/CPU 开销），改为轻量绘制副本。
-        bubbleFillPaint.color = SHADOW_COLOR
-        bubbleFillPaint.alpha = (fillAlpha * 0.5f).toInt()
-        canvas.save()
-        canvas.translate(0f, data.shadowRadiusPx * 0.5f)
-        canvas.drawPath(path, bubbleFillPaint)
-        canvas.restore()
+        if (data.shadowRadiusPx > 0f) {
+            bubbleFillPaint.color = SHADOW_COLOR
+            bubbleFillPaint.alpha = (fillAlpha * 0.5f).toInt()
+            canvas.save()
+            canvas.translate(0f, data.shadowRadiusPx * 0.5f)
+            canvas.drawPath(path, bubbleFillPaint)
+            canvas.restore()
+        }
         bubbleFillPaint.color = data.bgColor
-        bubbleFillPaint.alpha = fillAlpha
+        bubbleFillPaint.alpha = if (data.customBackground) android.graphics.Color.alpha(data.bgColor) * fillAlpha / 255 else fillAlpha
         canvas.drawPath(path, bubbleFillPaint)
 
         if (data.isLongPressMode) {
@@ -622,11 +640,11 @@ fun DrawScope.drawSwipeBubble(data: BubbleDrawData) {
             canvas.save()
             canvas.clipRect(0f, 0f, data.bodyWidth, data.bodyHeightPx)
             bubbleTextPaint.color = data.textColor
-            bubbleTextPaint.alpha = fillAlpha
+            bubbleTextPaint.alpha = if (data.customTextColor) android.graphics.Color.alpha(data.textColor) * fillAlpha / 255 else fillAlpha
             bubbleTextPaint.textSize = data.textSizePx
             bubbleTextPaint.textAlign = Paint.Align.LEFT
             bubbleTextPaint.typeface = data.keyLabelTypeface
-            bubbleTextPaint.isFakeBoldText = true
+            bubbleTextPaint.isFakeBoldText = data.bold
             val textCenterX = data.pathBodyLeft + data.pathBodyWidth / 2f
             val textBounds = android.graphics.Rect()
             bubbleTextPaint.getTextBounds(data.displayText, 0, data.displayText.length, textBounds)

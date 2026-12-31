@@ -1644,7 +1644,7 @@
     <string name="storage_object_sync_hint">配置存储位置、同步方式并查看同步状态</string>
     <string name="storage_plugin_sync_hint">选择和配置 WebDAV 等剪贴板同步插件</string>
     <string name="s_huadongshuru">滑动输入</string>
-    <string name="s_huadongshuru_fu">26 键中文全拼/双拼可连续滑动整句输入；开启后字母滑动快捷动作暂不触发，且不使用左右滑动光标。</string>
+    <string name="s_huadongshuru_fu">26 键支持跨键划词。单键上划、下划仍按键位配置执行；划词开启时关闭左右滑动光标。</string>
     <string name="s_faxianxinbanben">发现新版本</string>
     <string name="s_xinbanben_tishi">检测到新版本 %1$s，当前版本 %2$s。要前往下载页看看吗？</string>
     <string name="s_qianwangxiazai">前往下载</string>
@@ -1732,6 +1732,12 @@
     <string name="s_yuyanyujianpan">语言与键盘</string>
     <string name="s_waiguan">外观</string>
     <string name="s_anjian">按键</string>
+    <string name="s_symbol_swipe_direction">划动输入数字和标点</string>
+    <string name="s_symbol_swipe_direction_summary">设置内置快捷手势的方向。布局包自定义的手势优先生效。</string>
+    <string name="s_symbol_swipe_layout">跟随布局</string>
+    <string name="s_symbol_swipe_up">上划</string>
+    <string name="s_symbol_swipe_down">下划</string>
+    <string name="s_symbol_swipe_disabled">禁用</string>
     <string name="s_fuhaotishibuju">符号提示排布</string>
     <string name="s_jiluweiduobenciku">记录为多本词库</string>
     <string name="s_bushu_jindu_tishi">正在部署方案，首次编译可能需要几十秒，请勿退出设置。</string>

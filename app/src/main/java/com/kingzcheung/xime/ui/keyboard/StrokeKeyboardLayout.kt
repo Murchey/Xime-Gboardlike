@@ -39,6 +39,7 @@ import com.kingzcheung.xime.keyboard.GestureAction
 import com.kingzcheung.xime.settings.DisplayMode
 import com.kingzcheung.xime.settings.KeyAction
 import com.kingzcheung.xime.settings.KeysConfigHelper
+import com.kingzcheung.xime.settings.pressBubbleLabel
 import com.kingzcheung.xime.settings.swipeHandlerFor
 import com.kingzcheung.xime.ui.isTablet
 import androidx.compose.ui.Alignment
@@ -382,7 +383,7 @@ private fun StrokeKeyboardContent(
 
     fun swipesFor(id: String, fallbackDigit: String): StrokeKeySwipes {
         val gesture = KeysConfigHelper.getStrokeKeyGesture(id)
-        if (gesture == null || (gesture.swipeUp == null && gesture.swipeDown == null)) {
+        if (gesture == null) {
             // 回退行为与内置默认（display: "key"）一致：仅键面提示，无滑动气泡
             return StrokeKeySwipes(
                 onSwipeUp = { onKeyPress(fallbackDigit) },
@@ -615,7 +616,8 @@ private fun StrokeKeyboardContent(
                 )
                 // 空格上滑（keyboard.stroke.keys.space.swipe_up，内置配置为直接输入 "0"）：
                 // 与笔画键上滑同路径（直接上屏，不经 rime 组合）
-                val spaceSwipe = KeysConfigHelper.getStrokeKeyGesture("space")?.swipeUp
+                val spaceBinding = KeysConfigHelper.getStrokeKeyGesture("space")
+                val spaceSwipe = spaceBinding?.swipeUp
                 val spaceStyle = styleFor("space")
                 StrokeSpaceButton(
                     onKeyPress = onKeyPress,
@@ -627,6 +629,7 @@ private fun StrokeKeyboardContent(
                     shadowElevation = shadowElevation,
                     shadowShapeRadius = shadowShapeRadius,
                     onSwipeUp = swipeHandlerFor(spaceSwipe, onKeyPress, onGestureAction),
+                    onSwipeDown = swipeHandlerFor(spaceBinding?.swipeDown, onKeyPress, onGestureAction),
                     swipeUpBadge = if (hintsActive && spaceSwipe?.display != DisplayMode.BUBBLE)
                         spaceSwipe?.label?.ifEmpty { spaceSwipe?.value } else null,
                     schemaName = schemaName,
@@ -772,7 +775,7 @@ private fun StrokeKeyItem(
         text = mainLabel,
         // tap.bubble: false → 不弹按压气泡（默认 true，行为与改动前一致）；
         // 笔画键的配置取自 keyboard.stroke.keys（键 id = 笔画键面字符）
-        pressText = mainLabel.takeIf { KeysConfigHelper.getStrokeKeyGesture(mainLabel)?.tap?.bubble ?: true },
+        pressText = KeysConfigHelper.getStrokeKeyGesture(mainLabel).pressBubbleLabel(mainLabel),
         onClick = onClick,
         backgroundColor = backgroundColor,
         textColor = textColor,
@@ -818,7 +821,7 @@ private fun StrokeDigitKey(
         // tap.bubble: false → 不弹按压气泡（默认 true）。与 StrokeKeyItem 同口径：
         // 配置取自 keyboard.stroke.keys（分词/，/英/* 均在其中），内置已配 bubble: false
         // （与九键拼音键盘的无气泡交互对齐）。不显式传 pressText 时默认等于 text，必弹气泡。
-        pressText = digit.takeIf { KeysConfigHelper.getStrokeKeyGesture(digit)?.tap?.bubble ?: true },
+        pressText = KeysConfigHelper.getStrokeKeyGesture(digit).pressBubbleLabel(digit),
         onClick = onClick,
         backgroundColor = backgroundColor,
         textColor = textColor,
@@ -939,6 +942,7 @@ private fun StrokeSpaceButton(
     shadowShapeRadius: Dp = 8.dp,
     /** 上滑动作（keyboard.stroke.keys.space.swipe_up，无配置为 null 不响应滑动）。 */
     onSwipeUp: (() -> Unit)? = null,
+    onSwipeDown: (() -> Unit)? = null,
     /** 上滑键面角标（display: key 时显示，通常为滑动目标字符如 "0"）。 */
     swipeUpBadge: String? = null,
     schemaName: String = "",
@@ -952,6 +956,7 @@ private fun StrokeSpaceButton(
     val currentOnKeyPress by rememberUpdatedState(onKeyPress)
     val currentOnVoiceModeChange by rememberUpdatedState(onVoiceModeChange)
     val currentOnSwipeUp by rememberUpdatedState(onSwipeUp)
+    val currentOnSwipeDown by rememberUpdatedState(onSwipeDown)
     val shadowModifier = keyCapShadowModifier(
         shadowEnabled, backgroundColor, shadowElevation, shadowShapeRadius,
     )
@@ -991,11 +996,11 @@ private fun StrokeSpaceButton(
                     }
                 )
             }
-            .pointerInput(voiceSticky, onSwipeUp) {
+            .pointerInput(voiceSticky, onSwipeUp != null || onSwipeDown != null) {
                 // 空格上滑（如直接输入数字 0）：纵向拖动超阈值触发一次。
                 // 与 detectTapGestures 共存：拖动时 tap 自动取消，点击/长按语音不受影响；
                 // 常驻语音态不响应上滑。仅在已触发后消费事件，不干扰横向光标手势。
-                if (onSwipeUp == null || voiceSticky) return@pointerInput
+                if ((onSwipeUp == null && onSwipeDown == null) || voiceSticky) return@pointerInput
                 var totalY = 0f
                 var triggered = false
                 val thresholdPx = 50.dp.toPx()
@@ -1003,9 +1008,13 @@ private fun StrokeSpaceButton(
                     onDragStart = { totalY = 0f; triggered = false },
                     onVerticalDrag = { change, dragAmount ->
                         totalY += dragAmount
-                        if (!triggered && totalY < -thresholdPx) {
+                        if (!triggered && totalY < -thresholdPx && currentOnSwipeUp != null) {
                             triggered = true
                             currentOnSwipeUp?.invoke()
+                        }
+                        if (!triggered && totalY > thresholdPx && currentOnSwipeDown != null) {
+                            triggered = true
+                            currentOnSwipeDown?.invoke()
                         }
                         if (triggered) change.consume()
                     },

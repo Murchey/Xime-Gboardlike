@@ -254,6 +254,12 @@ class LayoutMarketViewModel(application: Application) : AndroidViewModel(applica
             if (result.success) {
                 SettingsPreferences.setAppliedLayout(context, layoutId, downloadedVersion, result.files, layoutName)
                 reloadKeyboardConfig()
+                for (isDark in listOf(false, true)) {
+                    val themeId = KeysConfigHelper.loadThemeIdForMode(context, isDark)
+                    if (KeyboardThemes.themes.any { it.id == themeId }) {
+                        SettingsPreferences.setKeyboardThemeForMode(context, isDark, themeId)
+                    }
+                }
                 MarketUpdateChecker.refreshNow(context)
                 _uiState.update { state ->
                     state.copy(

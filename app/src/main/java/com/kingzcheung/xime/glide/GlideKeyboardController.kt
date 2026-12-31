@@ -15,10 +15,14 @@ class GlideKeyboardController(
     private val densityDpi: () -> Float = { 160f },
     /** 神经假设来源；null 或运行失败时自动回退几何解码。 */
     private val neuralProvider: GlideHypothesisProvider? = null,
+    verticalSwipeThreshold: () -> Float = { Float.POSITIVE_INFINITY },
+    verticalSwipeTolerance: () -> Float = { 0f },
 ) {
     private val arbiter = GlideGestureArbiter(
         eligibleStart = { true },
         glideEnabled = glideEnabled,
+        verticalThreshold = verticalSwipeThreshold,
+        verticalTolerance = verticalSwipeTolerance,
     )
     private val collected = mutableListOf<GlidePoint>()
     @Volatile private var activeGeometry: GlideGeometrySnapshot? = null
@@ -42,8 +46,7 @@ class GlideKeyboardController(
 
     /**
      * 本次手势是否已被滑动输入接管（含 DOWN 后的 Pending 阶段）。
-     * KeyButton 用它抑制点击与方向动作：Pending 期间若放行，会先打出一个字符，
-     * 之后即便升级为 Glide 也已产生污染。
+     * KeyButton 在轨迹待定或划词期间等待；方向手势确认后交回按键处理。
      */
     val isCapturing: Boolean
         get() = arbiter.state.owner == GlideGestureArbiter.Owner.PENDING || arbiter.state.isGlide

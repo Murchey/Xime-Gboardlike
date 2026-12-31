@@ -72,6 +72,7 @@ import com.kingzcheung.xime.settings.SchemaSemicolonKey
 import com.kingzcheung.xime.settings.DisplayMode
 import com.kingzcheung.xime.settings.ButtonLayout
 import com.kingzcheung.xime.settings.KeyAction
+import com.kingzcheung.xime.settings.pressBubbleLabel
 import com.kingzcheung.xime.settings.KeyBinding
 import com.kingzcheung.xime.settings.KeyboardKeyConfig
 import com.kingzcheung.xime.settings.KeyboardRow
@@ -451,6 +452,8 @@ fun KeyboardLayout(
                 )
             },
             neuralProvider = glideNeuralProvider,
+            verticalSwipeThreshold = { 20f * context.resources.displayMetrics.density },
+            verticalSwipeTolerance = { 8f * context.resources.displayMetrics.density },
         )
     }
     // 滑动开始即清空既有组合（新建语义），避免新编码拼在旧编码后面
@@ -1271,9 +1274,9 @@ internal val RENDERED_FUNCTION_KEY_IDS: Set<String> = setOf(
 private val BottomActionKeyCornerRadius = 24.dp
 
 @Composable
-private fun BottomActionKey(content: @Composable () -> Unit) {
+private fun BottomActionKey(radius: Dp?, content: @Composable () -> Unit) {
     CompositionLocalProvider(
-        LocalKeyCornerRadius provides BottomActionKeyCornerRadius
+        LocalKeyCornerRadius provides (radius ?: BottomActionKeyCornerRadius)
     ) {
         content()
     }
@@ -1298,13 +1301,13 @@ internal fun FunctionKeyCell(id: String, env: QwertyRowEnv, modifier: Modifier) 
         "shift_left" -> ShiftCell(keyEnv, modifier, id = "shift_left")
         "shift_right" -> ShiftCell(keyEnv, modifier, id = "shift_right")
         "delete" -> DeleteCell(keyEnv, modifier)
-        "mode_change" -> BottomActionKey { ModeChangeCell(keyEnv, modifier) }
+        "mode_change" -> BottomActionKey(style.cornerRadius) { ModeChangeCell(keyEnv, modifier) }
         "comma" -> CommaCell(keyEnv, modifier)
         // 句号键（手机底行空格右侧）：与逗号同档，支持主题色与多符号长按气泡
         "period" -> PeriodCell(keyEnv, modifier)
         "space" -> SpaceCell(keyEnv, modifier)
         "earth" -> EarthCell(keyEnv, modifier)
-        "enter" -> BottomActionKey { EnterCell(keyEnv, modifier, keyEnv.ctrlFontSize) }
+        "enter" -> BottomActionKey(style.cornerRadius) { EnterCell(keyEnv, modifier, keyEnv.ctrlFontSize) }
         "symbol" -> PanelActionCell(
             "symbol", GestureAction.TOGGLE_SYMBOLS, "", rememberVectorPainter(Icons.TwoTone.KeyboardAlt), keyEnv, modifier,
         )
@@ -1700,7 +1703,7 @@ private fun EnterCell(env: QwertyRowEnv, modifier: Modifier, fontSize: TextUnit?
         // 其余情况键面保持回车图标；无障碍仍朗读配置的文字/「回车」
         icon = if (showSendLabel) null else customEnterIcon ?: rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardReturn),
         iconSize = 25.dp,
-        pressText = if (showSendLabel) env.enterKeyText else null,
+        pressText = enterBinding.pressBubbleLabel(if (showSendLabel) env.enterKeyText else ""),
         a11yDescription = enterAction.label.ifEmpty { env.enterKeyText },
         onClick = { invokeKeyAction(enterAction, env.onKeyPress, env.onCommitText, env.onGestureAction) },
         backgroundColor = env.accentKeyBackgroundColor,
@@ -1722,7 +1725,7 @@ private fun EnterCell(env: QwertyRowEnv, modifier: Modifier, fontSize: TextUnit?
         onRelease = { env.onKeyRelease?.invoke(enterKeyValue) },
         shadowEnabled = env.shadowEnabled,
         shadowElevation = env.shadowElevation,
-        shadowShapeRadius = maxOf(env.shadowShapeRadius, BottomActionKeyCornerRadius),
+        shadowShapeRadius = LocalKeyCornerRadius.current,
         fontSize = fontSize ?: androidx.compose.ui.unit.TextUnit.Unspecified,
     )
 }
@@ -1788,7 +1791,7 @@ private fun ModeChangeCell(env: QwertyRowEnv, modifier: Modifier) {
     SwipeableKeyButton(
         text = mcTap?.label?.takeIf { it.isNotEmpty() } ?: "?123",
         // tap.bubble: false → 不弹按压气泡（默认 true，行为与改动前一致）
-        pressText = (mcTap?.label?.takeIf { it.isNotEmpty() } ?: "?123").takeIf { mcTap?.bubble ?: true },
+        pressText = mcBinding.pressBubbleLabel(mcTap?.label?.takeIf { it.isNotEmpty() } ?: "?123"),
         onClick = {
             if (mcTap != null) invokeKeyAction(mcTap, env.onKeyPress, env.onCommitText, env.onGestureAction)
             else env.onKeyPress("mode_change")
@@ -1807,7 +1810,7 @@ private fun ModeChangeCell(env: QwertyRowEnv, modifier: Modifier) {
             }
         },
         longPressItems = mcLongPressItems,
-        longPressDrawableIds = listOf(
+        longPressDrawableIds = if (mcBinding?.customBehavior == true) null else listOf(
             com.kingzcheung.xime.R.drawable.t9,
             com.kingzcheung.xime.R.drawable.t26
         ),
@@ -1818,7 +1821,7 @@ private fun ModeChangeCell(env: QwertyRowEnv, modifier: Modifier) {
         onSwipeStateChange = { state, bounds -> env.processSwipeState(state, bounds) },
         shadowEnabled = env.shadowEnabled,
         shadowElevation = env.shadowElevation,
-        shadowShapeRadius = maxOf(env.shadowShapeRadius, BottomActionKeyCornerRadius),
+        shadowShapeRadius = LocalKeyCornerRadius.current,
     )
 }
 
@@ -1851,7 +1854,7 @@ private fun CommaCell(env: QwertyRowEnv, modifier: Modifier) {
     val k2SwipeUpText = if (k2SwipeUpBubble) k2SwipeUpLabel else null
     val k2SwipeUpCommitValue = k2SwipeUpValue
     val k2SwipeDownRaw = k2KeyGesture?.swipeDown
-    val k2SwipeDownLabel = k2SwipeDownRaw?.label?.takeIf { it.isNotEmpty() }
+    val k2SwipeDownLabel = k2SwipeDownRaw?.let { it.label.ifEmpty { it.value } }?.takeIf { it.isNotEmpty() }
     val k2SwipeDownAction = k2SwipeDownRaw?.action
     val k2SwipeDownValue = k2SwipeDownRaw?.value
     val k2SwipeDownDisplay = k2SwipeDownRaw?.display ?: DisplayMode.BOTH
@@ -1921,7 +1924,7 @@ private fun CommaCell(env: QwertyRowEnv, modifier: Modifier) {
             layoutMode = KeysConfigHelper.getButtonLayout(env.isAsciiMode),
             text = k2TapLabel,
             // tap.bubble: false → 不弹按压气泡（默认 true，行为与改动前一致）
-            pressText = k2TapLabel.takeIf { k2KeyGesture?.tap?.bubble ?: true },
+            pressText = k2KeyGesture.pressBubbleLabel(k2TapLabel),
             onClick = k2OnClick,
             backgroundColor = env.specialKeyBackgroundColor,
             textColor = env.specialKeyTextColor,
@@ -1972,7 +1975,7 @@ private fun PeriodCell(env: QwertyRowEnv, modifier: Modifier) {
     SwipeableKeyButton(
         layoutMode = KeysConfigHelper.getButtonLayout(env.isAsciiMode),
         text = tapLabel,
-        pressText = tapLabel.takeIf { tap?.bubble ?: true },
+        pressText = binding.pressBubbleLabel(tapLabel),
         onClick = {
             if (tap?.action != null) {
                 invokeKeyAction(tap, env.onKeyPress, env.onCommitText, env.onGestureAction)
@@ -2124,7 +2127,7 @@ private fun EarthCell(env: QwertyRowEnv, modifier: Modifier) {
             layoutMode = KeysConfigHelper.getButtonLayout(env.isAsciiMode),
             text = k4TapLabel,
             // tap.bubble: false → 不弹按压气泡（默认 true，行为与改动前一致）
-            pressText = k4TapLabel.takeIf { k4KeyGesture?.tap?.bubble ?: true },
+            pressText = k4KeyGesture.pressBubbleLabel(k4TapLabel),
             onClick = k4OnClick,
             backgroundColor = env.keyBackgroundColor,
             textColor = env.keyTextColor,
@@ -2288,30 +2291,16 @@ fun KeyboardRowWithConfig(
     val doublePinyinFinals = LocalDoublePinyinFinals.current
     val letterCase = LocalLetterCaseSetting.current
     keys.forEachIndexed { index, key ->
-            // Gboard 符号风格：键面角标/上滑值在渲染时按当前偏好现算，不依赖配置缓存
-            val gboardHint = if (localGboardHints) {
-                // 仅单字母键有对应 Gboard 数字符号；合并键（18键 "we"/"rt" 等）不取
-                val baseKey = if (key.length == 1 && key[0].isLetter()) key else null
-                baseKey?.let {
-                    com.kingzcheung.xime.settings.SymbolHintStyles.hintFor(
-                        SettingsPreferences.SYMBOL_HINT_GBOARD, it,
-                    )
-                }
-            } else {
-                null
-            }
-            val rawSwipeUpLabel = gboardHint ?: KeysConfigHelper.getSwipeUpLabel(key, isAsciiMode)
-            val swipeUpAction = KeysConfigHelper.getSwipeUpAction(key, isAsciiMode)
-            val swipeUpDisplay = KeysConfigHelper.getSwipeUpDisplay(key, isAsciiMode)
-            val swipeUpBubble = KeysConfigHelper.getSwipeUpBubble(key, isAsciiMode)
-            // 键面提示位置由 display 决定（BUBBLE 用空串压制回退）；运行时气泡由 bubble 决定
-            val swipeUpKeyLabel = if (swipeUpDisplay == DisplayMode.BUBBLE) "" else rawSwipeUpLabel
-            val swipeUpText = if (swipeUpBubble) rawSwipeUpLabel else null
-            val swipeUpCommitValue = gboardHint?.let {
-                KeysConfigHelper.symbolCommitValue(key, it, isAsciiMode)
-            } ?: KeysConfigHelper.getSwipeUpCommitValue(key, isAsciiMode)
-            val swipeDownRaw = KeysConfigHelper.getKeyGesture(key, isAsciiMode)?.swipeDown
-            val swipeDownLabel = swipeDownRaw?.label?.takeIf { it.isNotEmpty() }
+            val binding = KeysConfigHelper.getKeyGesture(key, isAsciiMode)
+            val up = KeysConfigHelper.swipeUpActionForDisplay(key, isAsciiMode)
+            val rawSwipeUpLabel = KeysConfigHelper.getSwipeUpLabel(key, isAsciiMode)
+            val swipeUpAction = up?.action
+            val showUpHint = wubiRadicalHintsEnabled || swipeUpAction != GestureAction.NONE
+            val swipeUpKeyLabel = if (up?.display == DisplayMode.BUBBLE || !showUpHint) "" else rawSwipeUpLabel
+            val swipeUpText = rawSwipeUpLabel.takeIf { up?.bubble != false && showUpHint }
+            val swipeUpCommitValue = KeysConfigHelper.getSwipeUpCommitValue(key, isAsciiMode)
+            val swipeDownRaw = KeysConfigHelper.swipeDownActionForDisplay(key, isAsciiMode)
+            val swipeDownLabel = swipeDownRaw?.let { it.label.ifEmpty { it.value } }?.takeIf { it.isNotEmpty() }
             val swipeDownAction = swipeDownRaw?.action
             val swipeDownValue = swipeDownRaw?.value
             val swipeDownDisplay = swipeDownRaw?.display ?: DisplayMode.BOTH
@@ -2332,7 +2321,7 @@ fun KeyboardRowWithConfig(
             } else null
             // 英文模式：上滑符号优先进入长按菜单，英文字母/变音变体排在后面。
             val asciiLongPressSymbol = if (
-                isAsciiMode && (swipeUpAction == null || swipeUpAction == GestureAction.COMMIT)
+                isAsciiMode && binding?.customBehavior != true && (swipeUpAction == null || swipeUpAction == GestureAction.COMMIT)
             ) {
                 rawSwipeUpLabel?.takeIf { it.isNotBlank() }
             } else null
@@ -2367,7 +2356,9 @@ fun KeyboardRowWithConfig(
                 ?.takeIf { it.isNotBlank() }
             // Gboard 符号风格下，字母键角标以"上滑能打出的符号"为准（长按仍是原语义，如智能引号）；
             // fcitx5 风格保持原样：英文看上滑、中文看长按。
-            val cornerHintLabel = if (isAsciiMode || localGboardHints) {
+            val cornerHintLabel = if (up?.action == GestureAction.NONE && (binding?.swipeDown?.action == GestureAction.COMMIT || up.label.isEmpty())) {
+                swipeUpKeyLabel
+            } else if (isAsciiMode || localGboardHints) {
                 swipeUpKeyLabel?.takeIf { it.isNotBlank() } ?: longPressCornerLabel
             } else {
                 longPressCornerLabel ?: swipeUpKeyLabel
@@ -2437,11 +2428,7 @@ fun KeyboardRowWithConfig(
                 key, swipeUpAction, swipeUpCommitValue, onKeyPress, onCommitText, onGestureAction
             ) {
                 swipeUpHandlerFor(
-                    // Gboard 风格：上滑一律 COMMIT 当前符号；否则沿用配置动作
-                    gboardHint?.let {
-                        KeyAction(GestureAction.COMMIT, value = swipeUpCommitValue.orEmpty(), label = it)
-                    } ?: KeysConfigHelper.swipeUpActionForDisplay(key, isAsciiMode),
-                    swipeUpCommitValue, onKeyPress, onCommitText, onGestureAction,
+                    up, swipeUpCommitValue, onKeyPress, onCommitText, onGestureAction,
                 )
             }
             val onPress: (() -> Unit)? = remember(key, onKeyPressDown) { { onKeyPressDown?.invoke(key); Unit } }
@@ -2500,7 +2487,7 @@ fun KeyboardRowWithConfig(
                 SwipeableKeyButtonLandscape(
                     text = displayText,
                     // tap.bubble: false → 不弹按压气泡（默认 true，行为与改动前一致）
-                    pressText = displayText.takeIf { tapAction?.bubble ?: true },
+                    pressText = binding.pressBubbleLabel(displayText),
                     onClick = onClick,
                     backgroundColor = keyBackground,
                     textColor = keyText,
@@ -2532,7 +2519,7 @@ fun KeyboardRowWithConfig(
                 icon = customKeyIcon,
                 iconSize = 22.dp,
                 // tap.bubble: false → 不弹按压气泡（默认 true，行为与改动前一致）
-                pressText = displayText.takeIf { tapAction?.bubble ?: true },
+                pressText = binding.pressBubbleLabel(displayText),
                 onClick = onClick,
                 backgroundColor = keyBackground,
                 textColor = keyText,

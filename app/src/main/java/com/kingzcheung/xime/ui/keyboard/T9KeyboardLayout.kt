@@ -49,6 +49,7 @@ import com.kingzcheung.xime.keyboard.GestureAction
 import com.kingzcheung.xime.settings.DisplayMode
 import com.kingzcheung.xime.settings.KeyboardT9LayoutConfig
 import com.kingzcheung.xime.settings.KeysConfigHelper
+import com.kingzcheung.xime.settings.pressBubbleLabel
 import com.kingzcheung.xime.settings.swipeHandlerFor
 import com.kingzcheung.xime.ui.isTablet
 import androidx.compose.ui.Alignment
@@ -437,20 +438,22 @@ private fun T9KeyboardContent(
 
     fun swipesFor(id: String): T9KeySwipes {
         val gesture = KeysConfigHelper.getT9KeyGesture(id) ?: return T9KeySwipes()
-        val upHint = gesture.swipeUp?.let { it.label.ifEmpty { it.value } }
-        val downHint = gesture.swipeDown?.let { it.label.ifEmpty { it.value } }
+        val up = gesture.swipeUp
+        val down = gesture.swipeDown
+        val upHint = up?.let { it.label.ifEmpty { it.value } }
+        val downHint = down?.let { it.label.ifEmpty { it.value } }
         val leftHint = gesture.swipeLeft?.let { it.label.ifEmpty { it.value } }
         val rightHint = gesture.swipeRight?.let { it.label.ifEmpty { it.value } }
         // display 只管静态键面提示位置（bubble 不画键面，用空串压制回退）；
         // 运行时气泡由 bubble 独立控制。手势回调与二者无关。
         val swipeUpKeyLabel = when {
             !hintsActive -> null
-            gesture.swipeUp?.display == DisplayMode.BUBBLE -> ""
+            up?.display == DisplayMode.BUBBLE -> ""
             else -> upHint
         }
         val swipeDownKeyLabel = when {
             !hintsActive -> null
-            gesture.swipeDown?.display == DisplayMode.BUBBLE -> ""
+            down?.display == DisplayMode.BUBBLE -> ""
             else -> downHint
         }
         val swipeLeftKeyLabel = when {
@@ -464,12 +467,12 @@ private fun T9KeyboardContent(
             else -> rightHint
         }
         return T9KeySwipes(
-            onSwipeUp = swipeHandlerFor(gesture.swipeUp, commitDirect, onGestureAction),
-            onSwipeDown = swipeHandlerFor(gesture.swipeDown, commitDirect, onGestureAction),
+            onSwipeUp = swipeHandlerFor(up, commitDirect, onGestureAction),
+            onSwipeDown = swipeHandlerFor(down, commitDirect, onGestureAction),
             onSwipeLeft = swipeHandlerFor(gesture.swipeLeft, commitDirect, onGestureAction),
             onSwipeRight = swipeHandlerFor(gesture.swipeRight, commitDirect, onGestureAction),
-            swipeUpText = if (hintsActive && (gesture.swipeUp?.bubble ?: true)) upHint else null,
-            swipeDownText = if (hintsActive && (gesture.swipeDown?.bubble ?: true)) downHint else null,
+            swipeUpText = if (hintsActive && (up?.bubble ?: true)) upHint else null,
+            swipeDownText = if (hintsActive && (down?.bubble ?: true)) downHint else null,
             swipeUpKeyLabel = swipeUpKeyLabel,
             swipeDownKeyLabel = swipeDownKeyLabel,
             swipeLeftKeyLabel = swipeLeftKeyLabel,
@@ -722,7 +725,7 @@ private fun T9KeyboardContent(
             icon = customKeyIcon,
             iconSize = if (customKeyIcon != null) 25.dp else 20.dp,
             // tap.bubble: false → 不弹按压气泡（默认 true，行为与改动前一致）
-            pressText = label.takeIf { tap?.bubble ?: true },
+            pressText = binding.pressBubbleLabel(label),
             onClick = {
                 if (tap != null && tap.action != null) {
                     invokeKeyAction(tap, onKeyPress, callbacks.onCommitText, onGestureAction)
@@ -814,7 +817,8 @@ private fun T9KeyboardContent(
             "space" -> {
                 // 空格上滑（keyboard.t9.keys.space.swipe_up，内置配置为直接输入 "0"）：
                 // commitDirect 直接上屏（与数字键上滑同路径，不经 T9 数字组合）
-                val spaceSwipe = KeysConfigHelper.getT9KeyGesture("space")?.swipeUp
+                val spaceBinding = KeysConfigHelper.getT9KeyGesture("space")
+                val spaceSwipe = spaceBinding?.swipeUp
                 T9SpaceKey(
                     schemaName = uiState.schemaName, isSttEnabled = uiState.isSttEnabled,
                     voiceSticky = uiState.voiceSticky,
@@ -824,6 +828,7 @@ private fun T9KeyboardContent(
                     modifier = modifier,
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = style.cornerRadius ?: shadowShapeRadius,
                     onSwipeUp = swipeHandlerFor(spaceSwipe, commitDirect, callbacks.onGestureAction),
+                    onSwipeDown = swipeHandlerFor(spaceBinding?.swipeDown, commitDirect, callbacks.onGestureAction),
                     swipeUpBadge = if (hintsActive && spaceSwipe?.display != DisplayMode.BUBBLE)
                         spaceSwipe?.label?.ifEmpty { spaceSwipe?.value } else null,
                     customIconSrc = KeysConfigHelper.getT9KeyGesture("space")?.icon,
@@ -1191,6 +1196,7 @@ private fun T9DigitKey(
 
     SwipeableKeyButton(
         text = letters,
+        pressText = KeysConfigHelper.getT9KeyGesture(digit).pressBubbleLabel(letters),
         icon = icon,
         iconSize = 26.dp,
         onClick = { currentOnClick() },
@@ -1302,6 +1308,7 @@ private fun NineKeyButton(
 ) {
     SwipeableKeyButton(
         text = letters,
+        pressText = KeysConfigHelper.getT9KeyGesture(digit).pressBubbleLabel(letters),
         icon = icon,
         iconSize = 26.dp,
         onClick = onClick,
@@ -1426,6 +1433,7 @@ private fun T9SpaceKey(
     shadowShapeRadius: Dp = 8.dp,
     /** 上滑动作（keyboard.t9.keys.space.swipe_up，无配置为 null 不响应滑动）。 */
     onSwipeUp: (() -> Unit)? = null,
+    onSwipeDown: (() -> Unit)? = null,
     /** 上滑键面角标（display: key 时显示，通常为滑动目标字符如 "0"）。 */
     swipeUpBadge: String? = null,
     customIconSrc: String? = null,
@@ -1436,6 +1444,7 @@ private fun T9SpaceKey(
     val currentOnKeyPress by rememberUpdatedState(onKeyPress)
     val currentOnVoiceModeChange by rememberUpdatedState(onVoiceModeChange)
     val currentOnSwipeUp by rememberUpdatedState(onSwipeUp)
+    val currentOnSwipeDown by rememberUpdatedState(onSwipeDown)
     val spaceShadowModifier = keyCapShadowModifier(
         shadowEnabled, backgroundColor, shadowElevation, shadowShapeRadius,
     )
@@ -1475,11 +1484,11 @@ private fun T9SpaceKey(
                     }
                 )
             }
-            .pointerInput(voiceSticky, onSwipeUp) {
+            .pointerInput(voiceSticky, onSwipeUp != null || onSwipeDown != null) {
                 // 空格上滑（如直接输入数字 0）：纵向拖动超阈值触发一次。
                 // 与 detectTapGestures 共存：拖动时 tap 自动取消，点击/长按语音不受影响；
                 // 语音常驻态（轻触结束语音）不响应上滑。仅在已触发后消费事件，不干扰横向光标手势。
-                if (onSwipeUp == null || voiceSticky) return@pointerInput
+                if ((onSwipeUp == null && onSwipeDown == null) || voiceSticky) return@pointerInput
                 var totalY = 0f
                 var triggered = false
                 val thresholdPx = 50.dp.toPx()
@@ -1487,9 +1496,13 @@ private fun T9SpaceKey(
                     onDragStart = { totalY = 0f; triggered = false },
                     onVerticalDrag = { change, dragAmount ->
                         totalY += dragAmount
-                        if (!triggered && totalY < -thresholdPx) {
+                        if (!triggered && totalY < -thresholdPx && currentOnSwipeUp != null) {
                             triggered = true
                             currentOnSwipeUp?.invoke()
+                        }
+                        if (!triggered && totalY > thresholdPx && currentOnSwipeDown != null) {
+                            triggered = true
+                            currentOnSwipeDown?.invoke()
                         }
                         if (triggered) change.consume()
                     },
