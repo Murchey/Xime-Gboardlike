@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.service
 
+import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -56,6 +57,15 @@ class KeyCodeMapperTest {
             assertEquals(it.second, shiftedSymbol(it.first, chineseMode = false))
             assertEquals(it.second, shiftedSymbol(it.first, chineseMode = true))
         }
+    }
+
+    @Test
+    fun `主键盘回车及小键盘回车映射到统一路由`() {
+        assertEquals("enter", keyCodeToKey(KeyEvent.KEYCODE_ENTER, false))
+        assertEquals("enter", keyCodeToKey(KeyEvent.KEYCODE_NUMPAD_ENTER, false))
+        assertEquals("enter", keyCodeToKey(KeyEvent.KEYCODE_ENTER, true))
+        assertEquals("enter", keyCodeToKey(KeyEvent.KEYCODE_NUMPAD_ENTER, true))
+        assertEquals("space", keyCodeToKey(KeyEvent.KEYCODE_SPACE, false))
     }
 
     @Test

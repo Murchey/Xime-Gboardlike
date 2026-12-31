@@ -60,6 +60,46 @@ class HardwareKeyboardDeviceTest {
     }
 
     @Test
+    fun spaceSelectsCandidatesAndEnterCommitsRawInputBeforeNewline() {
+        val context = instrumentation.targetContext
+        val schema = "rime_ice_18jian"
+        assumeTrue(SettingsPreferences.getCurrentSchema(context) == schema)
+        withEditor {
+            val engine = RimeEngine.getInstance()
+            await { engine.getCurrentSchema() == schema && !engine.isAsciiMode() }
+            engine.clearComposition()
+
+            fun compose() {
+                clearEditor()
+                for (letter in "nihao") press(KeyEvent.KEYCODE_A + (letter - 'a'))
+                await { engine.getInput() == "bihai" && engine.getCandidates().size >= 2 }
+            }
+
+            compose()
+            press(KeyEvent.KEYCODE_ENTER)
+            await { editorText() == "bihai" && engine.getInput().isEmpty() }
+            press(KeyEvent.KEYCODE_ENTER)
+            await { editorText() == "bihai\n" }
+
+            compose()
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            press(KeyEvent.KEYCODE_NUMPAD_ENTER)
+            await { editorText() == "bihai" && engine.getInput().isEmpty() }
+
+            compose()
+            val first = engine.getCandidates()[0]
+            press(KeyEvent.KEYCODE_SPACE)
+            await { editorText() == first && engine.getInput().isEmpty() }
+
+            compose()
+            val second = engine.getCandidates()[1]
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            press(KeyEvent.KEYCODE_SPACE)
+            await { editorText() == second && engine.getInput().isEmpty() }
+        }
+    }
+
+    @Test
     fun shiftReleaseAllowsPlainArrowsAndPreservesShiftSelection() {
         val context = instrumentation.targetContext
         val schema = SettingsPreferences.getCurrentSchema(context)

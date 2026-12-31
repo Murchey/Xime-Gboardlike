@@ -100,7 +100,7 @@ internal fun keyCodeToKey(keyCode: Int, isShifted: Boolean): String? {
         KeyEvent.KEYCODE_Y -> if (isShifted) "Y" else "y"
         KeyEvent.KEYCODE_Z -> if (isShifted) "Z" else "z"
         KeyEvent.KEYCODE_SPACE -> "space"
-        KeyEvent.KEYCODE_ENTER -> "enter"
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "enter"
         KeyEvent.KEYCODE_DEL -> "delete"
         KeyEvent.KEYCODE_0 -> "0"
         KeyEvent.KEYCODE_1 -> "1"

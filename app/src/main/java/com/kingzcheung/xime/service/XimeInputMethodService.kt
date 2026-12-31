@@ -3218,7 +3218,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         // Caps Lock 的 meta state 由系统自动维护，与 Shift 同效（物理键盘大小写切换）
         val isShifted = e.isShiftPressed || e.isCapsLockOn
-        if (hasHardwareKeyboard && candidateState.value.candidates.isNotEmpty()) {
+        val candidates = candidateState.value.candidates
+        if (hasHardwareKeyboard && candidates.isNotEmpty()) {
             when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (keyboardViewModel.candidatePageExpanded.value) {
@@ -3233,7 +3234,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     if (candidateState.value.hasPrevPage) { keyRouter.pageUp(); highlightIndex.intValue = 0; return true }
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    val maxIdx = candidateState.value.candidates.size - 1
+                    val maxIdx = candidates.lastIndex
                     highlightIndex.intValue = (highlightIndex.intValue + 1).coerceAtMost(maxIdx)
                     return true
                 }
@@ -3241,12 +3242,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     highlightIndex.intValue = (highlightIndex.intValue - 1).coerceAtLeast(0)
                     return true
                 }
-                KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER -> {
-                    if (candidateState.value.candidates.isNotEmpty()) {
+                KeyEvent.KEYCODE_SPACE -> {
+                    if (highlightIndex.intValue in 1..candidates.lastIndex) {
                         keyRouter.selectCandidate(highlightIndex.intValue)
                         highlightIndex.intValue = 0
                         return true
                     }
+                    highlightIndex.intValue = 0
                 }
                 // 组合态 Shift+数字是打符号（如 Shift+1 = ！），放行到 Shift 转换路径，不选候选
                 KeyEvent.KEYCODE_1 -> if (!isShifted) { keyRouter.selectCandidate(0); highlightIndex.intValue = 0; return true }
@@ -3260,6 +3262,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 KeyEvent.KEYCODE_9 -> if (!isShifted) { keyRouter.selectCandidate(8); highlightIndex.intValue = 0; return true }
                 KeyEvent.KEYCODE_0 -> if (!isShifted) { keyRouter.selectCandidate(9); highlightIndex.intValue = 0; return true }
             }
+        }
+        if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            highlightIndex.intValue = 0
         }
         val key = keyCodeToKey(keyCode, isShifted)
         if (key != null) {
