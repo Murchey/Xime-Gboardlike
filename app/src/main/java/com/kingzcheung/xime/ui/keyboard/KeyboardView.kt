@@ -844,7 +844,8 @@ fun KeyboardView(
                 val commentContext = LocalContext.current
                 fun readExpandedComments() =
                     SettingsPreferences.showExpandedCandidateComments(commentContext)
-                var showExpandedComments by remember { mutableStateOf(readExpandedComments()) }
+                var expandedCommentsEnabled by remember { mutableStateOf(readExpandedComments()) }
+                val showExpandedComments = expandedCommentsEnabled || cs.forceCandidateComments
                 // 展开页布局：流式（按词长换行）/ 网格（固定列数更整齐），设置改动即时生效
                 var expandedStyle by remember {
                     mutableStateOf(SettingsPreferences.expandedCandidateStyle(commentContext))
@@ -856,7 +857,7 @@ fun KeyboardView(
                             if (key == SettingsPreferences.KEY_SHOW_CANDIDATE_COMMENTS ||
                                 key == SettingsPreferences.KEY_SHOW_EXPANDED_CANDIDATE_COMMENTS
                             ) {
-                                showExpandedComments = readExpandedComments()
+                                expandedCommentsEnabled = readExpandedComments()
                             }
                             if (key == SettingsPreferences.KEY_EXPANDED_CANDIDATE_STYLE) {
                                 expandedStyle =

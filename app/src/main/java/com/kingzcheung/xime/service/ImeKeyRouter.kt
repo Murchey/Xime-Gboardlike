@@ -77,6 +77,40 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         wubiReverseLookupInput = ""
     }
 
+    private fun isWubiReverseLookupActive(): Boolean = wubiReverseLookupInput.isNotEmpty()
+
+    internal fun expandedWubiReverseCandidates(state: CandidateState): List<RimeCandidate>? {
+        val input = wubiReverseLookupInput
+        if (input.isEmpty()) return null
+        if (input != state.inputText) return emptyList()
+        return state.candidates.mapIndexed { index, text ->
+            RimeCandidate(text, state.candidateComments.getOrNull(index).orEmpty())
+        }
+    }
+
+    private fun updateWubiReverseLookup(input: String) {
+        val query = input.drop(1)
+        val results = if (query.isEmpty()) emptyArray() else wubiReverseCandidates(query)
+        wubiReverseLookupInput = input
+        service.candidateState.value = service.candidateState.value.copy(
+            inputText = input,
+            preeditText = if (input.isEmpty()) "" else "$input〔拼音〕",
+            isComposing = input.isNotEmpty(),
+            candidates = results.map { it.text },
+            candidateComments = results.map { it.comment },
+            candidateActions = emptyList(),
+            expandedCandidates = if (service.keyboardViewModel.candidatePageExpanded.value) {
+                results.toList()
+            } else emptyList(),
+            expandedActions = emptyList(),
+            hasNextPage = false,
+            hasPrevPage = false,
+            associationCandidates = emptyList(),
+            associationComments = emptyList(),
+            forceCandidateComments = input.isNotEmpty() && SettingsPreferences.isWubiReverseLookupShowCode(service),
+        )
+    }
+
     /** 五笔方案自己的词典只有字根码；拼音反查改查随包 pinyin_simp 词表。 */
     private fun wubiReverseCandidates(pinyinQuery: String): Array<RimeCandidate> {
         val words = WubiPinyinReverse.lookup(service, pinyinQuery, 50)
@@ -787,23 +821,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                             val rlInput = wubiReverseLookupInput
                             if (rlInput.isNotEmpty() && isLetter) {
                                 // 已在 app 层反查模式：追加字母，继续走 bypassLookup
-                                val newRlInput = rlInput + key.lowercase()
-                                wubiReverseLookupInput = newRlInput
-                                val pinyinQuery = newRlInput.substring(1) // 去掉前缀 z
-                                val results = if (pinyinQuery.isEmpty()) emptyArray()
-                                    else wubiReverseCandidates(pinyinQuery)
-                                service.candidateState.value = service.candidateState.value.copy(
-                                    inputText = newRlInput,
-                                    preeditText = "$newRlInput〔拼音〕",
-                                    isComposing = true,
-                                    candidates = results.map { it.text },
-                                    candidateComments = results.map { it.comment },
-                                    hasNextPage = false,
-                                    hasPrevPage = false,
-                                    associationCandidates = emptyList(),
-                                    associationComments = emptyList(),
-                                    forceCandidateComments = SettingsPreferences.isWubiReverseLookupShowCode(service),
-                                )
+                                updateWubiReverseLookup(rlInput + key.lowercase())
                                 return@launch
                             }
                             // z 键首次按下：先交给引擎处理
@@ -817,17 +835,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                     sendTransformedResult(engineResult)
                                 } else {
                                     // 引擎无候选，启动 app 层兜底反查
-                                    wubiReverseLookupInput = "z"
-                                    service.candidateState.value = service.candidateState.value.copy(
-                                        inputText = "z",
-                                        preeditText = "z〔拼音〕",
-                                        isComposing = true,
-                                        candidates = emptyList(),
-                                        candidateComments = emptyList(),
-                                        associationCandidates = emptyList(),
-                                        associationComments = emptyList(),
-                                        forceCandidateComments = SettingsPreferences.isWubiReverseLookupShowCode(service),
-                                    )
+                                    updateWubiReverseLookup("z")
                                 }
                                 return@launch
                             }
@@ -1302,7 +1310,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         service.predictionManager.invalidatePendingPredictions()
         // 计算器模式：追踪退格
         service.calculatorEngine.handleDelete()
-        updateCalculatorCandidates()
+        if (!isWubiReverseLookupActive()) updateCalculatorCandidates()
 
         // 数字/符号键盘：直接发送系统退格，不经过 Rime
         // 防止 T9 残留状态被 Rime 退格修改导致 UI 不一致
@@ -1315,35 +1323,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         } else when {
             // 0. 五笔 z 键反查模式退格
             wubiReverseLookupInput.isNotEmpty() -> {
-                val newRl = wubiReverseLookupInput.dropLast(1)
-                wubiReverseLookupInput = newRl
-                if (newRl.isEmpty()) {
-                    // 退出反查模式
-                    service.candidateState.value = service.candidateState.value.copy(
-                        inputText = "",
-                        preeditText = "",
-                        isComposing = false,
-                        candidates = emptyList(),
-                        candidateComments = emptyList(),
-                        associationCandidates = emptyList(),
-                        associationComments = emptyList(),
-                        forceCandidateComments = false,
-                    )
-                } else {
-                    val pinyinQuery = newRl.substring(1)
-                    val results = if (pinyinQuery.isEmpty()) emptyArray()
-                        else wubiReverseCandidates(pinyinQuery)
-                    service.candidateState.value = service.candidateState.value.copy(
-                        inputText = newRl,
-                        preeditText = "$newRl〔拼音〕",
-                        isComposing = true,
-                        candidates = results.map { it.text },
-                        candidateComments = results.map { it.comment },
-                        associationCandidates = emptyList(),
-                        associationComments = emptyList(),
-                        forceCandidateComments = SettingsPreferences.isWubiReverseLookupShowCode(service),
-                    )
-                }
+                updateWubiReverseLookup(wubiReverseLookupInput.dropLast(1))
             }
             // 1. 英文待处理文本：逐个删除字符，重新加载联想
             candState.pendingEnglishText.isNotEmpty() -> {
@@ -1803,21 +1783,21 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         service.composeViewRef?.let { service.feedbackManager.performKeyPressEffect(view = it) }
 
         // 五笔 z 键反查模式：直接上屏 bypassLookup 结果，不经引擎
-        if (wubiReverseLookupInput.isNotEmpty()) {
-            val text = service.candidateState.value.candidates.getOrNull(index) ?: return
-            wubiReverseLookupInput = ""
-            service.serviceScope.launch(Dispatchers.Main) {
-                service.commitText(text)
-                service.candidateState.value = service.candidateState.value.copy(
-                    inputText = "",
-                    preeditText = "",
-                    isComposing = false,
-                    candidates = emptyList(),
-                    candidateComments = emptyList(),
-                    associationCandidates = emptyList(),
-                    associationComments = emptyList(),
-                    forceCandidateComments = false,
-                )
+        if (isWubiReverseLookupActive()) {
+            val state = service.candidateState.value
+            val text = state.candidates.getOrNull(index) ?: return
+            val input = state.inputText
+            val session = service.editorUndoSession
+            postRimeJob {
+                if (input.isEmpty() || input != wubiReverseLookupInput || session != service.editorUndoSession) {
+                    return@postRimeJob
+                }
+                service.rimeEngine.clearComposition()
+                withContext(Dispatchers.Main) {
+                    if (session != service.editorUndoSession) return@withContext
+                    updateWubiReverseLookup("")
+                    service.commitText(text)
+                }
             }
             return
         }
@@ -1946,6 +1926,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
      * 拿不到上屏内容（编码已消费、字却丢失，即此前"展开页点选无法上屏"的根因）。
      */
     internal fun selectCandidateGlobal(globalIndex: Int) {
+        if (isWubiReverseLookupActive()) {
+            selectCandidate(globalIndex)
+            return
+        }
         // 点选震动反馈与候选栏同源（performKeyPressEffect），保证手感一致
         service.composeViewRef?.let { service.feedbackManager.performKeyPressEffect(view = it) }
         // 入队前先按全局索引取全量候选：调用线程读到的 expandedCandidates 正是
@@ -2010,6 +1994,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
 
     /** 候选展开页长按删除自造词：按跨页全局索引删除，删除后重拉全量候选 */
     internal fun deleteCandidateGlobal(globalIndex: Int) {
+        if (isWubiReverseLookupActive()) return
         postRimeJob {
             val state = service.candidateState.value
             // 外部候选（智能纠错）：非实时会话词条，禁止按全局索引删除
