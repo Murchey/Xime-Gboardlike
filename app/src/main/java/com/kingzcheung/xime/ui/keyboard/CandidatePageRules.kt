@@ -94,27 +94,38 @@ object CandidatePageRules {
      *
      * 各布局行数不同（26 键退格在第 3 行共 4 行，14/17/18 键在最底行），
      * 所以只能按实测矩形摆，不能按权重推算。删除键下方放得下就把回车放下面
-     * （对齐键盘底行的回车位置），放不下时三键都排在删除键上方。
+     * （对齐键盘底行的回车位置），放不下时三键都排在删除键上方。矩形越界或空间不足时返回空表。
      */
     fun rightRailSlots(
         deleteLeft: Float,
         deleteTop: Float,
         deleteWidth: Float,
         deleteHeight: Float,
+        pageWidth: Float,
         pageHeight: Float,
         gap: Float,
         minKeyHeight: Float,
     ): List<RailSlot> {
-        if (deleteWidth <= 0f || deleteHeight <= 0f || pageHeight <= 0f) return emptyList()
-        val below = (pageHeight - (deleteTop + deleteHeight)).coerceAtLeast(0f)
-        val above = deleteTop.coerceAtLeast(0f)
-        val enterBelow = below >= deleteHeight * 0.75f
-        val stacked = if (enterBelow) 2 else 3
-        val keyHeight = ((above - gap * (stacked - 1)) / stacked)
-            .coerceIn(minKeyHeight.coerceAtMost(deleteHeight), deleteHeight)
-        val blockHeight = keyHeight * stacked + gap * (stacked - 1)
-        val start = ((above - blockHeight) / 2f).coerceAtLeast(0f)
+        if (
+            !deleteLeft.isFinite() || !deleteTop.isFinite() || !deleteWidth.isFinite() ||
+            !deleteHeight.isFinite() || !pageWidth.isFinite() || !pageHeight.isFinite() ||
+            !gap.isFinite() || !minKeyHeight.isFinite() || deleteLeft < 0f || deleteTop < 0f ||
+            deleteWidth <= 0f || deleteHeight <= 0f || pageWidth <= 0f || pageHeight <= 0f ||
+            gap < 0f || minKeyHeight <= 0f || deleteLeft + deleteWidth > pageWidth ||
+            deleteTop + deleteHeight > pageHeight
+        ) return emptyList()
 
+        val minimum = minKeyHeight.coerceAtMost(deleteHeight)
+        val below = pageHeight - (deleteTop + deleteHeight)
+        val above = deleteTop - gap
+        val enterBelow = below >= deleteHeight * 0.75f && below >= minimum + gap
+        val stacked = if (enterBelow) 2 else 3
+        val availableForStack = above - gap * (stacked - 1)
+        val keyHeight = (availableForStack / stacked).coerceAtMost(deleteHeight)
+        if (keyHeight < minimum) return emptyList()
+
+        val blockHeight = keyHeight * stacked + gap * (stacked - 1)
+        val start = (above - blockHeight) / 2f
         val out = ArrayList<RailSlot>(4)
         out += RailSlot(RailSlot.Kind.DELETE, deleteLeft, deleteTop, deleteWidth, deleteHeight)
         val order = if (enterBelow) {
@@ -126,10 +137,7 @@ object CandidatePageRules {
             out += RailSlot(kind, deleteLeft, start + i * (keyHeight + gap), deleteWidth, keyHeight)
         }
         if (enterBelow) {
-            val h = keyHeight.coerceAtMost(below - gap)
-            if (h > 0f) {
-                out += RailSlot(RailSlot.Kind.ENTER, deleteLeft, deleteTop + deleteHeight + gap, deleteWidth, h)
-            }
+            out += RailSlot(RailSlot.Kind.ENTER, deleteLeft, deleteTop + deleteHeight + gap, deleteWidth, keyHeight.coerceAtMost(below - gap))
         }
         return out
     }

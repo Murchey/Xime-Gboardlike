@@ -17,11 +17,13 @@ class CandidatePageRailSlotsTest {
         top: Float,
         height: Float = 150f,
         pageHeight: Float = 900f,
+        pageWidth: Float = 1000f,
     ) = CandidatePageRules.rightRailSlots(
         deleteLeft = 800f,
         deleteTop = top,
         deleteWidth = 120f,
         deleteHeight = height,
+        pageWidth = pageWidth,
         pageHeight = pageHeight,
         gap = 8f,
         minKeyHeight = 60f,
@@ -43,7 +45,7 @@ class CandidatePageRailSlotsTest {
     }
 
     @Test
-    fun `键盘底部行的退格键把回车留在下方`() {
+    fun `键盘底部行的退格键把回车排在上方`() {
         // 14/17/18 键：退格在最底行，下方放不下 → 三键都排在删除键上方
         val out = slots(top = 700f, pageHeight = 900f)
         assertEquals(4, out.size)
@@ -63,6 +65,8 @@ class CandidatePageRailSlotsTest {
     fun `四个槽位互不重叠`() {
         listOf(450f, 700f).forEach { top ->
             val out = slots(top = top)
+            assertEquals(4, out.size)
+            out.forEach { assertTrue(it.y >= 0f && it.y + it.height <= 900f) }
             for (i in out.indices) for (j in i + 1 until out.size) {
                 assertTrue(
                     "槽位重叠：${out[i]} / ${out[j]}",
@@ -73,10 +77,31 @@ class CandidatePageRailSlotsTest {
     }
 
     @Test
+    fun `退格上方放不下完整按键时回退等分布局`() {
+        assertTrue(slots(top = 65f).isEmpty())
+        assertTrue(slots(top = 180f, pageHeight = 340f).isEmpty())
+    }
+
+    @Test
+    fun `退格超出候选主区时回退等分布局`() {
+        assertTrue(slots(top = -1f).isEmpty())
+        assertTrue(slots(top = 751f).isEmpty())
+        assertTrue(slots(top = 450f, pageWidth = 919f).isEmpty())
+    }
+
+    @Test
+    fun `退格下方容不下回车和间距时将回车放在上方`() {
+        val out = slots(top = 350f, height = 80f, pageHeight = 496f)
+        assertEquals(4, out.size)
+        val enter = out.first { it.kind == CandidatePageRules.RailSlot.Kind.ENTER }
+        assertTrue(enter.y + enter.height <= 350f)
+    }
+
+    @Test
     fun `尺寸非法时返回空表`() {
         val out = CandidatePageRules.rightRailSlots(
             deleteLeft = 0f, deleteTop = 0f, deleteWidth = 0f,
-            deleteHeight = 0f, pageHeight = 900f, gap = 8f, minKeyHeight = 60f,
+            deleteHeight = 0f, pageWidth = 1000f, pageHeight = 900f, gap = 8f, minKeyHeight = 60f,
         )
         assertTrue(out.isEmpty())
     }

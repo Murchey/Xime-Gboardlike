@@ -54,7 +54,7 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -145,8 +145,7 @@ data class CandidatePageState(
      *  false 保持竖屏固定 46dp 方块——固定尺寸在悬浮矮卡片下放不下会整体溢出，
      *  最底部的回车键被卡片圆角裁掉一半 */
     val rightRailEqualSplit: Boolean = false,
-    /** 主键盘退格键的实测矩形（窗口坐标 px，由键盘侧回传）。非空时右栏删除键
-     *  按该矩形摆放，其余三键在剩余空间分布——各布局行数不同，只有实测才对齐。 */
+    /** 主键盘退格键在 Compose 根节点中的实测矩形（px）。右栏有足够空间时按该矩形对齐。 */
     val backspaceRectPx: Rect? = null,
     /** 回车键此刻承担「发送」动作时，右栏回车键面显示「发送」文字而不是回车图标。 */
     val enterIsSend: Boolean = false,
@@ -206,7 +205,7 @@ fun CandidatePage(
 ) {
     // 布局按父容器真实宽度自适应（悬浮卡片/键盘收窄/分屏的容器宽 ≠ 屏幕宽），
     // 不读屏幕方向：宽容器（横屏全屏）左右栏更紧凑，其余按竖屏形态
-    var pageOrigin by remember { mutableStateOf(Offset.Zero) }
+    var pageOrigin by remember { mutableStateOf<Offset?>(null) }
     BoxWithConstraints(modifier = modifier.onGloballyPositioned { pageOrigin = it.positionInRoot() }) {
         val isWide = maxWidth >= WIDE_CONTAINER_WIDTH
 
@@ -249,8 +248,24 @@ fun CandidatePage(
     // 左栏面板阴影：九键左栏面板带 crispShadow 底衬（主题开阴影时），展开页同参复刻，
     // 否则两处面板的背景色深不一致（键盘态有暗边、展开态纯平）
     val density = LocalDensity.current
-    // 页高（px）：右栏槽位按它判断删除键下方还剩多少空间
-    val pageHeightPx = with(density) { maxHeight.toPx() }
+    // 页高（px）：扣除底部留白后，与实际主区一致
+    val bottomPadding = if (isWide) 15.dp else state.bottomPaddingDp.dp
+    val pageHeightPx = (constraints.maxHeight - with(density) { bottomPadding.roundToPx() }).toFloat()
+    val pageWidthPx = constraints.maxWidth.toFloat()
+    val bsRect = state.backspaceRectPx
+    val origin = pageOrigin
+    val slots = if (bsRect != null && origin != null) {
+        CandidatePageRules.rightRailSlots(
+            deleteLeft = bsRect.left - origin.x,
+            deleteTop = bsRect.top - origin.y,
+            deleteWidth = bsRect.width,
+            deleteHeight = bsRect.height,
+            pageWidth = pageWidthPx,
+            pageHeight = pageHeightPx,
+            gap = with(density) { 4.dp.toPx() },
+            minKeyHeight = with(density) { 28.dp.toPx() },
+        )
+    } else emptyList()
     val railShadowModifier = remember(
         state.railShadowEnabled, state.railShadowElevationDp, state.railShadowRadiusDp,
         density, keyBg
@@ -508,7 +523,8 @@ fun CandidatePage(
             // 同公式浮点、顶从页顶起、底部留 leftRailBottomInsetDp、键各自内缩
             // keySpacing 并 weight 均分，展开/收起切换右栏轮廓不跳位；
             // 竖屏其余布局保持固定方块、垂直居中分布；宽容器/悬浮改为等分压缩
-            val compactRail = isWide || state.rightRailEqualSplit
+            val compactRail = isWide || state.rightRailEqualSplit ||
+                pageHeightPx < with(density) { 226.dp.toPx() }
             val t9RightRail = state.rightRailWidthDp > 0f
             val railKeyModifier = if (compactRail || t9RightRail)
                 Modifier
@@ -518,7 +534,7 @@ fun CandidatePage(
                     )
                     .weight(1f)
             else Modifier.size(46.dp)
-            if (state.backspaceRectPx != null) {
+            if (slots.isNotEmpty()) {
                 // 删除键改由页级覆盖层按主键盘退格键的实测矩形摆放（见页面底部 overlay），
                 // 这里只占位，保持中栏宽度与键盘态一致。
                 Spacer(Modifier.width(rightRailWidth))
@@ -603,18 +619,7 @@ fun CandidatePage(
             }
         }
 
-        val bsRect = state.backspaceRectPx
-        if (bsRect != null) {
-            // 删除键与主键盘退格键同位置：按实测矩形摆放，其余三键占剩余空间
-            val slots = CandidatePageRules.rightRailSlots(
-                deleteLeft = bsRect.left - pageOrigin.x,
-                deleteTop = bsRect.top - pageOrigin.y,
-                deleteWidth = bsRect.width,
-                deleteHeight = bsRect.height,
-                pageHeight = pageHeightPx,
-                gap = with(density) { 4.dp.toPx() },
-                minKeyHeight = with(density) { 28.dp.toPx() },
-            )
+        if (slots.isNotEmpty()) {
             Box(Modifier.fillMaxSize()) {
                 slots.forEach { slot ->
                     RailKey(
@@ -634,7 +639,7 @@ fun CandidatePage(
                         },
                         keyBg = keyBg,
                         modifier = Modifier
-                            .offset(
+                            .absoluteOffset(
                                 x = with(density) { slot.x.toDp() },
                                 y = with(density) { slot.y.toDp() },
                             )
@@ -683,11 +688,7 @@ fun CandidatePage(
         }
 
         // 底部留白
-        Spacer(
-            modifier = Modifier.height(
-                if (isWide) 15.dp else state.bottomPaddingDp.dp
-            )
-        )
+        Spacer(modifier = Modifier.height(bottomPadding))
     }
     }
 }
