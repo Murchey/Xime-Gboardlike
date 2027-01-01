@@ -1737,6 +1737,11 @@
     <string name="s_paile_abcde">ABCDE</string>
     <string name="s_paile_abcde_fu">a b c d e f g h i j …</string>
     <string name="s_yuyanyujianpan">语言与键盘</string>
+    <string name="s_group_keyboard_appearance">键盘外观</string>
+    <string name="s_group_keys_gestures">按键与手势</string>
+    <string name="s_group_layout_device">键盘布局与设备</string>
+    <string name="s_group_english_input">英文输入</string>
+    <string name="s_group_chinese_input">中文输入</string>
     <string name="s_waiguan">外观</string>
     <string name="s_anjian">按键</string>
     <string name="s_symbol_swipe_direction">划动输入数字和标点</string>

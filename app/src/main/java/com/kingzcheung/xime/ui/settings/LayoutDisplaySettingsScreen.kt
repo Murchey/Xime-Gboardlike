@@ -67,19 +67,19 @@ fun LayoutDisplaySettingsContent(
 ) {
     val context = LocalContext.current
     // 输入统计二级页
-    var showStats by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var showStats by remember { mutableStateOf(false) }
     if (showStats) {
         TypingStatsScreen(onBack = { showStats = false })
         return
     }
 
     // 声明式设置层：与 SettingsPreferences 共用同一份 SharedPreferences
-    val settingsStore = androidx.compose.runtime.remember(context) {
+    val settingsStore = remember(context) {
         com.kingzcheung.xime.settings.declarative.SharedPreferencesSettingsStore(
             SettingsPreferences.getPrefsPublic(context)
         )
     }
-    // 双拼开关的可见性依赖当前方案
+    // 方案专属开关的可见性依赖当前方案
     val layoutSpecsSchema = SettingsPreferences.getCurrentSchema(context)
     val traditionalScope = rememberCoroutineScope()
     var showTraditionalRedeployDialog by remember { mutableStateOf(false) }
@@ -97,7 +97,59 @@ fun LayoutDisplaySettingsContent(
             verticalArrangement = Arrangement.spacedBy(SettingsDimens.GroupGap)
         ) {
             item {
-                SettingsGroup(title = tr(R.string.s_anjian), content = {
+                SettingsGroup(title = tr(R.string.s_group_keyboard_appearance)) {
+                    var keyboardTextScale by remember {
+                        mutableStateOf(SettingsPreferences.getKeyboardTextScale(context).toFloat())
+                    }
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = tr(R.string.s_jianpanxianshizihao),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = tr(R.string.s_jianpanxianshizihao_fu),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        KeyboardTextSizeCard(
+                            textScalePercent = keyboardTextScale,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "${keyboardTextScale.toInt()}%",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Slider(
+                            value = keyboardTextScale,
+                            onValueChange = { keyboardTextScale = it },
+                            onValueChangeFinished = {
+                                SettingsPreferences.setKeyboardTextScale(
+                                    context,
+                                    keyboardTextScale.toInt()
+                                )
+                            },
+                            valueRange = 80f..130f,
+                            steps = 9
+                        )
+                    }
+                    DeclarativeSettingItems(
+                        specs = LayoutDisplaySettingsSpecs.keyboardAppearance,
+                        store = settingsStore,
+                    )
+                }
+            }
+
+            item {
+                SettingsGroup(title = tr(R.string.s_group_keys_gestures)) {
+                    DeclarativeSettingItems(
+                        specs = LayoutDisplaySettingsSpecs.keyHints,
+                        store = settingsStore,
+                    )
                     // 滑动输入：点条目在下方自然展开相关开关（不是侧边抽屉）
                     val chevronRotation by animateFloatAsState(
                         targetValue = if (glideExpanded) 90f else 0f,
@@ -150,97 +202,29 @@ fun LayoutDisplaySettingsContent(
                             )
                         }
                     }
+                }
+            }
+
+            item {
+                SettingsGroup(title = tr(R.string.s_group_layout_device)) {
                     DeclarativeSettingItems(
-                        specs = androidx.compose.runtime.remember(layoutSpecsSchema) {
-                            LayoutDisplaySettingsSpecs.keyboardLayout(layoutSpecsSchema)
-                        },
+                        specs = LayoutDisplaySettingsSpecs.layoutAndDevice,
                         store = settingsStore,
                         onChange = { spec, value ->
                             if (spec.key == SettingsPreferences.KEY_LANDSCAPE_AUTO_FLOAT_ENABLED && value is SettingValue.Flag) {
                                 SettingsPreferences.setLandscapeAutoFloatEnabled(context, value.value)
                             }
-                            if (spec.key == SettingsPreferences.KEY_WUBI_CHAINED_INPUT && value is SettingValue.Flag) {
-                                val appContext = context.applicationContext
-                                traditionalScope.launch {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        tr(R.string.s_traditional_redeploy_progress),
-                                        android.widget.Toast.LENGTH_SHORT,
-                                    ).show()
-                                    val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        runCatching {
-                                            com.kingzcheung.xime.settings.WubiChainedInputPatch
-                                                .applyAndDeploy(appContext, value.value)
-                                        }.getOrDefault(false)
-                                    }
-                                    android.widget.Toast.makeText(
-                                        appContext,
-                                        tr(
-                                            if (ok) R.string.s_bushuwancheng
-                                            else R.string.s_traditional_redeploy_failed
-                                        ),
-                                        android.widget.Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                            }
-                        },
-                        // 打开滑动输入时默认连带打开神经解码；之后仍可单独关闭神经解码
-                        linkedWrites = { spec, value ->
-                            if (spec.key == SettingsPreferences.KEY_GLIDE_TYPING &&
-                                value == SettingValue.Flag(true)
-                            ) {
-                                listOf(
-                                    SettingsPreferences.KEY_GLIDE_NEURAL to SettingValue.Flag(true)
-                                )
-                            } else {
-                                emptyList()
-                            }
                         },
                     )
-                })
+                }
             }
 
             item {
-                SettingsGroup(title = tr(R.string.s_waiguan)) {
-                    var keyboardTextScale by remember {
-                        mutableStateOf(SettingsPreferences.getKeyboardTextScale(context).toFloat())
-                    }
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = tr(R.string.s_jianpanxianshizihao),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = tr(R.string.s_jianpanxianshizihao_fu),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        KeyboardTextSizeCard(
-                            textScalePercent = keyboardTextScale,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "${keyboardTextScale.toInt()}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Slider(
-                            value = keyboardTextScale,
-                            onValueChange = { keyboardTextScale = it },
-                            onValueChangeFinished = {
-                                SettingsPreferences.setKeyboardTextScale(
-                                    context,
-                                    keyboardTextScale.toInt()
-                                )
-                            },
-                            valueRange = 80f..130f,
-                            steps = 9
-                        )
-                    }
+                SettingsGroup(title = tr(R.string.s_dibugongjulan)) {
+                    DeclarativeSettingItems(
+                        specs = LayoutDisplaySettingsSpecs.bottomBar,
+                        store = settingsStore,
+                    )
                 }
             }
 
@@ -408,31 +392,22 @@ fun LayoutDisplaySettingsContent(
                             }
                         )
                     }
+                    DeclarativeSettingItems(
+                        specs = LayoutDisplaySettingsSpecs.inputBehavior,
+                        store = settingsStore,
+                    )
+                }
+            }
 
-                    var englishAutoCapitalize by remember {
-                        mutableStateOf(SettingsPreferences.isEnglishAutoCapitalizeEnabled(context))
-                    }
+            item {
+                SettingsGroup(title = tr(R.string.s_group_english_input)) {
                     DeclarativeSettingItems(
                         specs = LayoutDisplaySettingsSpecs.englishInput,
                         store = settingsStore,
                     )
-                    DeclarativeSettingItems(
-                        specs = androidx.compose.runtime.remember(context) {
-                            LayoutDisplaySettingsSpecs.traditionalChinese(context.applicationContext)
-                        },
-                        store = settingsStore,
-                        onChange = { spec, _ ->
-                            if (spec.key == SettingsPreferences.KEY_TRADITIONAL_VARIANT ||
-                                spec.key == SettingsPreferences.KEY_TRADITIONAL_FORCE_REPLACE
-                            ) {
-                                val appContext = context.applicationContext
-                                traditionalScope.launch(Dispatchers.IO) {
-                                    com.kingzcheung.xime.rime.TraditionalVariantManager.syncAll(appContext)
-                                }
-                                showTraditionalRedeployDialog = true
-                            }
-                        },
-                    )
+                    var englishAutoCapitalize by remember {
+                        mutableStateOf(SettingsPreferences.isEnglishAutoCapitalizeEnabled(context))
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -465,188 +440,226 @@ fun LayoutDisplaySettingsContent(
             }
 
             item {
+                SettingsGroup(title = tr(R.string.s_group_chinese_input)) {
+                    DeclarativeSettingItems(
+                        specs = remember(context.applicationContext) {
+                            LayoutDisplaySettingsSpecs.traditionalChinese(context.applicationContext)
+                        },
+                        store = settingsStore,
+                        onChange = { spec, _ ->
+                            if (spec.key == SettingsPreferences.KEY_TRADITIONAL_VARIANT ||
+                                spec.key == SettingsPreferences.KEY_TRADITIONAL_FORCE_REPLACE
+                            ) {
+                                val appContext = context.applicationContext
+                                traditionalScope.launch(Dispatchers.IO) {
+                                    com.kingzcheung.xime.rime.TraditionalVariantManager.syncAll(appContext)
+                                }
+                                showTraditionalRedeployDialog = true
+                            }
+                        },
+                    )
+                    DeclarativeSettingItems(
+                        specs = remember(layoutSpecsSchema) {
+                            LayoutDisplaySettingsSpecs.schemeSpecific(layoutSpecsSchema)
+                        },
+                        store = settingsStore,
+                        onChange = { spec, value ->
+                            if (spec.key == SettingsPreferences.KEY_WUBI_CHAINED_INPUT && value is SettingValue.Flag) {
+                                val appContext = context.applicationContext
+                                traditionalScope.launch {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        tr(R.string.s_traditional_redeploy_progress),
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                    val ok = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            com.kingzcheung.xime.settings.WubiChainedInputPatch
+                                                .applyAndDeploy(appContext, value.value)
+                                        }.getOrDefault(false)
+                                    }
+                                    android.widget.Toast.makeText(
+                                        appContext,
+                                        tr(
+                                            if (ok) R.string.s_bushuwancheng
+                                            else R.string.s_traditional_redeploy_failed
+                                        ),
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+
+            item {
                 SettingsGroup(title = tr(R.string.s_houxuanci), content = {
                     // 整栏作为一个内容块，避免 SettingsGroup 在标题、预览卡与滑杆之间画分隔线。
                     Column(modifier = Modifier.fillMaxWidth()) {
-                    DeclarativeSettingItems(
-                        specs = LayoutDisplaySettingsSpecs.candidateDisplay,
-                        store = settingsStore,
-                    )
-                    val candidateTextSizePref = SettingsPreferences.getCandidateTextSize(context)
-                    var candidateTextSize by remember(candidateTextSizePref) {
-                        mutableStateOf(candidateTextSizePref.toFloat())
-                    }
+                        DeclarativeSettingItems(
+                            specs = LayoutDisplaySettingsSpecs.candidateDisplay,
+                            store = settingsStore,
+                        )
+                        val candidateTextSizePref = SettingsPreferences.getCandidateTextSize(context)
+                        var candidateTextSize by remember(candidateTextSizePref) {
+                            mutableStateOf(candidateTextSizePref.toFloat())
+                        }
 
-                    Column(
-                        modifier = Modifier.padding(16.dp)
-                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp)
+                        ) {
+                            Text(
+                                text = tr(R.string.s_houxuanzidaxiao),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            CandidateTextSizeCard(
+                                candidateTextSize = candidateTextSize,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Slider(
+                                value = candidateTextSize,
+                                onValueChange = { candidateTextSize = it },
+                                onValueChangeFinished = {
+                                    SettingsPreferences.setCandidateTextSize(context, candidateTextSize.toInt())
+                                },
+                                valueRange = 12f..22f,
+                                steps = 9
+                            )
+                        }
+
+                        var showComments by remember {
+                            mutableStateOf(SettingsPreferences.showCandidateComments(context))
+                        }
+
                         Text(
-                            text = tr(R.string.s_houxuanzidaxiao),
+                            text = tr(R.string.s_bianmazhushi),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        CandidateTextSizeCard(
-                            candidateTextSize = candidateTextSize,
-                            modifier = Modifier.fillMaxWidth()
+                        Text(
+                            text = tr(R.string.s_zaihouxuancipangxianshiduiying_de529),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Slider(
-                            value = candidateTextSize,
-                            onValueChange = { candidateTextSize = it },
-                            onValueChangeFinished = {
-                                SettingsPreferences.setCandidateTextSize(context, candidateTextSize.toInt())
-                            },
-                            valueRange = 12f..22f,
-                            steps = 9
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(100.dp)
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CommentDisplayCard(
+                                title = tr(R.string.s_xianshi),
+                                isSelected = showComments,
+                                showComment = true,
+                                onClick = {
+                                    showComments = true
+                                    SettingsPreferences.setShowCandidateComments(context, true)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            CommentDisplayCard(
+                                title = tr(R.string.s_yincang),
+                                isSelected = !showComments,
+                                showComment = false,
+                                onClick = {
+                                    showComments = false
+                                    SettingsPreferences.setShowCandidateComments(context, false)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        var inputTextLocation by remember {
+                            mutableStateOf(SettingsPreferences.getInputTextLocation(context))
+                        }
+
+                        Text(
+                            text = tr(R.string.s_bianmaxianshi),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
                         )
-                    }
-
-
-                    var showComments by remember {
-                        mutableStateOf(SettingsPreferences.showCandidateComments(context))
-                    }
-
-                    Text(
-                        text = tr(R.string.s_bianmazhushi),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
-                    )
-                    Text(
-                        text = tr(R.string.s_zaihouxuancipangxianshiduiying_de529),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(100.dp)
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CommentDisplayCard(
-                            title = tr(R.string.s_xianshi),
-                            isSelected = showComments,
-                            showComment = true,
-                            onClick = {
-                                showComments = true
-                                SettingsPreferences.setShowCandidateComments(context, true)
-                            },
-                            modifier = Modifier.weight(1f)
+                        Text(
+                            text = tr(R.string.s_xuanzeshurubianmadexianshiweizhi),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
                         )
-                        CommentDisplayCard(
-                            title = tr(R.string.s_yincang),
-                            isSelected = !showComments,
-                            showComment = false,
-                            onClick = {
-                                showComments = false
-                                SettingsPreferences.setShowCandidateComments(context, false)
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
 
-                    DeclarativeSettingItems(
-                        specs = LayoutDisplaySettingsSpecs.candidateComments,
-                        store = settingsStore,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(150.dp)
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CodeDisplayCard(
+                                title = tr(R.string.s_xianshizaishurukuang),
+                                isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_INPUT_BOX,
+                                showCodeInInputBox = true,
+                                onClick = {
+                                    inputTextLocation = SettingsPreferences.INPUT_TEXT_INPUT_BOX
+                                    SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_INPUT_BOX)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            CodeDisplayCard(
+                                title = tr(R.string.s_xianshizaihouxuanlan),
+                                isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR,
+                                showCodeInInputBox = false,
+                                onClick = {
+                                    inputTextLocation = SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR
+                                    SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
 
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                    var inputTextLocation by remember {
-                        mutableStateOf(SettingsPreferences.getInputTextLocation(context))
-                    }
-
-                    Text(
-                        text = tr(R.string.s_bianmaxianshi),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
-                    )
-                    Text(
-                        text = tr(R.string.s_xuanzeshurubianmadexianshiweizhi),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 16.dp, bottom = 12.dp)
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(150.dp)
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CodeDisplayCard(
-                            title = tr(R.string.s_xianshizaishurukuang),
-                            isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_INPUT_BOX,
-                            showCodeInInputBox = true,
-                            onClick = {
-                                inputTextLocation = SettingsPreferences.INPUT_TEXT_INPUT_BOX
-                                SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_INPUT_BOX)
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        CodeDisplayCard(
-                            title = tr(R.string.s_xianshizaihouxuanlan),
-                            isSelected = inputTextLocation == SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR,
-                            showCodeInInputBox = false,
-                            onClick = {
-                                inputTextLocation = SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR
-                                SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_CANDIDATE_BAR)
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-
-                    // 立即生效：拖动结束改方案配置并重建 Schema（与会话启动同一条路径）
-                    val pageSizeScope = rememberCoroutineScope()
-                    DeclarativeSettingItems(
-                        specs = LayoutDisplaySettingsSpecs.pageSize,
-                        store = settingsStore,
-                        onChangeFinished = { _, value ->
-                            val size = (value as SettingValue.Number).value
-                            pageSizeScope.launch(Dispatchers.IO) {
-                                if (RimeEngine.isInitialized()) {
-                                    RimeEngine.getInstance().setPageSize(
-                                        SettingsPreferences.getCurrentSchema(context), size
-                                    )
+                        // 立即生效：拖动结束改方案配置并重建 Schema（与会话启动同一条路径）
+                        val pageSizeScope = rememberCoroutineScope()
+                        DeclarativeSettingItems(
+                            specs = LayoutDisplaySettingsSpecs.pageSize,
+                            store = settingsStore,
+                            onChangeFinished = { _, value ->
+                                val size = (value as SettingValue.Number).value
+                                pageSizeScope.launch(Dispatchers.IO) {
+                                    if (RimeEngine.isInitialized()) {
+                                        RimeEngine.getInstance().setPageSize(
+                                            SettingsPreferences.getCurrentSchema(context), size
+                                        )
+                                    }
                                 }
                             }
-                        }
-                    )
-                    Text(
-                        text = tr(R.string.s_xiugaihouxudaofanganshezhizhon_603c8),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-                    )
+                        )
+                        Text(
+                            text = tr(R.string.s_xiugaihouxudaofanganshezhizhon_603c8),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                        )
+
+                        DeclarativeSettingItems(
+                            specs = LayoutDisplaySettingsSpecs.expandedLayout,
+                            store = settingsStore,
+                        )
+                        DeclarativeSettingItems(
+                            specs = LayoutDisplaySettingsSpecs.candidateComments,
+                            store = settingsStore,
+                        )
                     }
-                })
-            }
-            item {
-                SettingsGroup(title = tr(R.string.s_zhanakaiye_buju), content = {
-                    DeclarativeSettingItems(
-                        specs = LayoutDisplaySettingsSpecs.expandedLayout,
-                        store = settingsStore,
-                    )
-                })
-            }
-            item {
-                SettingsGroup(title = tr(R.string.s_shurukuangshipei), content = {
-                    DeclarativeSettingItems(
-                        specs = LayoutDisplaySettingsSpecs.inputField,
-                        store = settingsStore,
-                    )
                 })
             }
         }

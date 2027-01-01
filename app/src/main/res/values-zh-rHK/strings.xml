@@ -1102,6 +1102,11 @@
     <string name="s_changganqipao_shuoming">按住按鍵多久後彈出長按候選氣泡，預設 250ms。</string>
     <string name="s_yincanganjianzifu">隱藏按鍵字元</string>
     <string name="s_yincanganjianzifu_fu">隱藏字母/數字鍵面文字，功能鍵圖示與候選欄不受影響。</string>
+    <string name="s_group_keyboard_appearance">鍵盤外觀</string>
+    <string name="s_group_keys_gestures">按鍵與手勢</string>
+    <string name="s_group_layout_device">鍵盤佈局與裝置</string>
+    <string name="s_group_english_input">英文輸入</string>
+    <string name="s_group_chinese_input">中文輸入</string>
     <string name="s_anjianfuhaotishi">按鍵上方符號提示</string>
     <string name="s_anjianfuhaotishi_fu">統一選擇鍵面角標提示的顯示範圍；手勢與長按功能不受影響。</string>
     <string name="s_anjianfuhaotishi_quanbu">全部顯示</string>
