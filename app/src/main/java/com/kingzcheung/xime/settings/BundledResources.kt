@@ -7,12 +7,14 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 
 /**
- * 随 APK 分发的资源（内置旧版语法模型 .gram + 手写模型 ochwpro）的版本化落盘。
+ * 随 APK 分发的资源（内置旧版语法模型 .gram）的版本化落盘。
  *
  * 旧机制只看「文件在不在」，所以升级 APK 后用户仍用着上一版资源。这里改成按版本覆盖：
  * - 资产内容一变就把 [VERSION] 加 1；
  * - 目标文件缺失，或内容仍是我们上次装进去的那一份（hash 对得上）→ 用新资产覆盖；
  * - 内容已被用户替换（导入过自己的模型/语法模型）→ 不动，尊重用户。
+ *
+ * 手写模型与联想模型体积较大，不再随包分发；手写模型在需要时由模型市场下载。
  */
 object BundledResources {
     private const val TAG = "BundledResources"
@@ -23,27 +25,18 @@ object BundledResources {
     /** 资源版本。改动 [items] 里任何一个资产文件的内容时都必须 +1。 */
     const val VERSION = 7
 
-    /** 手写模型 id（与 HandwritingEngine / ModelImportCatalog 一致）。 */
-    private const val HANDWRITING_MODEL_ID = "ochwpro"
-
     /**
      * 随包资源清单：资产路径 → 运行时目标文件。
      *
      * - 语法模型：`assets/gram/XimeGboard.gram.xz` → rime 目录（透明解压）；沿用旧版 gram，不随包神经重排权重。
-     * - 手写模型：`assets/models/ochwpro/` → `files/models/ochwpro/`。MNN 权重只有 2.2MB，
-     *   随包分发后首次安装即可用，不用再让用户自己去下载（否则手写方案点进去是空白画板）；
-     * - 联想模型仍不随包（体积 23MB+），需自行下载/导入。
+     * - 手写模型与联想模型不随包，用户需要时在模型市场下载或自行导入。
      *
      * 资产缺失时 [install] 会安静跳过（见 [assetExists]），不影响其它资源。
      */
     private fun items(context: Context): List<Pair<String, File>> {
         val rimeDir = SchemaManager.getRimeDir(context)
-        val handwritingDir = com.kingzcheung.xime.model.ModelStorage.getModelDir(context, HANDWRITING_MODEL_ID)
         return listOf(
             GramBundledModel.ASSET_PATH to File(rimeDir, GramBundledModel.FILE_NAME),
-            "models/$HANDWRITING_MODEL_ID/ochwpro.mnn" to
-                File(handwritingDir, com.kingzcheung.xime.model.ModelStorage.HANDWRITING_MODEL_FILE),
-            "models/$HANDWRITING_MODEL_ID/char_index.json" to File(handwritingDir, "char_index.json"),
         )
     }
 

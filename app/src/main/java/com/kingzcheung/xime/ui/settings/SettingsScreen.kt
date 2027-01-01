@@ -25,6 +25,7 @@ fun SettingsScreen(
     val startDestination = if (initialRoute == "manage_dict") SettingsRoutes.Dictionary
     else if (initialRoute == "schema") SettingsRoutes.Schema
     else if (initialRoute == "plugins") SettingsRoutes.Plugins
+    else if (initialRoute == "model_management") SettingsRoutes.MarketModel
     else SettingsRoutes.Main
 
     LaunchedEffect(initialPluginId) {

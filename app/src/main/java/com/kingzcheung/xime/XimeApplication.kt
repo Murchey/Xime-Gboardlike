@@ -241,7 +241,7 @@ class XimeApplication : Application(), ImageLoaderFactory {
                 val engine = RimeEngine.getInstance()
                 engine.initialize(userDataDir, sharedDataDir)
 
-                // 随包资源（旧版语法模型 + 手写模型）按版本覆盖：升级 APK 后新资产自动生效，
+                // 随包资源（旧版语法模型）按版本覆盖：升级 APK 后新资产自动生效，
                 // 用户自己导入过的文件不覆盖；沿用旧版 gram，神经重排仍默认关闭。
                 com.kingzcheung.xime.settings.BundledResources.install(this@XimeApplication)
                 // 实验候选重排：仅在功能启用且槽位文件齐全时后台加载 MNN，不阻塞首帧。
