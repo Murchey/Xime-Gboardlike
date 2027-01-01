@@ -139,6 +139,8 @@ Current state, **v1.3.5**:
 
 ## Grammar model (gram)
 
+The **Pinyin preceding-text experiment** is off by default, independently of the bundled grammar model. See the [input pipeline](docs/pinyin-rerank-input-chain.md) and [phase-one test results](docs/pinyin-rank-phase1.md) (in Chinese).
+
 **Upstream Xime does not include this design.** Its intelligent prediction works at the **application layer**: an MNN association model plus a self-learned bigram/trigram cache of your own typing (persisted as JSON), fused to re-rank association candidates — a `.gram` file there is only treated as a generic binary in its file manager. This fork adds a complete **Rime engine-layer** grammar model (librime-octagram `*.gram`) pipeline on top of that:
 
 | | Upstream Xime | This fork |
@@ -278,10 +280,12 @@ SDK levels: compileSdk 37.2 · targetSdk 35 · minSdk 28.
 
 ## Contributing
 
+See the [external PR standard](docs/external-pr-standard.md) (Chinese) for required evidence, the PR template and reviewer checklist.
+
 Contributions welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting a PR.
 
 Core rules:
-- **File an Issue first** — All changes require a prior discussion via an Issue
+- **Discuss scope first** — Open an Issue and reach agreement before adding or changing features or refactoring. An Issue is also recommended for bug fixes.
 - **Minimal changes** — PRs must contain only the minimum changes needed
 - **GPG signing** — All commits must be GPG-signed
 

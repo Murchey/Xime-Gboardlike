@@ -128,6 +128,8 @@
 
 ## 语法模型（gram）
 
+**拼音前文排序默认关闭**，与内置语法模型的启用状态相互独立。了解[重排输入链路](docs/pinyin-rerank-input-chain.md)及[第一阶段验证结果](docs/pinyin-rank-phase1.md)。
+
 **上游 Xime 没有这套设计。** 上游的智能预测工作在**应用层**：MNN 联想模型 + 用户输入自学习的二元/三元组缓存（JSON 持久化），融合后对联想词排序——`.gram` 在上游只是文件管理器里的普通二进制文件。本分支在其之上增加了一条完整的 **Rime 引擎层**语法模型（librime-octagram `*.gram`）链路：
 
 | | 上游 Xime | 本分支 |
@@ -266,10 +268,12 @@ SDK 档位：compileSdk 37.2 · targetSdk 35 · minSdk 28。
 
 ## 贡献
 
+提交前请对照[外部 PR 标准](docs/external-pr-standard.md)准备自测证据，文中附有 PR 描述模板和维护者审阅清单。
+
 欢迎贡献！在提交 PR 之前，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 了解贡献流程。
 
 核心规则：
-- **先提 Issue** — 所有改动必须先创建 Issue 讨论
+- **先提 Issue** — 新增、修改功能或重构须先提 Issue 并达成共识，修复 Bug 也建议先提 Issue。
 - **最小修改** — PR 只包含所需的最小改动
 - **GPG 签名** — 所有 commit 必须 GPG 签名
 
