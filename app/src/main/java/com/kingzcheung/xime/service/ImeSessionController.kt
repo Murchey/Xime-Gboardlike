@@ -525,10 +525,14 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         val candidates = candState.candidates
 
         if (candidates.isNotEmpty()) {
+            val codes = service.keyRouter.candidateCorrectionCodes(0)
             if (service.rimeEngine.selectCandidate(0)) {
                 val committedText = service.rimeEngine.commit()
                 if (committedText.isNotEmpty()) {
                     withContext(Dispatchers.Main) {
+                        service.keyRouter.recordCandidatePick(0,
+                            com.kingzcheung.xime.rime.RimeCandidate(candidates.first(),
+                                candState.candidateComments.firstOrNull().orEmpty()), codes)
                         service.commitText(committedText)
                     }
                 }

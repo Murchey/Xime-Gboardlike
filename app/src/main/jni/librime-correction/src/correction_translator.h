@@ -19,6 +19,7 @@
 #include <array>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <rime/gear/translator_commons.h>
@@ -28,6 +29,22 @@
 #include <rime/dict/user_dictionary.h>
 
 namespace rime {
+
+// 与候选一起保留真实修正码，仅供选中时生成本地聚合统计。
+class CorrectionCandidate : public SimpleCandidate {
+ public:
+  CorrectionCandidate(size_t start, size_t end, const string& text,
+                      string typed_code, string corrected_code)
+      : SimpleCandidate("correction", start, end, text, "纠错"),
+        typed_code_(std::move(typed_code)),
+        corrected_code_(std::move(corrected_code)) {}
+  const string& typed_code() const { return typed_code_; }
+  const string& corrected_code() const { return corrected_code_; }
+
+ private:
+  string typed_code_;
+  string corrected_code_;
+};
 
 // 一次字母按键的几何信息（Kotlin 侧 KeyButton 采集）
 struct TapInfo {

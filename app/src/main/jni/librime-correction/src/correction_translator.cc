@@ -708,8 +708,8 @@ an<Translation> CorrectionTranslator::Query(const string& input,
     for (const auto& e : lk.entries) {
       if (!e || e->text.empty() || !seen.insert(e->text).second)
         continue;
-      auto cand = New<SimpleCandidate>("correction", segment.start,
-                                       segment.end, e->text, "纠错");
+      auto cand = New<CorrectionCandidate>(segment.start, segment.end,
+                                           e->text, code, corrected);
       cand->set_quality(cand_quality);
       translation->Append(cand);
       ++produced;

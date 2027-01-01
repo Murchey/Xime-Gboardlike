@@ -46,6 +46,19 @@ class TypingStatsBackupRestoreTest {
     }
 
     @Test
+    fun `correction only cumulative backup remains restorable`() {
+        val filesDir = tempDir.newFolder("files")
+        val data = TypingStatsData()
+        data.recordPick(0, 0, "纠错", "upwh", "ypwh")
+        data.prune(TypingStatsData.KEEP_DAYS + 1)
+        assertTrue(data.days.isEmpty())
+        assertTrue(TypingStats.restoreFromBackup(filesDir, data.encode()))
+        val restored = TypingStatsData.decode(target(filesDir).readText())
+        assertEquals(1L, restored.total[TypingStatsData.Day.CORRECTIONS])
+        assertEquals(1L, restored.wrongPairs.sum())
+    }
+
+    @Test
     fun `legacy stats without newer columns still restores`() {
         val filesDir = tempDir.newFolder("files")
         val legacy = "v=1\ntotal=8\nd3=8\n"

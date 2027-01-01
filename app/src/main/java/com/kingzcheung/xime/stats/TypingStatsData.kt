@@ -79,7 +79,7 @@ class TypingStatsData {
     }
 
     /** 纠错类型，和 CorrectionMark 对应。 */
-    enum class Fix(val label: String) { REPLACE("错键"), MISSING("漏键"), EXTRA("多键"), SWAP("颠倒") }
+    enum class Fix(val label: String) { REPLACE("错键"), MISSING("漏键"), EXTRA("多键"), SWAP("颠倒"), UNKNOWN("未分类") }
 
     val days = HashMap<Int, LongArray>()
     val total = LongArray(Day.SIZE)
@@ -109,41 +109,74 @@ class TypingStatsData {
     /**
      * 点选了第 [index] 个候选。
      *
-     * [correction] 是该候选的纠错标记（非空表示这是自动纠错候选）：
-     * 记一次「自动纠错」，并按当前位置的字母差异归类到 [Fix]。
-     * 内置纠错只做「单字母替换」，因此归一为 [Fix.REPLACE]；
-     * 若 [typedCode]/[intendedCode] 长度一致且只差一个字母，顺便计入「想按 x 按成 y」。
+     * [correction] 必须恰为“纠错”，普通编码注释只计候选选择。
+     * 记一次「自动纠错」，并按「键入串 vs 应得串」的差异归类到 [Fix]，规则见 [classifyFix]；
+     * 若 [typedCode]/[intendedCode] 是等长字母串，分别记录每个不匹配的字母对。
      */
     fun recordPick(dayIndex: Int, index: Int, correction: String, typedCode: String = "", intendedCode: String = "") {
         add(dayIndex, Day.PICKS, 1)
         if (index == 0) add(dayIndex, Day.FIRST_PICKS, 1)
-        if (correction.isEmpty()) return
+        if (correction != "纠错") return
         add(dayIndex, Day.CORRECTIONS, 1)
+        if (typedCode.isEmpty() || intendedCode.isEmpty() || typedCode == intendedCode ||
+            typedCode.any { it !in 'a'..'z' } || intendedCode.any { it !in 'a'..'z' }
+        ) {
+            fixes[Fix.UNKNOWN.ordinal]++
+            return
+        }
         fixes[classifyFix(typedCode, intendedCode).ordinal]++
-        val pair = wrongPairIndex(typedCode, intendedCode)
-        if (pair >= 0) wrongPairs[pair]++
+        if (typedCode.length == intendedCode.length) {
+            for (i in typedCode.indices) {
+                if (typedCode[i] != intendedCode[i]) {
+                    wrongPairs[(typedCode[i] - 'a') * 26 + (intendedCode[i] - 'a')]++
+                }
+            }
+        }
     }
 
     /**
      * 按「键入串 vs 应得串」判定纠错类型。纯函数。
      *
-     * 只支持等长单字母替换（内置 correction_translator 的能力边界）；
-     * 无法判定时归到 [Fix.REPLACE]，不丢计数。
+     * 等长时只认单字母替换（[Fix.REPLACE]）和相邻字母互换（[Fix.SWAP]）；
+     * 长度差一个字符时逐字符校验：少一个且能插入还原为 [Fix.MISSING]，
+     * 多一个且能删除还原为 [Fix.EXTRA]。其余情况（相同串、空串、多处差异、
+     * 长度差一个但内容对不上、长度差两个以上）一律归到 [Fix.REPLACE]，不丢计数。
      */
     fun classifyFix(typed: String, intended: String): Fix {
-        if (typed.isEmpty() || intended.isEmpty()) return Fix.REPLACE
-        if (typed == intended) return Fix.REPLACE
-        if (typed.length != intended.length) return Fix.REPLACE
-        val diffs = typed.indices.filter { typed[it] != intended[it] }
-        return when (diffs.size) {
-            1 -> Fix.REPLACE
-            2 -> {
-                val (a, b) = diffs
-                if (b == a + 1 && typed[a] == intended[b] && typed[b] == intended[a]) Fix.SWAP
-                else Fix.REPLACE
+        if (typed.isEmpty() || intended.isEmpty() || typed == intended) return Fix.REPLACE
+        if (typed.length == intended.length) {
+            val diffs = typed.indices.filter { typed[it] != intended[it] }
+            return when (diffs.size) {
+                1 -> Fix.REPLACE
+                2 -> {
+                    val (a, b) = diffs
+                    if (b == a + 1 && typed[a] == intended[b] && typed[b] == intended[a]) Fix.SWAP
+                    else Fix.REPLACE
+                }
+                else -> Fix.REPLACE
             }
-            else -> Fix.REPLACE
         }
+        if (typed.length + 1 == intended.length) {
+            // 少一个字符：跳过 intended 的多余字符后能逐字还原成 typed，才算漏键
+            return if (canRestoreByDroppingOne(intended, typed)) Fix.MISSING else Fix.REPLACE
+        }
+        if (typed.length == intended.length + 1) {
+            // 多一个字符：跳过 typed 的多余字符后能逐字还原成 intended，才算多键
+            return if (canRestoreByDroppingOne(typed, intended)) Fix.EXTRA else Fix.REPLACE
+        }
+        return Fix.REPLACE
+    }
+
+    /** [longer] 恰好比 [shorter] 多一个字符，且删掉其中一个字符就能得到 [shorter]。纯函数。 */
+    private fun canRestoreByDroppingOne(longer: String, shorter: String): Boolean {
+        if (longer.length != shorter.length + 1) return false
+        // 多出的那个字符只可能在第一个不同处；跳过它后余下必须逐字相同
+        var firstDiff = 0
+        while (firstDiff < shorter.length && longer[firstDiff] == shorter[firstDiff]) firstDiff++
+        for (i in firstDiff until shorter.length) {
+            if (longer[i + 1] != shorter[i]) return false
+        }
+        return true
     }
 
     /** 「想按 intended 按成 typed」的扁平下标；无法判定返回 -1。纯函数。 */
@@ -176,7 +209,8 @@ class TypingStatsData {
 
     private fun letter(c: Char): Int = (c.lowercaseChar() - 'a').takeIf { it in 0..25 } ?: -1
 
-    fun isEmpty(): Boolean = total.all { it == 0L }
+    fun isEmpty(): Boolean = total.all { it == 0L } && fixes.all { it == 0L } &&
+        wrongPairs.all { it == 0L } && combos.isEmpty()
 
     /** 把 [other] 的计数加进来（读盘得到的旧数据 + 读盘前已经记下的新计数）。 */
     fun plus(other: TypingStatsData): TypingStatsData {

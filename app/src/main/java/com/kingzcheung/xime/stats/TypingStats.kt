@@ -52,7 +52,7 @@ object TypingStats {
     private fun prefs(context: Context) =
         com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context)
 
-    private fun recording(): Boolean =
+    internal fun recording(): Boolean =
         enabled && appContext?.let { !PrivacyInput.isEnabled(it) } == true
 
     /** 屏幕键盘按下一个键（含删除键）。 */
@@ -131,20 +131,14 @@ object TypingStats {
      * 点选了第 [index] 个候选。
      *
      * [correction] 是该候选的纠错标记（没纠错为空）；[typedCode] 是本次键入串，
-     * [word] 是上屏的词——纠错统计靠"键入串 vs 词的规范编码"判断错的是哪个字母。
+     * [intendedCode] 来自被选原生候选的真实修正码，缺失时只计纠错总数。
      */
-    fun onCandidatePicked(index: Int, correction: String, typedCode: String = "", word: String = "") {
+    fun onCandidatePicked(index: Int, correction: String, typedCode: String = "", intendedCode: String = "") {
         if (!recording()) return
         val today = today()
-        // 只有确实是纠错候选时才去反查规范编码（要读引擎，不能每点一次都付这个代价）
-        val intended = if (correction.isEmpty() || word.isEmpty()) "" else
-            runCatching {
-                com.kingzcheung.xime.rime.RimeEngine.getInstance().lookupText(word)
-                    .replace(" ", "")
-                    .lowercase()
-            }.getOrDefault("")
         synchronized(lock) {
-            data.recordPick(today, index, correction, typedCode.lowercase(), intended)
+            data.recordPick(today, index, correction, typedCode.lowercase(java.util.Locale.ROOT),
+                intendedCode.lowercase(java.util.Locale.ROOT))
             pendingPicks++
             if (index == 0) pendingFirstPicks++
             dirty = true
@@ -256,10 +250,10 @@ object TypingStats {
         return ok
     }
 
-    /** 只有能解析出至少一天或累计字数的文本才允许覆盖现有统计。 */
+    /** 允许只含累计按键或选词统计的备份，空白或全零文件不得覆盖已有数据。 */
     private fun isUsableBackupText(text: String): Boolean {
         val parsed = runCatching { TypingStatsData.decode(text) }.getOrNull() ?: return false
-        return parsed.days.isNotEmpty() || parsed.total[Day.CHARS] != 0L
+        return !parsed.isEmpty() || parsed.days.values.any { counts -> counts.any { it > 0 } }
     }
 
     private fun writeTextAtomic(target: File, text: String): Boolean = runCatching {
@@ -387,12 +381,14 @@ object TypingStats {
             data.prune(today())
             generation to data.encode()
         }
-        val target = file() ?: return
+        val target = file()
         synchronized(fileLock) {
             // 快照生成后若被恢复/导入替换，旧内存数据不得再写回磁盘。
             if (synchronized(lock) { generation } != snapshot.first) return
             // 先写临时文件再改名，写到一半断电也不会把旧统计弄坏。
-            writeTextAtomic(target, snapshot.second)
+            if (target == null || !writeTextAtomic(target, snapshot.second)) {
+                synchronized(lock) { if (generation == snapshot.first) dirty = true }
+            }
         }
     }
 }

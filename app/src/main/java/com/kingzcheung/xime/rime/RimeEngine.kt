@@ -435,6 +435,15 @@ class RimeEngine {
         }
     }
 
+    /** 选取前读取真实纠错码；null 表示当前候选不是原生纠错词条。 */
+    internal fun getCandidateCorrectionCodes(index: Int, global: Boolean = false): Pair<String, String>? = tryLocked<Pair<String, String>?>(null) {
+        if (!isInitialized || index < 0 || !nativeHasSession()) return@tryLocked null
+        val codes = nativeGetCandidateCorrectionCode(index, global).orEmpty()
+        val separator = codes.indexOf(' ')
+        if (separator <= 0 || separator == codes.lastIndex) null
+        else codes.substring(0, separator) to codes.substring(separator + 1)
+    }
+
     fun selectCandidate(index: Int): Boolean {
         return tryLocked(false) {
             if (!nativeHasSession()) return@tryLocked false
@@ -972,6 +981,7 @@ class RimeEngine {
     private external fun nativeGetInput(): String?
     private external fun nativeGetComposition(): RimeComposition
     private external fun nativeSelectCandidate(index: Int): Boolean
+    private external fun nativeGetCandidateCorrectionCode(index: Int, global: Boolean): String?
     private external fun nativeSelectCandidateByGlobalIndex(index: Int): Boolean
     private external fun nativeDeleteCandidateOnCurrentPage(index: Int): Boolean
     private external fun nativeDeleteCandidateByGlobalIndex(index: Int): Boolean

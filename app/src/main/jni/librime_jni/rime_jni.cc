@@ -24,6 +24,7 @@
 #include "t9_patch_utils.h"
 #include "t9_digit_userdict.h"
 #include "t9_fallback_preedit.h"
+#include "correction_translator.h"
 #include <jni.h>
 #include <android/log.h>
 #include <memory>
@@ -729,6 +730,29 @@ public:
             }
             rime->free_context(&context);
         }
+    }
+
+    std::string getCandidateCorrectionCode(int index, bool global)
+    {
+        if (!rime || !session_id_ || index < 0) return {};
+        auto session = rime::Service::instance().GetSession(session_id_);
+        if (!session || !session->context()->HasMenu()) return {};
+        auto& composition = session->context()->composition();
+        if (composition.empty()) return {};
+        auto& segment = composition.back();
+        if (!segment.menu) return {};
+        size_t candidate_index = static_cast<size_t>(index);
+        if (!global) {
+            const auto* schema = session->schema();
+            const int size = schema ? schema->page_size() : 0;
+            if (size <= 0 || index >= size) return {};
+            candidate_index += (segment.selected_index / size) * size;
+        }
+        auto candidate = segment.menu->GetCandidateAt(candidate_index);
+        if (!candidate) return {};
+        auto genuine = rime::Candidate::GetGenuineCandidate(candidate);
+        auto corrected = genuine ? dynamic_cast<rime::CorrectionCandidate*>(genuine.get()) : nullptr;
+        return corrected ? corrected->typed_code() + " " + corrected->corrected_code() : std::string();
     }
 
     bool selectCandidate(int index)
@@ -2232,6 +2256,14 @@ extern "C"
         jobject thiz)
     {
         return env->NewStringUTF(Rime::Instance().getInput());
+    }
+
+    JNIEXPORT jstring JNICALL
+    Java_com_kingzcheung_xime_rime_RimeEngine_nativeGetCandidateCorrectionCode(
+        JNIEnv *env, jobject thiz, jint index, jboolean global)
+    {
+        const auto code = Rime::Instance().getCandidateCorrectionCode(index, global);
+        return env->NewStringUTF(code.c_str());
     }
 
     // 选择候选词

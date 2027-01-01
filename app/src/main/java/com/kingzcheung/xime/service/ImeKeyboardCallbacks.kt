@@ -112,16 +112,6 @@ internal fun rememberImeKeyboardCallbacks(
                 service.feedbackManager.hapticFeedback(view, keyUp = true)
             },
             onCandidateSelect = { index ->
-                // 纠错标记取自候选自身的 comment：correction_translator 产出的候选
-                // comment 就是「纠错」，统计靠它区分"自动纠错"与普通点选。
-                val cs = service.candidateState.value
-                val correction = cs.candidateComments.getOrNull(index).orEmpty()
-                com.kingzcheung.xime.stats.TypingStats.onCandidatePicked(
-                    index,
-                    correction,
-                    typedCode = if (correction.isEmpty()) "" else cs.inputText,
-                    word = if (correction.isEmpty()) "" else cs.candidates.getOrNull(index).orEmpty(),
-                )
                 service.keyRouter.selectCandidate(index)
             },
             onCandidateDelete = { index ->
@@ -516,9 +506,15 @@ internal fun rememberImeKeyboardCallbacks(
                 } else if (!isT9Schema(service.uiState.value.currentSchemaId)
                     && cs.isComposing) {
                     if (cs.candidates.isNotEmpty()) {
+                        val codes = service.keyRouter.candidateCorrectionCodes(0)
                         if (service.rimeEngine.selectCandidate(0)) {
                             val text = service.rimeEngine.commit()
-                            if (text.isNotEmpty()) service.commitText(text)
+                            if (text.isNotEmpty()) {
+                                service.keyRouter.recordCandidatePick(0,
+                                    com.kingzcheung.xime.rime.RimeCandidate(cs.candidates.first(),
+                                        cs.candidateComments.firstOrNull().orEmpty()), codes)
+                                service.commitText(text)
+                            }
                         }
                     } else if (cs.preeditText.isNotEmpty()) {
                         // 提交原始键入串而非 preeditText：后者现为带回显分隔符的展示串（如 ni'hao），
