@@ -100,6 +100,24 @@ class LanguageSwitchTableTest {
     }
 
     @Test
+    fun englishSchemaInMiddleDoesNotSkipFollowingSchemas() {
+        val entries = listOf("wubi86", "english", "double_pinyin_flypy", "t9_pinyin", english)
+        assertEquals("english", LanguageSwitchTable.next(entries, "wubi86", ascii = false))
+        assertEquals("double_pinyin_flypy", LanguageSwitchTable.next(entries, "english", ascii = true))
+        assertEquals("t9_pinyin", LanguageSwitchTable.next(entries, "double_pinyin_flypy", ascii = false))
+        assertEquals(english, LanguageSwitchTable.next(entries, "t9_pinyin", ascii = false))
+        // 从 t9_pinyin 的英文直输态继续，绕回表首 wubi86
+        assertEquals("wubi86", LanguageSwitchTable.next(entries, "t9_pinyin", ascii = true))
+    }
+
+    @Test
+    fun asciiDirectOnChineseSchemaAdvancesFromEnglishPosition() {
+        val entries = listOf("rime_ice", "wubi86", english)
+        assertEquals("rime_ice", LanguageSwitchTable.next(entries, "rime_ice", ascii = true))
+        assertEquals("rime_ice", LanguageSwitchTable.next(entries, "wubi86", ascii = true))
+    }
+
+    @Test
     fun cycleIncludesEnglishAndWrapsInConfiguredOrder() {
         val entries = listOf("wubi86", english, "rime_ice")
         assertEquals(english, LanguageSwitchTable.next(entries, "wubi86", false))

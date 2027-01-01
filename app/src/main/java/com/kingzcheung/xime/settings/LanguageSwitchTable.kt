@@ -82,8 +82,25 @@ object LanguageSwitchTable {
 
     internal fun next(entries: List<String>, currentSchema: String, ascii: Boolean): String? {
         if (entries.isEmpty()) return null
-        val isEnglish = ascii || currentSchema == ENGLISH_SCHEMA_ID
-        val current = if (isEnglish) ENGLISH_ID else currentSchema
-        return entries[(entries.indexOf(current) + 1) % entries.size]
+        val currentIsEnglish = ascii || currentSchema == ENGLISH_SCHEMA_ID
+        val startIndex = when {
+            // 实际 english 方案在表里时，从它所在的位置继续；表里只有 __english__ 占位时用占位位置。
+            currentSchema == ENGLISH_SCHEMA_ID && currentSchema in entries ->
+                entries.indexOf(currentSchema)
+            currentIsEnglish -> entries.indexOf(ENGLISH_ID).takeIf { it >= 0 }
+                ?: entries.indexOf(ENGLISH_SCHEMA_ID).takeIf { it >= 0 }
+                ?: -1
+            else -> entries.indexOf(currentSchema)
+        }
+        // 当前已是英文时跳过其他英文等价条目（english 方案与 __english__ 占位），
+        // 避免在表尾绕回第一个中文方案、跳过中间的其它语言方案。
+        for (step in 1..entries.size) {
+            val candidate = entries[(startIndex + step + entries.size) % entries.size]
+            if (currentIsEnglish && (candidate == ENGLISH_ID || candidate == ENGLISH_SCHEMA_ID)) {
+                continue
+            }
+            return candidate
+        }
+        return entries[(startIndex + 1 + entries.size) % entries.size]
     }
 }
