@@ -185,6 +185,12 @@ fun SettingsMainContent(
                         onClick = onNavigateToKeyboardLayout,
                     )
                     SettingsNavRow(
+                        title = tr(R.string.s_jianpanpianhao),
+                        summary = tr(R.string.s_houxuancixianshi_jianpanbujudeng),
+                        icon = Icons.TwoTone.TableChart,
+                        onClick = onNavigateToLayoutDisplay,
+                    )
+                    SettingsNavRow(
                         title = tr(R.string.s_mohuyin),
                         icon = Icons.TwoTone.Tune,
                         onClick = onNavigateToFuzzyPinyin,
@@ -281,12 +287,6 @@ fun SettingsMainContent(
                         summary = tr(R.string.s_anjianyinxiaohezhendongfankui),
                         icon = Icons.TwoTone.Vibration,
                         onClick = onNavigateToKeyEffect,
-                    )
-                    SettingsNavRow(
-                        title = tr(R.string.s_jianpanpianhao),
-                        summary = tr(R.string.s_houxuancixianshi_jianpanbujudeng),
-                        icon = Icons.TwoTone.TableChart,
-                        onClick = onNavigateToLayoutDisplay,
                     )
                 }
             }

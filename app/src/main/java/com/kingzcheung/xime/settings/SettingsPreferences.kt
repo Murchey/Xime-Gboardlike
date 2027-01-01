@@ -86,6 +86,7 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
     private const val KEY_ASSOCIATION_SINGLE_MODE = "association_single_mode"
     private const val KEY_ENGLISH_SPACE_COMMIT_ASSOCIATION = "english_space_commit_association"
     private const val KEY_ENGLISH_SINGLE_ASSOCIATION_MODE = "english_single_association_mode"
+    const val KEY_ENGLISH_DIRECT_PRIMARY = "english_direct_primary"
     
     const val KEY_STT_ENABLED = "stt_enabled"
     const val KEY_STT_ONLINE_PLUGIN_ID = "stt_online_plugin_id"
@@ -595,11 +596,17 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
     /** 隐藏主键盘字符键的键面文字（功能键图标不受影响）。 */
     const val KEY_HIDE_KEY_LABELS = "hide_key_labels"
 
-    /** 在字母键右上角显示长按/上滑符号提示（默认显示）。 */
+    /** 在字母键右上角显示长按/上滑符号提示（旧开关，仅用于迁移到 [KEY_SYMBOL_HINT_MODE]）。 */
     const val KEY_SHOW_LETTER_HINT_SYMBOLS = "show_letter_hint_symbols"
 
-    /** 隐藏键位上方符号提示，仅保留顶排数字（默认关闭）。 */
+    /** 隐藏键位上方符号提示，仅保留顶排数字（旧开关，仅用于迁移到 [KEY_SYMBOL_HINT_MODE]）。 */
     const val KEY_HIDE_KEY_SYMBOLS = "hide_key_symbols"
+
+    /** 键面角标提示模式：全部显示 / 仅显示顶排数字 / 不显示。 */
+    const val KEY_SYMBOL_HINT_MODE = "key_symbol_hint_mode"
+    const val SYMBOL_HINT_MODE_ALL = "all"
+    const val SYMBOL_HINT_MODE_NUMBERS = "numbers_only"
+    const val SYMBOL_HINT_MODE_NONE = "none"
 
     /** 双拼方案下用韵母替换字母键右上角符号（默认关闭）。 */
     const val KEY_SHOW_DOUBLE_PINYIN_FINALS = "show_double_pinyin_finals"
@@ -735,18 +742,30 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
         getPrefs(context).edit().putBoolean(KEY_HIDE_KEY_LABELS, hidden).apply()
     }
 
-    fun showLetterHintSymbols(context: Context): Boolean =
-        getPrefs(context).getBoolean(KEY_SHOW_LETTER_HINT_SYMBOLS, true)
-
-    fun setShowLetterHintSymbols(context: Context, show: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_SHOW_LETTER_HINT_SYMBOLS, show).apply()
+    /** 读取统一的键面角标提示模式；旧用户按历史两个开关迁移一次。 */
+    fun getSymbolHintMode(context: Context): String {
+        val prefs = getPrefs(context)
+        val saved = prefs.getString(KEY_SYMBOL_HINT_MODE, null)
+        if (saved == SYMBOL_HINT_MODE_ALL ||
+            saved == SYMBOL_HINT_MODE_NUMBERS ||
+            saved == SYMBOL_HINT_MODE_NONE
+        ) {
+            return saved
+        }
+        return when {
+            prefs.getBoolean(KEY_HIDE_KEY_SYMBOLS, false) -> SYMBOL_HINT_MODE_NUMBERS
+            !prefs.getBoolean(KEY_SHOW_LETTER_HINT_SYMBOLS, true) -> SYMBOL_HINT_MODE_NONE
+            else -> SYMBOL_HINT_MODE_ALL
+        }
     }
 
-    fun isKeySymbolsHidden(context: Context): Boolean =
-        getPrefs(context).getBoolean(KEY_HIDE_KEY_SYMBOLS, false)
-
-    fun setKeySymbolsHidden(context: Context, hidden: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_HIDE_KEY_SYMBOLS, hidden).apply()
+    fun setSymbolHintMode(context: Context, mode: String) {
+        val safe = when (mode) {
+            SYMBOL_HINT_MODE_NUMBERS -> SYMBOL_HINT_MODE_NUMBERS
+            SYMBOL_HINT_MODE_NONE -> SYMBOL_HINT_MODE_NONE
+            else -> SYMBOL_HINT_MODE_ALL
+        }
+        getPrefs(context).edit().putString(KEY_SYMBOL_HINT_MODE, safe).apply()
     }
 
     fun showDoublePinyinFinals(context: Context): Boolean =
@@ -1019,6 +1038,14 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
 
     fun setEnglishSuggestionsEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_ENGLISH_SUGGESTIONS_ENABLED, enabled).apply()
+    }
+
+    /** 英文直输为主：字母/数字/空格/回车直接上屏，英文候选仅作辅助建议（默认开启）。 */
+    fun isEnglishDirectPrimaryEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_ENGLISH_DIRECT_PRIMARY, true)
+
+    fun setEnglishDirectPrimaryEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_ENGLISH_DIRECT_PRIMARY, enabled).apply()
     }
 
     fun isEnglishSpaceAfterSelectionEnabled(context: Context): Boolean =

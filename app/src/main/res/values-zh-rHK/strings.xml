@@ -1102,6 +1102,11 @@
     <string name="s_changganqipao_shuoming">按住按鍵多久後彈出長按候選氣泡，預設 250ms。</string>
     <string name="s_yincanganjianzifu">隱藏按鍵字元</string>
     <string name="s_yincanganjianzifu_fu">隱藏字母/數字鍵面文字，功能鍵圖示與候選欄不受影響。</string>
+    <string name="s_anjianfuhaotishi">按鍵上方符號提示</string>
+    <string name="s_anjianfuhaotishi_fu">統一選擇鍵面角標提示的顯示範圍；手勢與長按功能不受影響。</string>
+    <string name="s_anjianfuhaotishi_quanbu">全部顯示</string>
+    <string name="s_anjianfuhaotishi_jinshuzi">僅顯示頂排數字</string>
+    <string name="s_anjianfuhaotishi_buxianshi">不顯示</string>
     <string name="s_xianshizimujianfushangfangdefuhao">顯示字母按鍵上方的符號</string>
     <string name="s_xianshizimujianfushangfangdefuhao_fu">在字母鍵右上角顯示長按/上滑的符號提示；關閉後鍵面更簡潔。</string>
     <string name="s_zimudaxiaoxie">字母大小寫</string>

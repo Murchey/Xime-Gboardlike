@@ -8,6 +8,7 @@ import com.kingzcheung.xime.settings.SchemaManager
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.isT9Schema
 import com.kingzcheung.xime.ui.keyboard.isHandwritingSchema
+import com.kingzcheung.xime.ui.keyboard.usesEnglishKeyboard
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -402,7 +403,11 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         if (!service.rimeEngine.ensureSession()) {
             FileLogger.w(XimeInputMethodService.TAG, "loadSchemaSwitches: ensureSession failed for $schemaId")
         }
-        val defs = SchemaManager.getSchemaSwitches(service, schemaId)
+        val defs = SchemaManager.getSchemaSwitches(service, schemaId).filterNot { def ->
+            def.name == "ascii_mode" &&
+                SettingsPreferences.isEnglishDirectPrimaryEnabled(service) &&
+                usesEnglishKeyboard(false, schemaId)
+        }
         return defs.map { def ->
             val index = when {
                 def.name.isNotEmpty() && def.states.isNotEmpty() ->
@@ -441,6 +446,13 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
                 FileLogger.w(XimeInputMethodService.TAG, "toggleSchemaSwitch: no rime session for ${sw.name}")
             }
             if (sw.name == "ascii_mode") {
+                if (SettingsPreferences.isEnglishDirectPrimaryEnabled(service) &&
+                    usesEnglishKeyboard(false, service.rimeEngine.getCurrentSchema())
+                ) {
+                    if (!service.rimeEngine.isAsciiMode()) service.rimeEngine.setOption("ascii_mode", true)
+                    refreshSchemaSwitches()
+                    return@launch
+                }
                 // 菜单中西切换 = 用户显式操作（USER_TOGGLE，会话级，不持久化）
                 service.asciiModeController.switchAscii(AsciiModeController.Reason.USER_TOGGLE)
             } else if (sw.name.isNotEmpty()) {

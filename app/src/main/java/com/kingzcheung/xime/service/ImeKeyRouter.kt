@@ -458,6 +458,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             if (session != service.editorUndoSession) return@launch
             val state = service.uiState.value
             val candState = service.candidateState.value
+            val englishDirectPrimary = SettingsPreferences.isEnglishDirectPrimaryEnabled(service) &&
+                usesEnglishKeyboard(state.isAsciiMode, state.currentSchemaId)
             var needsUIUpdate = false
             var pendingResult: com.kingzcheung.xime.rime.RimeProcessResult? = null
             var committedText: String? = null
@@ -504,7 +506,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     // 动态回车：组合态提交编码；空闲态按编辑器 imeOptions 执行动作（发送/搜索/下一项…）或换行。
                     service.calculatorEngine.clear()
                     updateCalculatorCandidates()
-                    if (candState.isComposing) {
+                    if (candState.isComposing && !englishDirectPrimary) {
                         commitComposingInput(candState, state.currentSchemaId)
                         needsUIUpdate = true
                     } else {
@@ -539,7 +541,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     // 纯换行：无视编辑器 imeOptions，恒定发送换行；组合态先提交编码再换行。
                     service.calculatorEngine.clear()
                     updateCalculatorCandidates()
-                    if (candState.isComposing) {
+                    if (candState.isComposing && !englishDirectPrimary) {
                         commitComposingInput(candState, state.currentSchemaId)
                         needsUIUpdate = true
                     } else {
@@ -649,7 +651,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         }
                     } else if (state.isAsciiMode &&
                         candState.englishNextWords.isNotEmpty() &&
-                        SettingsPreferences.isEnglishSpaceCommitAssociationEnabled(service)
+                        SettingsPreferences.isEnglishSpaceCommitAssociationEnabled(service) &&
+                        !englishDirectPrimary
                     ) {
                         // 英文联想也支持空格直接上屏首个续词；单次/连续由 selectEnglishNextWord 统一处理。
                         service.lastSpaceCommitAt = 0L
@@ -658,6 +661,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                             service.selectEnglishNextWord(association)
                         }
                     } else if (!state.isAsciiMode &&
+                         !englishDirectPrimary &&
                          candState.englishNextWords.isEmpty() &&
                          SettingsPreferences.isSpaceCommitAssociationEnabled(service) &&
                         candState.associationCandidates.isNotEmpty()

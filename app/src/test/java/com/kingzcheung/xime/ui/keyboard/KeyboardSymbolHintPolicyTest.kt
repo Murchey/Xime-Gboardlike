@@ -1,35 +1,137 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import com.kingzcheung.xime.settings.SettingsPreferences
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeyboardSymbolHintPolicyTest {
     @Test
-    fun `符号不显示开启时仅保留数字角标`() {
-        assertFalse(shouldHideCornerHint("q", "1", false, false, true, true))
-        assertFalse(shouldHideCornerHint("p", "0", false, false, false, true))
-        assertTrue(shouldHideCornerHint("a", "@", false, false, true, true))
-        assertTrue(shouldHideCornerHint("m", "`", false, false, true, true))
-        assertTrue(shouldHideCornerHint("comma", "。", false, false, true, true))
-        assertTrue(shouldHideCornerHint("delete", "清空", false, false, true, true))
-        assertTrue(shouldHideCornerHint("q", "1", true, false, true, true))
+    fun `全部显示模式下所有角标正常显示`() {
+        assertFalse(
+            shouldHideCornerHint(
+                cornerHint = "1",
+                hideMainLabel = false,
+                hasDoublePinyinFinal = false,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_ALL,
+            )
+        )
+        assertFalse(
+            shouldHideCornerHint(
+                cornerHint = "@",
+                hideMainLabel = false,
+                hasDoublePinyinFinal = false,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_ALL,
+            )
+        )
+        assertFalse(
+            shouldHideCornerHint(
+                cornerHint = "。",
+                hideMainLabel = false,
+                hasDoublePinyinFinal = false,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_ALL,
+            )
+        )
     }
 
     @Test
-    fun `符号不显示关闭时保持原有字母上方符号逻辑`() {
-        assertFalse(shouldHideCornerHint("a", "@", false, false, true, false))
-        assertTrue(shouldHideCornerHint("a", "@", false, false, false, false))
-        assertTrue(shouldHideCornerHint("ab", "*", false, false, false, false))
-        assertFalse(shouldHideCornerHint("comma", "。", false, false, false, false))
-        assertFalse(shouldHideCornerHint("q", "1", false, false, true, false))
+    fun `仅显示顶排数字模式保留数字角标并隐藏其他符号`() {
+        assertFalse(
+            shouldHideCornerHint(
+                cornerHint = "1",
+                hideMainLabel = false,
+                hasDoublePinyinFinal = false,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_NUMBERS,
+            )
+        )
+        assertFalse(
+            shouldHideCornerHint(
+                cornerHint = "0",
+                hideMainLabel = false,
+                hasDoublePinyinFinal = false,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_NUMBERS,
+            )
+        )
+        assertTrue(
+            shouldHideCornerHint(
+                cornerHint = "@",
+                hideMainLabel = false,
+                hasDoublePinyinFinal = false,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_NUMBERS,
+            )
+        )
+        assertTrue(
+            shouldHideCornerHint(
+                cornerHint = "。",
+                hideMainLabel = false,
+                hasDoublePinyinFinal = false,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_NUMBERS,
+            )
+        )
+        assertTrue(
+            shouldHideCornerHint(
+                cornerHint = "清空",
+                hideMainLabel = false,
+                hasDoublePinyinFinal = false,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_NUMBERS,
+            )
+        )
+    }
+
+    @Test
+    fun `不显示模式隐藏包括数字在内的全部角标`() {
+        assertTrue(
+            shouldHideCornerHint(
+                cornerHint = "1",
+                hideMainLabel = false,
+                hasDoublePinyinFinal = false,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_NONE,
+            )
+        )
+        assertTrue(
+            shouldHideCornerHint(
+                cornerHint = "@",
+                hideMainLabel = false,
+                hasDoublePinyinFinal = false,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_NONE,
+            )
+        )
+        assertTrue(
+            shouldHideCornerHint(
+                cornerHint = "。",
+                hideMainLabel = false,
+                hasDoublePinyinFinal = false,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_NONE,
+            )
+        )
     }
 
     @Test
     fun `隐藏主标签和双拼韵母保持既有优先级`() {
-        assertTrue(shouldHideCornerHint("a", "@", true, false, true, false))
-        assertTrue(shouldHideCornerHint("a", "@", true, true, true, true))
-        assertFalse(shouldHideCornerHint("a", "@", false, true, false, true))
+        assertTrue(
+            shouldHideCornerHint(
+                cornerHint = "@",
+                hideMainLabel = true,
+                hasDoublePinyinFinal = false,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_ALL,
+            )
+        )
+        assertTrue(
+            shouldHideCornerHint(
+                cornerHint = "@",
+                hideMainLabel = true,
+                hasDoublePinyinFinal = true,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_NONE,
+            )
+        )
+        assertFalse(
+            shouldHideCornerHint(
+                cornerHint = "@",
+                hideMainLabel = false,
+                hasDoublePinyinFinal = true,
+                symbolHintMode = SettingsPreferences.SYMBOL_HINT_MODE_NONE,
+            )
+        )
     }
 
     @Test

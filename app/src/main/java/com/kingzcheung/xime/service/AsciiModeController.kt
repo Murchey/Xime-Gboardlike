@@ -61,6 +61,13 @@ internal class AsciiModeController(private val service: XimeInputMethodService) 
         )
         val schemaId = service.uiState.value.currentSchemaId
             .ifEmpty { service.rimeEngine.getCurrentSchema() }
+        if (SettingsPreferences.isEnglishDirectPrimaryEnabled(service) &&
+            usesEnglishKeyboard(false, schemaId) &&
+            service.rimeEngine.isAsciiMode()
+        ) {
+            FileLogger.i(XimeInputMethodService.TAG, "switchAscii[$reason]: blocked candidate mode for english schema (direct-primary)")
+            return false
+        }
         service.keyRouter.commitPendingCompositionBeforeSwitch(schemaId)
         val t0 = System.nanoTime()
         if (!service.rimeEngine.toggleAsciiMode()) {
@@ -103,17 +110,25 @@ internal class AsciiModeController(private val service: XimeInputMethodService) 
      */
     internal fun applyStartDecision(attribute: EditorInfo?, restarting: Boolean = false): Boolean {
         if (!RimeEngine.isInitialized()) return service.uiState.value.isAsciiMode
-        if (restarting || hasExplicitChoiceThisSession) return service.rimeEngine.isAsciiMode()
+        val schemaId = service.rimeEngine.getCurrentSchema()
+            .ifEmpty { service.uiState.value.currentSchemaId }
+            .ifEmpty { SettingsPreferences.getCurrentSchema(service) }
+        val englishSchemaDefault = usesEnglishKeyboard(false, schemaId) &&
+            SettingsPreferences.isEnglishDirectPrimaryEnabled(service)
+        if (restarting || hasExplicitChoiceThisSession) {
+            if (englishSchemaDefault && !service.rimeEngine.isAsciiMode()) {
+                service.rimeEngine.setOption("ascii_mode", true)
+                return true
+            }
+            return service.rimeEngine.isAsciiMode()
+        }
         val hintLocales = attribute?.takeIf {
             EditorInfoClassifier.supportsHintLocales(it.inputType)
         }?.hintLocales?.let { locales ->
             List(locales.size()) { index -> locales[index] }
         }
         val password = EditorInfoClassifier.isPasswordEditor(attribute)
-        val schemaId = service.rimeEngine.getCurrentSchema()
-            .ifEmpty { service.uiState.value.currentSchemaId }
-            .ifEmpty { SettingsPreferences.getCurrentSchema(service) }
-        val target = usesEnglishKeyboard(false, schemaId) ||
+        val target = englishSchemaDefault ||
             HintLocalesAsciiPolicy.shouldUseAscii(hintLocales, password)
         val previous = service.rimeEngine.isAsciiMode()
         if (previous != target) {
@@ -137,7 +152,8 @@ internal class AsciiModeController(private val service: XimeInputMethodService) 
         val schemaId = service.rimeEngine.getCurrentSchema()
             .ifEmpty { service.uiState.value.currentSchemaId }
             .ifEmpty { SettingsPreferences.getCurrentSchema(service) }
-        val target = usesEnglishKeyboard(false, schemaId)
+        val target = usesEnglishKeyboard(false, schemaId) &&
+            SettingsPreferences.isEnglishDirectPrimaryEnabled(service)
         if (service.rimeEngine.isAsciiMode() != target) {
             service.rimeEngine.setOption("ascii_mode", target)
             FileLogger.i(XimeInputMethodService.TAG, "restoreDefaultChoice: ascii -> $target (schema=$schemaId)")

@@ -21,6 +21,12 @@ object LayoutDisplaySettingsSpecs {
 
     val englishInput: List<SettingSpec> = listOf(
         SettingSpec.Switch(
+            key = SettingsPreferences.KEY_ENGLISH_DIRECT_PRIMARY,
+            titleRes = R.string.s_english_direct_primary,
+            descriptionRes = R.string.s_english_direct_primary_fu,
+            default = true,
+        ),
+        SettingSpec.Switch(
             key = SettingsPreferences.KEY_ENGLISH_SUGGESTIONS_ENABLED,
             titleRes = R.string.s_english_suggestions,
             descriptionRes = R.string.s_english_suggestions_fu,
@@ -190,17 +196,16 @@ object LayoutDisplaySettingsSpecs {
             descriptionRes = R.string.s_yincanganjianzifu_fu,
             default = false,
         ),
-        SettingSpec.Switch(
-            key = SettingsPreferences.KEY_SHOW_LETTER_HINT_SYMBOLS,
-            titleRes = R.string.s_xianshizimujianfushangfangdefuhao,
-            descriptionRes = R.string.s_xianshizimujianfushangfangdefuhao_fu,
-            default = true,
-        ),
-        SettingSpec.Switch(
-            key = SettingsPreferences.KEY_HIDE_KEY_SYMBOLS,
-            titleRes = R.string.s_fuhaobuxianshi,
-            descriptionRes = R.string.s_fuhaobuxianshi_fu,
-            default = false,
+        SettingSpec.Choice(
+            key = SettingsPreferences.KEY_SYMBOL_HINT_MODE,
+            titleRes = R.string.s_anjianfuhaotishi,
+            descriptionRes = R.string.s_anjianfuhaotishi_fu,
+            default = SettingsPreferences.SYMBOL_HINT_MODE_ALL,
+            options = listOf(
+                ChoiceOption(SettingsPreferences.SYMBOL_HINT_MODE_ALL, R.string.s_anjianfuhaotishi_quanbu),
+                ChoiceOption(SettingsPreferences.SYMBOL_HINT_MODE_NUMBERS, R.string.s_anjianfuhaotishi_jinshuzi),
+                ChoiceOption(SettingsPreferences.SYMBOL_HINT_MODE_NONE, R.string.s_anjianfuhaotishi_buxianshi),
+            ),
         ),
         SettingSpec.Switch(
             key = SettingsPreferences.KEY_WUBI_CHAINED_INPUT,

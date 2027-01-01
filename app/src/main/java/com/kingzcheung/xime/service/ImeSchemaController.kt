@@ -489,8 +489,15 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                 return
             }
             service.keyRouter.commitPendingCompositionBeforeSwitch(service.rimeEngine.getCurrentSchema())
-            if (clearAscii && service.rimeEngine.isAsciiMode() &&
-                !service.asciiModeController.switchAscii(AsciiModeController.Reason.USER_TOGGLE)) return
+            if (clearAscii && service.rimeEngine.isAsciiMode()) {
+                val leavingEnglishDirect = usesEnglishKeyboard(false, service.rimeEngine.getCurrentSchema()) &&
+                    SettingsPreferences.isEnglishDirectPrimaryEnabled(service)
+                if (leavingEnglishDirect) {
+                    service.rimeEngine.setOption("ascii_mode", false)
+                } else if (!service.asciiModeController.switchAscii(AsciiModeController.Reason.USER_TOGGLE)) {
+                    return
+                }
+            }
             service.previousSchemaId = service.rimeEngine.getCurrentSchema()
             resetAfterSchemaSwitch()
             SettingsPreferences.setCurrentSchema(service, schemaId)
@@ -525,8 +532,10 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             }
             resetAfterSchemaSwitch()
             SettingsPreferences.setCurrentSchema(service, schemaId)
-            // 英文方案保持英文默认直输；中文方案沿用切换时关闭旧会话 ASCII 的既有行为。
-            if (usesEnglishKeyboard(false, schemaId)) {
+            // 英文直输为主开启时，英文方案保持直输；关闭后允许切入英文候选模式。
+            val englishDirectPrimary = usesEnglishKeyboard(false, schemaId) &&
+                SettingsPreferences.isEnglishDirectPrimaryEnabled(service)
+            if (englishDirectPrimary) {
                 if (!service.rimeEngine.isAsciiMode()) {
                     service.rimeEngine.setOption("ascii_mode", true)
                 }

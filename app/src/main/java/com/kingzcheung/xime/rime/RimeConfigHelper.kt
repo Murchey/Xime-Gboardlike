@@ -1305,12 +1305,15 @@ object RimeConfigHelper {
         val schema = SettingsPreferences.getCurrentSchema(context)
         // 后台部署恢复会话时保留用户当前的会话级选项（否则英文态/全半角会被重置为方案默认值）
         val asciiBefore = engine.isAsciiMode()
+        val directEnglish = SettingsPreferences.isEnglishDirectPrimaryEnabled(context) &&
+            com.kingzcheung.xime.ui.keyboard.usesEnglishKeyboard(false, schema)
+        val asciiTarget = if (directEnglish) true else asciiBefore
         val fullShapeBefore = engine.getOption("full_shape")
         val asciiPunctBefore = engine.getOption("ascii_punct")
         if (schema.isNotBlank() && engine.getCurrentSchema() != schema) {
             val ok = engine.switchSchema(schema)
             if (ok) {
-                engine.setOption("ascii_mode", asciiBefore)
+                engine.setOption("ascii_mode", asciiTarget)
                 engine.setOption("full_shape", fullShapeBefore)
                 engine.setOption("ascii_punct", asciiPunctBefore)
             }
@@ -1318,6 +1321,8 @@ object RimeConfigHelper {
                 TAG,
                 "restoreLiveSession: reapply $schema -> $ok, current=${engine.getCurrentSchema()}"
             )
+        } else if (directEnglish && !engine.isAsciiMode()) {
+            engine.setOption("ascii_mode", true)
         }
     }
 

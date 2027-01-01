@@ -312,20 +312,22 @@ fun SmartPredictionSettingsContent(
                         )
                     }
                     SettingsSection(title = tr(R.string.s_lianxiangxingwei), content = {
-                        SettingsToggleItem(
-                            icon = Icons.Default.AutoAwesome,
-                            title = tr(R.string.s_konggeshangpinglianxianghouxuan),
-                            subtitle = tr(R.string.s_youlianxianghouxuanshi_ankongg_00102),
-                            checked = spaceCommitEnabled,
-                            onCheckedChange = {
-                                spaceCommitEnabled = it
-                                if (englishMode) {
-                                    SettingsPreferences.setEnglishSpaceCommitAssociationEnabled(context, it)
-                                } else {
-                                    SettingsPreferences.setSpaceCommitAssociationEnabled(context, it)
+                        if (!englishMode || !SettingsPreferences.isEnglishDirectPrimaryEnabled(context)) {
+                            SettingsToggleItem(
+                                icon = Icons.Default.AutoAwesome,
+                                title = tr(R.string.s_konggeshangpinglianxianghouxuan),
+                                subtitle = tr(R.string.s_youlianxianghouxuanshi_ankongg_00102),
+                                checked = spaceCommitEnabled,
+                                onCheckedChange = {
+                                    spaceCommitEnabled = it
+                                    if (englishMode) {
+                                        SettingsPreferences.setEnglishSpaceCommitAssociationEnabled(context, it)
+                                    } else {
+                                        SettingsPreferences.setSpaceCommitAssociationEnabled(context, it)
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                         AssociationModeRow(
                             title = tr(R.string.s_lianxulianxiang),
                             subtitle = tr(R.string.s_lianxiangcishangpinghoujixutui_d319f),

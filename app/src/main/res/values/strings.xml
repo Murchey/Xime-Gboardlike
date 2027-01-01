@@ -1366,6 +1366,11 @@
     <string name="s_changganqipao_shuoming">按住按键多久后弹出长按候选气泡，默认 250ms。</string>
     <string name="s_yincanganjianzifu">隐藏按键字符</string>
     <string name="s_yincanganjianzifu_fu">隐藏字母/数字键面文字，功能键图标与候选栏不受影响。</string>
+    <string name="s_anjianfuhaotishi">按键上方符号提示</string>
+    <string name="s_anjianfuhaotishi_fu">统一选择键面角标提示的显示范围；手势与长按功能不受影响。</string>
+    <string name="s_anjianfuhaotishi_quanbu">全部显示</string>
+    <string name="s_anjianfuhaotishi_jinshuzi">仅显示顶排数字</string>
+    <string name="s_anjianfuhaotishi_buxianshi">不显示</string>
     <string name="s_xianshizimujianfushangfangdefuhao">显示字母按键上方的符号</string>
     <string name="s_xianshizimujianfushangfangdefuhao_fu">在字母键右上角显示长按/上滑的符号提示；关闭后键面更简洁。</string>
     <string name="s_fuhaobuxianshi">符号不显示</string>
@@ -1387,6 +1392,8 @@
     <string name="s_enter_to_send_in_chat_fu">在 QQ、微信及常见 AI 对话应用里，按回车直接发送消息；搜索框等仍保持原行为。</string>
     <string name="s_english_auto_capitalize">英文句首自动大写</string>
     <string name="s_english_auto_capitalize_fu">仅在支持句首大写的输入框中，将句首英文的首字母自动大写。不影响手动 Shift。</string>
+    <string name="s_english_direct_primary">英文直输为主</string>
+    <string name="s_english_direct_primary_fu">字母、数字、空格和回车直接上屏，英文候选仅作为可点击的辅助建议；关闭后恢复英文候选选词模式。</string>
     <string name="s_english_suggestions">英文输入建议</string>
     <string name="s_english_suggestions_fu">关闭英文直输时的前缀补全和联想。中文候选与输入方案必需的选词保留。</string>
     <string name="s_english_space_after_selection">英文选词后自动加空格</string>

@@ -228,6 +228,55 @@ class DefaultPreferencesTest {
     }
 
     @Test
+    fun `英文直输为主默认开启且可关闭`() {
+        val prefs = FakePrefs()
+        val context = context(prefs)
+        assertTrue(SettingsPreferences.isEnglishDirectPrimaryEnabled(context))
+        SettingsPreferences.setEnglishDirectPrimaryEnabled(context, false)
+        assertFalse(SettingsPreferences.isEnglishDirectPrimaryEnabled(context))
+    }
+
+    @Test
+    fun `统一符号提示模式兼容旧开关并持久化新值`() {
+        val defaults = FakePrefs().let { prefs -> context(prefs) to prefs }
+        assertEquals(
+            SettingsPreferences.SYMBOL_HINT_MODE_ALL,
+            SettingsPreferences.getSymbolHintMode(defaults.first),
+        )
+
+        val hiddenLegacy = FakePrefs().apply {
+            values[SettingsPreferences.KEY_HIDE_KEY_SYMBOLS] = true
+        }
+        assertEquals(
+            SettingsPreferences.SYMBOL_HINT_MODE_NUMBERS,
+            SettingsPreferences.getSymbolHintMode(context(hiddenLegacy)),
+        )
+
+        val lettersOffLegacy = FakePrefs().apply {
+            values[SettingsPreferences.KEY_SHOW_LETTER_HINT_SYMBOLS] = false
+        }
+        assertEquals(
+            SettingsPreferences.SYMBOL_HINT_MODE_NONE,
+            SettingsPreferences.getSymbolHintMode(context(lettersOffLegacy)),
+        )
+
+        val prefs = FakePrefs().apply {
+            values[SettingsPreferences.KEY_HIDE_KEY_SYMBOLS] = true
+        }
+        val ctx = context(prefs)
+        SettingsPreferences.setSymbolHintMode(ctx, SettingsPreferences.SYMBOL_HINT_MODE_NONE)
+        assertEquals(
+            SettingsPreferences.SYMBOL_HINT_MODE_NONE,
+            SettingsPreferences.getSymbolHintMode(ctx),
+        )
+        SettingsPreferences.setSymbolHintMode(ctx, "invalid")
+        assertEquals(
+            SettingsPreferences.SYMBOL_HINT_MODE_ALL,
+            SettingsPreferences.getSymbolHintMode(ctx),
+        )
+    }
+
+    @Test
     fun `英文联想行为与中文独立且默认关闭空格上屏和单次模式`() {
         val prefs = FakePrefs()
         val context = context(prefs)

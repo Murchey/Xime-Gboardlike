@@ -651,7 +651,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             com.kingzcheung.xime.settings.BottomBarAction.SWITCH_LANGUAGE -> {
                 // 与主键盘中英切换同一条按键队列：先提交未上屏编码，再切换模式。
                 keyRouter.postRimeJob {
-                    asciiModeController.switchAscii(AsciiModeController.Reason.USER_TOGGLE)
+                    val schemaId = rimeEngine.getCurrentSchema().ifEmpty { uiState.value.currentSchemaId }
+                    if (SettingsPreferences.isEnglishDirectPrimaryEnabled(this@XimeInputMethodService) &&
+                        usesEnglishKeyboard(false, schemaId)
+                    ) {
+                        schemaController.cycleLanguageKey()
+                    } else {
+                        asciiModeController.switchAscii(AsciiModeController.Reason.USER_TOGGLE)
+                    }
                 }
             }
             com.kingzcheung.xime.settings.BottomBarAction.SWITCH_SCHEMA -> {
@@ -2476,7 +2483,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                         val compactCandBg = com.kingzcheung.xime.ui.theme.KeyboardThemes
                             .getCandidateBarBackgroundColor(state.themeId, isDark)
                             .takeIf { it.alpha > 0f } ?: cardBg
-                        if (state.isCompact && (cand.candidates.isNotEmpty() || cand.isShowingRecentClipboard || cand.inputText.isNotEmpty())) {
+                        val englishDirectPrimary = SettingsPreferences.isEnglishDirectPrimaryEnabled(this@XimeInputMethodService) &&
+                            usesEnglishKeyboard(state.isAsciiMode, state.currentSchemaId)
+                        if (state.isCompact && !englishDirectPrimary &&
+                            (cand.candidates.isNotEmpty() || cand.isShowingRecentClipboard || cand.inputText.isNotEmpty())
+                        ) {
                             HardwareKeyboardCandidateBar(
                                 inputText = cand.inputText,
                                 preeditText = cand.preeditText,
@@ -3219,7 +3230,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // Caps Lock 的 meta state 由系统自动维护，与 Shift 同效（物理键盘大小写切换）
         val isShifted = e.isShiftPressed || e.isCapsLockOn
         val candidates = candidateState.value.candidates
-        if (hasHardwareKeyboard && candidates.isNotEmpty()) {
+        val englishDirectPrimary = SettingsPreferences.isEnglishDirectPrimaryEnabled(this) &&
+            usesEnglishKeyboard(uiState.value.isAsciiMode, uiState.value.currentSchemaId)
+        if (hasHardwareKeyboard && candidates.isNotEmpty() && !englishDirectPrimary) {
             when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (keyboardViewModel.candidatePageExpanded.value) {
