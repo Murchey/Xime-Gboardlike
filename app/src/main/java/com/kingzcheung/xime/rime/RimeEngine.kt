@@ -929,7 +929,7 @@ class RimeEngine {
         }
     }
 
-    /** 用户词典写入/回滚公共实现：memorize=true → commits=+1；false → commits=-1。 */
+    /** 用户词典操作：memorize=true → commits=+1；false → 仅清除未学习的 T9 partial 捕获。 */
     private fun t9DictOp(text: String, pinyin: String, memorize: Boolean): Boolean {
         if (!isInitialized || text.isEmpty() || pinyin.isEmpty()) return false
         return tryLocked(false) {
@@ -941,11 +941,11 @@ class RimeEngine {
     /**
      * 用户词典调频写入：在 full commit（含 partial 拼接）上屏后调用，
      * text 为上屏完整文本，pinyin 为空格分隔的拼音音节串（如 "ji hu a"）。
-     * C++ 构造 RIME 原生 DictEntry 写入（key 由 RIME 生成）。
+     * 调用方须先排除隐私输入与密码框；native 另查学习总开关，捕获完整时按右选段及其真实码分别学习。
      */
     fun t9Memorize(text: String, pinyin: String): Boolean = t9DictOp(text, pinyin, true)
 
-    /** 用户词典调频回滚（undo 联动）：撤销 right commit 段时调用，commits=-1。 */
+    /** 撤销未学习的 partial 段：只清 T9 调频捕获，不写用户库；显式删词走 deleteCandidate。 */
     fun t9Forget(text: String, pinyin: String): Boolean = t9DictOp(text, pinyin, false)
 
     // Native 方法声明

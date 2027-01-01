@@ -15,9 +15,11 @@
 #include <rime/dict/prism.h>
 #include <rime/dict/user_dictionary.h>
 #include <rime/algo/syllabifier.h>
+#include <rime/gear/memory.h>  // IsUserDictLearningEnabled（隐私输入写库门控）
 #include <rime/gear/translator_commons.h>  // Phrase（右选码捕获）
 #include <algorithm>
 #include <atomic>
+#include <utf8.h>
 #include <set>
 
 #include "t9_log.h"
@@ -506,12 +508,11 @@ bool T9Processor::SelectCandidate(const std::string& candidate_pinyin,
           rime_consumed, input_buffer_.consumed_count, is_t9_user ? 1 : 0,
           !input_buffer_.selections.empty() ? 1 : 0);
     if (!captured_code.empty()) {
-        undo_model_.PushCommitCapture(captured_text,
-                                      T9SyllableCode(captured_code.begin(), captured_code.end()));
-        // 同步暂存调频捕获：跨异步上屏链路存活
-        pending_fullcommit_capture_ = {captured_text,
-                                       T9SyllableCode(captured_code.begin(),
-                                                      captured_code.end())};
+        T9SyllableCode captured_ids(captured_code.begin(), captured_code.end());
+        undo_model_.PushCommitCapture(captured_text, captured_ids);
+        // 批量暂存每段真实捕获：跨异步上屏链路存活，full commit 时按段学习。
+        pending_fullcommit_captures_.emplace_back(captured_text,
+                                                    std::move(captured_ids));
         std::string ids;
         for (auto id : captured_code) ids += std::to_string(id) + ",";
         T9LOG(">> SelectCandidate: captured '%s' code=[%s] (%zu syl)",
@@ -573,7 +574,8 @@ bool T9Processor::SelectCandidate(const std::string& candidate_pinyin,
 // MemorizeEntry / ForgetEntry — 用户词典调频（Kotlin 上屏路径为唯一真相源）
 // ════════════════════════════════════════
 // pinyin 拆音节转原生 Code（key 由 RIME 生成，避免手拼字符串依赖内部格式）；
-// 撤销段时 Kotlin 调 ForgetEntry（commits=-1）回滚。
+// MemorizeEntry 仅在允许学习时写入；partial 段从未学习，ForgetEntry 只清捕获，不写墓碑。
+// 用户显式删词仍由 Rime 的 delete_candidate 路径独立处理。
 
 bool T9Processor::BuildEntryForPinyin(const std::string& text,
                                       const std::string& pinyin,
@@ -696,9 +698,67 @@ T9SyllableCode T9Processor::FindPhraseCode(
     return {};
 }
 
+namespace {
+
+using T9CapturedSegment = std::pair<std::string, T9SyllableCode>;
+using T9LearningEntry = std::pair<std::string, Code>;
+
+bool IsT9HanCodePoint(uint32_t cp) {
+    return (cp >= 0x3400 && cp <= 0x4DBF) ||   // CJK 扩展 A
+           (cp >= 0x4E00 && cp <= 0x9FFF) ||   // CJK 基本区
+           (cp >= 0xF900 && cp <= 0xFAFF) ||   // CJK 兼容汉字
+           (cp >= 0x20000 && cp <= 0x2EBEF) ||  // CJK 扩展 B-F
+           (cp >= 0x2F800 && cp <= 0x2FA1F) ||  // CJK 兼容扩展
+           (cp >= 0x30000 && cp <= 0x323AF);    // CJK 扩展 G-H
+}
+
+bool CountT9HanCharacters(const std::string& text, size_t* count) {
+    if (text.empty() || !utf8::is_valid(text.begin(), text.end())) return false;
+    *count = 0;
+    auto it = text.begin();
+    while (it != text.end()) {
+        if (!IsT9HanCodePoint(utf8::unchecked::next(it))) return false;
+        ++*count;
+    }
+    return true;
+}
+
+bool BuildT9CapturedLearningPlan(const std::string& text,
+                                 const std::string& pinyin,
+                                 const std::vector<T9CapturedSegment>& captures,
+                                 std::vector<T9LearningEntry>* plan) {
+    plan->clear();
+    if (text.empty() || captures.empty()) return false;
+    const auto syllables = ParseSyllables(pinyin);
+    if (syllables.empty()) return false;
+    std::vector<T9LearningEntry> built;
+    built.reserve(captures.size());
+    std::string joined_text;
+    size_t captured_syllables = 0;
+    for (const auto& capture : captures) {
+        size_t han_count = 0;
+        if (capture.first.empty() || capture.second.empty() ||
+            !CountT9HanCharacters(capture.first, &han_count) ||
+            han_count != capture.second.size()) {
+            return false;
+        }
+        joined_text += capture.first;
+        captured_syllables += capture.second.size();
+        built.emplace_back(capture.first, Code(capture.second.begin(), capture.second.end()));
+    }
+    if (joined_text != text || captured_syllables != syllables.size()) return false;
+    plan->swap(built);
+    return !plan->empty();
+}
+
+}  // namespace
+
 bool T9Processor::WriteDictEntry(const std::string& text,
                                  const Code& code,
                                  int commits) {
+    // 隐私输入关闭学习时，T9 直写路径与 Memory 一样不得落盘（含删除墓碑）。
+    if (!IsUserDictLearningEnabled())
+        return false;
     if (!user_dict_ || !user_dict_->loaded() || user_dict_->readonly())
         return false;
     if (text.empty() || code.empty())
@@ -718,30 +778,23 @@ bool T9Processor::WriteDictEntry(const std::string& text,
     return false;
 }
 
-bool T9Processor::UpdateDictEntry(const std::string& text,
-                                  const std::string& pinyin,
-                                  int commits) {
-    if (text.empty() || pinyin.empty())
-        return false;
-    T9LOG(">> UpdateDictEntry: FALLBACK text='%s' pinyin='%s'", text.c_str(), pinyin.c_str());
-    DictEntry entry;
-    if (!BuildEntryForPinyin(text, pinyin, &entry))
-        return false;
-    return WriteDictEntry(text, entry.code, commits);
-}
-
 bool T9Processor::MemorizeEntry(const std::string& text,
                                 const std::string& pinyin) {
-    // 场景判定：full_code == input_digits → 写 RIME userdb，否则 → 写 T9 数字词典。
-    // capture 机制不再用于场景判定——多段拼接自造词的 capture 只存最后一段，文本不匹配。
+    // 场景判定：各段真实捕获完整时按段写 RIME userdb；否则回退旧解析/数字词典。
     T9LOG(">> MemorizeEntry digitSeq='%s' lastCommit='%s' consumed=%d",
           input_buffer_.digit_sequence.c_str(),
           last_commit_digit_sequence_.c_str(),
           input_buffer_.consumed_count);
     T9LOG(">> MemorizeEntry: text='%s' pinyin='%s'", text.c_str(), pinyin.c_str());
 
-    pending_fullcommit_capture_.reset();
+    // 批量取走本次 full commit 前各段的真实捕获，避免被后续状态清理。
+    std::vector<T9CapturedSegment> captures;
+    captures.swap(pending_fullcommit_captures_);
     undo_model_.ClearCommitCaptures();
+
+    // 隐私开关关闭学习：丢弃捕获，同时拦住 BuildEntryForPinyin 后的数字词典回退。
+    if (!IsUserDictLearningEnabled())
+        return false;
 
     const std::string& digits = last_commit_digit_sequence_;
     std::string full_code_str = T9DigitUserDictCore::PinyinToFullCode(pinyin);
@@ -756,38 +809,70 @@ bool T9Processor::MemorizeEntry(const std::string& text,
     // 仅当拼音无法解析为音节码（英文/符号混入）时才退回数字词典。
     DictEntry entry;
     bool userdb_ok = false;
-    const bool resolvable = BuildEntryForPinyin(text, pinyin, &entry);
-    if (resolvable) {
-        userdb_ok = WriteDictEntry(text, entry.code, 1);
-    } else if (!text.empty() && !digits.empty()) {
-        T9DigitUserDict::Instance().Memorize(digits, text, pinyin);
+    bool resolvable = false;
+    std::vector<T9LearningEntry> learning_plan;
+    const bool used_captured =
+        BuildT9CapturedLearningPlan(text, pinyin, captures, &learning_plan);
+    if (used_captured) {
+        // 多段只逐段各 +1，不把拼接长句写入用户库。
+        bool all_ok = true;
+        for (const auto& item : learning_plan) {
+            if (!WriteDictEntry(item.first, item.second, 1)) all_ok = false;
+        }
+        userdb_ok = all_ok;
+        resolvable = true;
+    } else {
+        // 捕获不完整或与新上屏文本/音节数不匹配：退回旧解析路径。
+        resolvable = BuildEntryForPinyin(text, pinyin, &entry);
+        if (resolvable) {
+            userdb_ok = WriteDictEntry(text, entry.code, 1);
+        } else if (!text.empty() && !digits.empty()) {
+            T9DigitUserDict::Instance().Memorize(digits, text, pinyin);
+        }
     }
     // 地面真相诊断：T9LOG 发布包被 T9_ENABLE_VERBOSE_LOG 门控，用
     // RimePerf INFO 直出（与 [T9Inc] 同模式），真机可据此判断调频路由。
     T9_DICT_LOG(
         "memorize text='%s' pinyin='%s' digits='%s' full_code='%s' "
-        "resolvable=%d userdb_ok=%d",
+        "resolvable=%d userdb_ok=%d captured_segments=%zu",
         text.c_str(), pinyin.c_str(), digits.c_str(), full_code_str.c_str(),
-        resolvable ? 1 : 0, userdb_ok ? 1 : 0);
+        resolvable ? 1 : 0, userdb_ok ? 1 : 0, learning_plan.size());
     return true;
 }
 
 bool T9Processor::ForgetEntry(const std::string& text,
                               const std::string& pinyin) {
-    // 撤销段：弹出段模型中最右选捕获的 (text, code)（Kotlin 撤销段时驱动，
-    // 与段模型生命周期一致）。text + 音节数双重校验：匹配才用捕获码回滚，
-    // 否则回退拼音解析（防止写错 key 而无法真正回滚原调频条目）。
-    auto capture = undo_model_.PopLastCommitCapture();
-    if (capture) {
-        auto pinyin_syllables = ParseSyllables(pinyin);
-        if (capture->first == text && !pinyin_syllables.empty() &&
-            capture->second.size() == pinyin_syllables.size()) {
-            // T9SyllableCode → rime::Code（同型互转）
-            Code code(capture->second.begin(), capture->second.end());
-            return WriteDictEntry(text, code, -1);
+    // partial 段尚未写入用户库：只移除与本次撤销匹配的最后一段捕获，不减已学词频。
+    // 用户显式长按删词由 deleteCandidate → Memory::OnDeleteEntry 独立处理。
+    const auto pinyin_syllables = ParseSyllables(pinyin);
+    const auto matches_partial = [&](const T9CapturedSegment& capture) {
+        return capture.first == text && !capture.second.empty() &&
+               !pinyin_syllables.empty() && capture.second.size() == pinyin_syllables.size();
+    };
+    if (!pinyin_syllables.empty()) {
+        if (!pending_fullcommit_captures_.empty() &&
+            matches_partial(pending_fullcommit_captures_.back())) {
+            const auto capture = std::move(pending_fullcommit_captures_.back());
+            pending_fullcommit_captures_.pop_back();
+            if (!undo_model_.commit_captures().empty() &&
+                undo_model_.commit_captures().back() == capture) {
+                undo_model_.PopLastCommitCapture();
+            }
+            T9LOG(">> ForgetEntry: cleared unlearned partial capture for '%s'", text.c_str());
+            return true;
+        }
+        // 显式整句撤销：只清本次尚未学习的捕获批次，保留已经学习的用户词数据。
+        std::vector<T9LearningEntry> ignored_plan;
+        if (BuildT9CapturedLearningPlan(text, pinyin, pending_fullcommit_captures_,
+                                        &ignored_plan)) {
+            pending_fullcommit_captures_.clear();
+            undo_model_.ClearCommitCaptures();
+            T9LOG(">> ForgetEntry: cleared full commit captures without userdb writes");
+            return false;
         }
     }
-    return UpdateDictEntry(text, pinyin, -1);
+    T9LOG(">> ForgetEntry: no matching partial capture for '%s'; keep learned data", text.c_str());
+    return false;
 }
 
 int T9Processor::QueryRimeConsumedDigits(
@@ -1092,7 +1177,7 @@ void T9Processor::EnterIdle() {
           last_commit_digit_sequence_.c_str());
     original_digit_sequence_.clear();
     last_commit_digit_sequence_.clear();
-    pending_fullcommit_capture_.reset();
+    pending_fullcommit_captures_.clear();
     state_machine_.EnterIdle();
     left_column_locked_ = false;
     separator_consumed_digits_.reset();   // 修复（2026-08-06）：外部清空触发的

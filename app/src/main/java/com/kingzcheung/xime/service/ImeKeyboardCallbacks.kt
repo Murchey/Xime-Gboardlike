@@ -479,7 +479,7 @@ internal fun rememberImeKeyboardCallbacks(
                 // deleteBeforeCursor，会把本次输入之前已上屏的文字误删。
                 val undone = service.t9PartialSegments.removeLastOrNull()
                 if (undone != null) {
-                    // undo 联动：撤销 right commit 段时回滚用户词典调频。
+                    // partial 段未学习，撤销只清除对应捕获。
                     service.serviceScope.launch(service.keyProcessingDispatcher) {
                         service.rimeEngine.t9Forget(undone.text, undone.pinyin)
                     }

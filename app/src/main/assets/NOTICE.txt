@@ -32,3 +32,19 @@ This product uses the FUTO Swipe encoder and displays the required
 "Powered by FUTO Swipe" attribution in the swipe input settings.
 The model weights are distributed under the FUTO Model Weights License 1.0;
 the full text is included at app/src/main/assets/futo-swipe/honorable_sturgeon/LICENSE.md.
+
+================================================================================
+rime-wanxiang dictionary supplements (duoyin_extra / cuoyin / wanxiang_common)
+================================================================================
+
+Source: https://github.com/amzxyz/rime-wanxiang (rime-wanxiang-base 18.4.3)
+Author: amzxyz and RIME-LMDG contributors
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+         https://creativecommons.org/licenses/by/4.0/
+
+Used for cn_dicts/duoyin_extra.dict.yaml and cn_dicts/cuoyin.dict.yaml:
+tone marks removed, pinyin normalized to rime-ice spelling (ü -> v),
+entries already present in this dictionary dropped, duplicate word/code
+pairs removed; original weights kept. See LICENSE-wanxiang-dictionary.txt.
+wanxiang_common is manually selected from dicts/jichu.dict.yaml; weights are
+capped at rime-ice base medians, with additional caps for 全奖 and 打新.

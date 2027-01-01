@@ -50,6 +50,35 @@ object RimeSharedFiles {
     }
 
     /**
+     * 九键包 t9_pinyin 依赖的 rime_ice 词库资产：rime_ice.dict.yaml 与其 import_tables 的 cn_dicts 目录词表。
+     * 这些文件归雾凇包，但九键包未卸载时必须参与缺失修复。
+     */
+    fun pinyinSimpDictionaryAssets(context: Context): Set<String> {
+        val result = mutableSetOf("rime_ice.dict.yaml")
+        val entries = runCatching { context.assets.list("$ASSETS_RIME_DIR/cn_dicts") }
+            .getOrNull().orEmpty()
+        for (entry in entries) {
+            if (entry.startsWith(".")) continue
+            result.add("cn_dicts/" + CompressedAssets.logicalName(entry))
+        }
+        return result
+    }
+
+    /**
+     * 逻辑相对路径 → assets 里的实际路径。
+     * 构建期会把个别大词表压成 `.xz`，磁盘名与逻辑名不同，按目录清单还原真实文件名。
+     */
+    fun assetPathFor(context: Context, relPath: String): String? {
+        val normalized = relPath.removePrefix("/").replace('\\', '/')
+        val parent = normalized.substringBeforeLast('/', "")
+        val fileName = normalized.substringAfterLast('/')
+        val dir = if (parent.isEmpty()) ASSETS_RIME_DIR else "$ASSETS_RIME_DIR/$parent"
+        val entries = runCatching { context.assets.list(dir) }.getOrNull() ?: return null
+        val actual = entries.firstOrNull { CompressedAssets.logicalName(it) == fileName } ?: return null
+        return if (parent.isEmpty()) "$ASSETS_RIME_DIR/$actual" else "$ASSETS_RIME_DIR/$parent/$actual"
+    }
+
+    /**
      * 被其他方案用 `__include` / `import_tables` 引用的**预设**方案与词表。
      *
      * 它们自身不作为独立方案启用，但缺了会让依赖它们的方案编译失败。

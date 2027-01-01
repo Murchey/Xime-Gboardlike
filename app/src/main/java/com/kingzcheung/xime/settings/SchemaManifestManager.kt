@@ -400,6 +400,17 @@ object SchemaManifestManager {
     /** app 内置共享文件（见 [RimeSharedFiles]）。 */
     fun sharedFileNames(context: Context): Set<String> = RimeSharedFiles.names(context)
 
+    /**
+     * 卸载时即使只由本包认领也不能删除的文件：共享文件 + 九键包仍在用时的 rime_ice 词库资产。
+     */
+    internal fun uninstallProtectedFiles(
+        fileNames: Collection<String>,
+        sharedFiles: Set<String>,
+        disabledPackages: Set<String>,
+    ): Set<String> = sharedFiles + fileNames.filter {
+        BuiltinPackages.isRequiredByPinyinSimp(it, disabledPackages)
+    }
+
     // ── Uninstall Using Manifest ──
 
     /**
@@ -449,6 +460,13 @@ object SchemaManifestManager {
 
             // 共享文件不随方案卸载删除；若生效的是本包覆盖版本则先回滚
             val builtinFiles = sharedFileNames(context)
+            // 九键包仍启用时，rime_ice.dict.yaml 与 cn_dicts 目录是 t9_pinyin 的词库依赖，
+            // 卸载雾凇包不能删掉它们，否则九键部署缺表无候选。
+            val protectedFiles = uninstallProtectedFiles(
+                files.keys().asSequence().toList(),
+                builtinFiles,
+                BuiltinSeedState.disabledPackages(context),
+            )
             val overriddenShared = files.keys().asSequence().filter { it in builtinFiles }.toList()
             if (overriddenShared.isNotEmpty()) {
                 SharedPresetOverrides.restoreAfterUninstall(context, schemeId, overriddenShared)
@@ -464,8 +482,8 @@ object SchemaManifestManager {
                     if (arr != null) jsonArrayToList(arr) else emptyList()
                 } else emptyList()
 
-                if (builtinFiles.contains(fn)) {
-                    // 共享文件：只解除当前包的声明，内容回滚在循环前统一处理
+                if (fn in protectedFiles) {
+                    // 共享/九键依赖文件：只解除当前包的声明，内容回滚在循环前统一处理
                     if (claimants.size <= 1) allFiles.remove(fn)
                     else claimEntry!!.put("claimedBy", JSONArray(claimants.filter { it != schemeId }))
                 } else if (claimants.size <= 1 || (claimants.size == 1 && claimants[0] == schemeId)) {

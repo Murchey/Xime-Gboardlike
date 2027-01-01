@@ -1,6 +1,6 @@
 # Rime schema
 # encoding: utf-8
-# T9 拼音九键（与 pinyin_simp 共享字典）
+# T9 拼音九键（与雾凇全拼、双拼共享 rime_ice 词典）
 # 参考雾凇拼音方案：数字序列直接由 RIME speller algebra 展开，
 # 引擎原生处理数字→拼音转换和多音节歧义消解。
 # 左侧候选区由 T9PinyinMap librime-t9 计算展示。
@@ -15,10 +15,8 @@ t9:
   # 日期翻译器开关（true=开启，false=关闭） 参考白霜实现，感谢白霜方案
   enable_date_translator: true
 
-  # 超越输入序列长度，借助简拼匹配长词召回开关（true=开启，false=关闭）
-  # 通过补丁注入 derive 简拼，让"几乎把/几乎从"等简拼长词能被 RIME 原生召回。
-  # 默认开启；关闭后简拼匹配长词不召回（仅完整拼音词、单字）。
-  enable_abbrev_recall: true
+  # 纯数字输入时只提前三个首音节单字，留出完整词的展位。
+  single_char_promote_max: 3
 
   # 日期翻译器触发词配置 参考白霜实现，感谢白霜方案
   date_translator:
@@ -34,7 +32,7 @@ t9:
 schema:
   schema_id: t9_pinyin
   name: 拼音九键
-  version: "2.0"
+  version: "2.1"
   description: |
     拼音九键方案，使用 ABC/DEF/GHI/JKL/MNO/PQRS/TUV/WXYZ 键位
 
@@ -93,11 +91,8 @@ speller:
     - derive/un$/uen/
     - derive/ui$/uei/
     - derive/iu$/iou/
-    - derive/([aeiou])ng$/$1gn/
-    - derive/([dtngkhrzcs])o(u|ng)$/$1o/
+    # 数字同码竞争激烈，不将键序颠倒、整段漏韵当作等价全拼。
     - derive/ong$/on/
-    - derive/ao$/oa/
-    - derive/([iu])a(o|ng?)$/a$1$2/
     # 九宫格数字映射（derive 创建双向映射：数字↔字母）
     - derive/[abc]/2/
     - derive/[def]/3/
@@ -109,7 +104,9 @@ speller:
     - derive/[wxyz]/9/
 
 translator:
-  dictionary: pinyin_simp
+  # 九键与全拼/双拼共用完整雾凇词库（8105/41448/base/ext/tencent/others + 多音/错音补充）。
+  # 原先挂 pinyin_simp：只有 AOSP 字表 + base，且自身旧权重会覆盖 base 权重。
+  dictionary: rime_ice
   prism: t9_pinyin
   spelling_hints: 100
   always_show_comments: true

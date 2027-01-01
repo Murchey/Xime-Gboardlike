@@ -13,6 +13,26 @@ object BuiltinPackages {
 
     fun isBuiltin(packageId: String): Boolean = packageId in ALL
 
+    /**
+     * 九键包（builtin_pinyin_simp）的 t9_pinyin 方案现在挂 rime_ice 词库，
+     * 依赖雾凇包（builtin_rime_ice）的 rime_ice.dict.yaml 与 cn_dicts 目录下的词表。
+     */
+    fun isPinyinSimpDictionaryAsset(relPath: String): Boolean {
+        val path = relPath.removePrefix("/").replace('\\', '/')
+        return path == "rime_ice.dict.yaml" || path.startsWith("cn_dicts/")
+    }
+
+    /**
+     * 文件所属内置包即使已卸载，只要九键包还未卸载，rime_ice 词库资产仍必须保留/同步，
+     * 否则 t9_pinyin 的 import_tables 缺表、部署无候选。
+     */
+    fun isRequiredByPinyinSimp(relPath: String, disabledPackages: Set<String>): Boolean =
+        isPinyinSimpDictionaryAsset(relPath) && PINYIN_SIMP !in disabledPackages
+
+    /** 资产同步/恢复时是否应跳过：所属内置包已卸载，且不再被九键包依赖。 */
+    fun isSkippedAsset(relPath: String, disabledPackages: Set<String>): Boolean =
+        packageFor(relPath) in disabledPackages && !isRequiredByPinyinSimp(relPath, disabledPackages)
+
     /** 当前方案是否由 app 内置；第三方导入方案不受内置字形补丁自动覆盖。 */
     fun isBuiltinSchema(schemaId: String): Boolean =
         schemaId == "rime_ice" ||

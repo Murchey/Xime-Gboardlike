@@ -64,8 +64,9 @@ public:
                          int candidate_text_length);
 
     // ── 用户词典调频（Kotlin 上屏路径为唯一真相源）──
-    // 调频文本与拼音由 Kotlin 在 full commit（含 partial 拼接）时传入，
-    // C++ 构造 RIME 原生 DictEntry 写入（key 由 RIME 生成）；撤销段时 ForgetEntry 回滚。
+    // 调频文本与拼音由 Kotlin 在 full commit（含 partial 拼接）时传入；
+    // MemorizeEntry 仅在允许学习时写 RIME 用户库；partial 段未学习，
+    // ForgetEntry 只清调频捕获、不写删除墓碑（显式删词走 Rime delete_candidate）。
     bool MemorizeEntry(const std::string& text, const std::string& pinyin);
     bool ForgetEntry(const std::string& text, const std::string& pinyin);
 
@@ -172,9 +173,7 @@ private:
     void EnsureTonedSyllableMap();
     // 判断音节是否含声调字符（非 ASCII 字节）。
     static bool HasTone(const std::string& syllable);
-    // 调频写入/回滚公共实现（MemorizeEntry/ForgetEntry 共用）：commits=+1 记忆 / -1 回滚。
-    bool UpdateDictEntry(const std::string& text, const std::string& pinyin, int commits);
-    // 使用已解析的 Code 直接写/回滚用户词典（MemorizeEntry 的右选码捕获路径复用）。
+    // 使用已解析的 Code 写用户词典；学习总开关关闭时拒绝任何写入（含墓碑）。
     bool WriteDictEntry(const std::string& text, const Code& code, int commits);
 
     // 方案 A（消费算法优化）：查询 RIME 候选的实际匹配结束位置，
@@ -209,11 +208,10 @@ private:
     char manual_delimiter_ = '\'';                       // 分隔符字符（从 speller.delimiter 读入）
     std::string original_digit_sequence_;
     std::string last_commit_digit_sequence_;
-    // 本次 FullCommit 右选的调频捕获，跨异步上屏链路存活。
-    // SelectCandidate 中同步暂存（避免 undo_model 在 EnterIdle 时被清空，
-    // 导致 MemorizeEntry 读到时为空、词典词被误判为场景 B/C）。
-    std::optional<std::pair<std::string, T9SyllableCode>>
-        pending_fullcommit_capture_;
+    // 本次组合各段右选调频捕获（text + 真实 Phrase 码），按选择顺序批量暂存，
+    // 跨异步上屏链路存活；MemorizeEntry 校验后逐段消费，ForgetEntry 只移除匹配的 partial 段。
+    std::vector<std::pair<std::string, T9SyllableCode>>
+        pending_fullcommit_captures_;
     // 左侧候选区模式（2026-08-07，英文九键适配）：
     // 构造时按 engine/translators 是否含 script_translator 判定（auto），
     // 可被 t9/left_panel_mode: pinyin|none 显式覆盖。
@@ -225,7 +223,7 @@ private:
     // 通过组件池与主翻译器（script_translator）共享 Table/Prism/db：
     //   dict_      dictionary: rime_frost + prism: t9
     //   user_dict_ user_dict:  rime_frost（enable_user_dict 默认 true）
-    // 由 Kotlin 在 full commit 时调用 MemorizeEntry/ForgetEntry 写入（UpdateEntry）。
+    // 由 Kotlin 在 full commit 时调用 MemorizeEntry 逐段学习，ForgetEntry 只清 partial 捕获。
     the<Dictionary> dict_;
     the<UserDictionary> user_dict_;
     // 音节→SyllableId 映射（惰性构建，与 UserDictionary::Lookup 的 RecruitEntry

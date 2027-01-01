@@ -50,6 +50,10 @@ internal fun promoteCorrectionCandidates(
     return newCandidates to newActions
 }
 
+/** T9 full commit 直写用户库绕过 Memory 门控；隐私输入与密码框都禁止写入。 */
+internal fun canMemorizeT9Selection(privacyInputEnabled: Boolean, secretEditor: Boolean): Boolean =
+    !privacyInputEnabled && !secretEditor
+
 internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     private companion object {
         /** 引擎未就绪时缓存按键的上限，防止异常堆积。 */
@@ -1400,7 +1404,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                 }
                             }
                             if (session != service.editorUndoSession) return
-                            // undo 联动：撤销段时回滚用户词典调频。
+                            // partial 段未学习，撤销只清除对应捕获。
                             val undone = service.t9PartialSegments.removeLastOrNull()
                             if (undone != null) {
                                 service.rimeEngine.t9Forget(undone.text, undone.pinyin)
@@ -1619,18 +1623,32 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 )
                 service.clearGlideSession()
                 service.uiState.value = service.uiState.value.copy(
-                    t9ResetSignal = service.uiState.value.t9ResetSignal + 1,
+                    t9ResetSignal = service.uiState.value.t9ResetSignal + if (isT9) 0 else 1,
                     t9RightCandidateSelectedCount = 0,
                     t9SelectedCandidatePinyin = ""
                 )
             }
-            // 用户词典调频：记忆实际上屏文本（后台线程，rimeLock 保护）。
-            if (isT9 && fullCommitText.isNotEmpty() && fullCommitPinyin.isNotEmpty()) {
+            // 用户词典调频：记忆实际上屏文本（后台线程，rimeLock 保护）；
+            // T9 直写绕过 Memory 门控，隐私输入或密码框不得写入用户库。
+            if (isT9 && fullCommitText.isNotEmpty() && fullCommitPinyin.isNotEmpty() &&
+                canMemorizeT9Selection(
+                    SettingsPreferences.isPrivacyInputEnabled(service),
+                    service.isSecretEditor(),
+                )
+            ) {
                 service.rimeEngine.t9Memorize(fullCommitText, fullCommitPinyin)
             }
             // T9 跳过了 service.rimeEngine.commit()，需显式清除 RIME composition，
             // 防止残留状态影响后续输入（在 service.keyProcessingDispatcher 上执行）。
-            if (isT9) service.rimeEngine.clearComposition()
+            if (isT9) {
+                service.rimeEngine.clearComposition()
+                // 先消费真实码，再触发会清空原生状态的 UI 复位。
+                withContext(Dispatchers.Main) {
+                    service.uiState.value = service.uiState.value.copy(
+                        t9ResetSignal = service.uiState.value.t9ResetSignal + 1,
+                    )
+                }
+            }
         } else {
             withContext(Dispatchers.Main) {
                 if (isT9) {

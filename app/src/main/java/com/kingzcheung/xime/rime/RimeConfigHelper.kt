@@ -1006,7 +1006,7 @@ object RimeConfigHelper {
                     logicalName.endsWith(".db")
                 ) {
                     val logicalAsset = CompressedAssets.logicalName(childAsset)
-                    if (BuiltinPackages.packageFor(logicalAsset) in disabled) continue
+                    if (BuiltinPackages.isSkippedAsset(logicalAsset, disabled)) continue
                     // *.custom.yaml 是补丁层文件（用户定制 + app 运行时写入：
                     // setEnabledSchemas 的启用列表、DoEnsureT9SchemaPatches 的
                     // T9 注入与个人词库 packs），覆盖会抹掉用户配置与第三方方案——
@@ -1162,10 +1162,17 @@ object RimeConfigHelper {
         val rimeDir = SchemaManager.getRimeDir(context)
         if (!rimeDir.exists()) rimeDir.mkdirs()
         var restored = 0
-        for (name in SchemaManifestManager.sharedFileNames(context)) {
+        val names = mutableSetOf<String>()
+        names += SchemaManifestManager.sharedFileNames(context)
+        // 九键包未卸载时，t9_pinyin 依赖的 rime_ice 词库（rime_ice.dict.yaml 与 cn_dicts 目录）也要补齐缺失
+        if (!BuiltinSeedState.isDisabled(context, BuiltinPackages.PINYIN_SIMP)) {
+            names += RimeSharedFiles.pinyinSimpDictionaryAssets(context)
+        }
+        for (name in names) {
             val target = File(rimeDir, name)
             if (target.isFile && target.length() > 0L) continue
-            copyAssetFile(context, "$ASSETS_RIME_DIR/$name", target)
+            val assetPath = RimeSharedFiles.assetPathFor(context, name) ?: continue
+            copyAssetFile(context, assetPath, target)
             if (target.isFile && target.length() > 0L) {
                 restored++
                 FileLogger.w(TAG, "Restored missing builtin file: $name")
@@ -1401,7 +1408,15 @@ object RimeConfigHelper {
                     // 除 yaml/lua 外，OpenCC 词典（.txt/.json/.ocd2）与 lua 数据（.db）也必须随
                     // assets 同步到用户 rime 目录，否则 simplifier 找不到 s2t.json/词典，
                     // 简繁切换会静默失效。
-                    if (BuiltinPackages.packageFor(relPath) in disabled) continue
+                    if (BuiltinPackages.packageFor(relPath) in disabled) {
+                        // 已卸载包默认跳过；但九键包仍启用时 rime_ice 词库是它的依赖，
+                        // 缺失时补回（已有内容不动，避免覆盖用户或第三方修改）。
+                        if (BuiltinPackages.isSkippedAsset(relPath, disabled)) continue
+                        if (targetFile.isFile && targetFile.length() > 0L) continue
+                        copyAssetFile(context, fullAssetPath, targetFile)
+                        copiedAny = true
+                        continue
+                    }
                     val needsCopy = !targetFile.exists() ||
                         !assetContentEquals(context, fullAssetPath, targetFile)
                     if (needsCopy) {

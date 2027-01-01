@@ -371,6 +371,11 @@ bool T9Translation::Next() {
             return !exhausted();
         }
         // 头部已满，消费者越过插入点 → 物化后缀窗口并按计划出候选。
+        // 跳过已交付的最后一条头部候选，保证窗口与头部不重叠。
+        if (!translation_->Next()) {
+            set_exhausted(true);
+            return false;
+        }
         MaterializeSuffixForPromotion();
         if (plan_order_.empty()) {
             set_exhausted(true);
