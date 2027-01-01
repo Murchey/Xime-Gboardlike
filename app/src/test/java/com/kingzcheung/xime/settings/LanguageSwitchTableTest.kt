@@ -1,7 +1,10 @@
 package com.kingzcheung.xime.settings
 
+import com.kingzcheung.xime.settings.BuiltinPackages
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LanguageSwitchTableTest {
@@ -87,6 +90,22 @@ class LanguageSwitchTableTest {
         assertEquals(
             entries,
             LanguageSwitchTable.mergeNewlyAvailable(entries, listOf("wubi86", "rime_ice"), setOf("wubi86", "rime_ice")),
+        )
+    }
+
+    @Test
+    fun builtInEnglishSchemaIsHiddenFromInputSchemeLists() {
+        assertTrue(BuiltinPackages.isHiddenInputSchema("english"))
+        assertFalse(BuiltinPackages.isHiddenInputSchema("rime_ice"))
+        assertFalse(BuiltinPackages.isHiddenInputSchema("wubi86"))
+        // 语言切换表可用方案不再包含实际 english 方案时，旧表项会被清理，仅保留 __english__。
+        assertEquals(
+            listOf("wubi86", english),
+            LanguageSwitchTable.normalize(
+                listOf("wubi86", "english", english),
+                current = "wubi86",
+                available = listOf("wubi86"),
+            ),
         )
     }
 

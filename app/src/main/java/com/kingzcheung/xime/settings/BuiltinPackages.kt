@@ -6,6 +6,10 @@ object BuiltinPackages {
     const val WUBI86 = "builtin_wubi86"
     const val PINYIN_SIMP = "builtin_pinyin_simp"
     const val SHARED = "builtin_shared"
+    const val ENGLISH_SCHEMA_ID = "english"
+
+    /** 内置缺省英文方案由语言切换表的 English 占位负责，不作为可选输入方案展示。 */
+    fun isHiddenInputSchema(schemaId: String): Boolean = schemaId == ENGLISH_SCHEMA_ID
 
     /** 用户可见、可卸载的内置包。shared 始终保留。 */
     val USER_VISIBLE = listOf(RIME_ICE, WUBI86, PINYIN_SIMP)
@@ -41,7 +45,7 @@ object BuiltinPackages {
             schemaId.startsWith("wubi98") ||
             schemaId.startsWith("pinyin_simp") ||
             schemaId.startsWith("t9_") ||
-            schemaId == "english" ||
+            schemaId == ENGLISH_SCHEMA_ID ||
             schemaId == "handwriting"
 
     /** 包版本从代表方案的 version 字段读取；shared 无版本。 */

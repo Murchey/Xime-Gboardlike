@@ -6,14 +6,15 @@ import android.content.Context
 object LanguageSwitchTable {
     const val ENGLISH_ID = "__english__"
     /** 内置纯英文方案：无论引擎 ascii_mode 为直输或候选态，都属于 English 语言位。 */
-    const val ENGLISH_SCHEMA_ID = "english"
+    const val ENGLISH_SCHEMA_ID = BuiltinPackages.ENGLISH_SCHEMA_ID
     private const val KEY = "language_key_switch_table"
     private const val KNOWN_KEY = "language_key_switch_table_known"
 
     fun availableSchemas(context: Context): List<SchemaMeta> {
         val enabled = SchemaManager.getEnabledSchemas(context).toSet()
         return SchemaManager.discoverSchemas(context).filter {
-            it.schemaId in enabled && SchemaManager.isSchemaCompiled(context, it.schemaId)
+            !BuiltinPackages.isHiddenInputSchema(it.schemaId) &&
+                it.schemaId in enabled && SchemaManager.isSchemaCompiled(context, it.schemaId)
         }
     }
 

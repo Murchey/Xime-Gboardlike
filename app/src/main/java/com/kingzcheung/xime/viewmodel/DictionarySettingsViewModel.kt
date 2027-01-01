@@ -38,6 +38,7 @@ class DictionarySettingsViewModel(application: Application) : AndroidViewModel(a
         viewModelScope.launch {
             val (schemas, enabledIds) = withContext(Dispatchers.IO) {
                 val allSchemas = SchemaManager.discoverSchemas(context)
+                    .filterNot { com.kingzcheung.xime.settings.BuiltinPackages.isHiddenInputSchema(it.schemaId) }
                 val enabled = SchemaManager.getEnabledSchemas(context)
                 Pair(allSchemas, enabled)
             }

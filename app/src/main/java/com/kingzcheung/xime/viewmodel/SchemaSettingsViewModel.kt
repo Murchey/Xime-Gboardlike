@@ -20,6 +20,7 @@ import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.PersonalDictManager
 import com.kingzcheung.xime.settings.SchemaManifestManager
 import com.kingzcheung.xime.settings.SchemaManager
+import com.kingzcheung.xime.settings.BuiltinPackages
 import com.kingzcheung.xime.settings.DeployStage
 import com.kingzcheung.xime.settings.SchemaPackageGroups
 import com.kingzcheung.xime.settings.SchemaPresets
@@ -98,6 +99,7 @@ class SchemaSettingsViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 val schemas = SchemaManager.discoverSchemas(context)
+                    .filterNot { BuiltinPackages.isHiddenInputSchema(it.schemaId) }
                 val enabled = SchemaManager.getEnabledSchemas(context)
                 val current = SettingsPreferences.getCurrentSchema(context)
                 val mapping = SchemaManifestManager.schemaPackageMapping(context)

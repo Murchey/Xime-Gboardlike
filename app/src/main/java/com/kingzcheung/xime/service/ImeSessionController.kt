@@ -373,7 +373,10 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             val enabledIds = SchemaManager.getEnabledSchemas(context)
             val allSchemas = SchemaManager.discoverSchemas(context)
             val schemas = allSchemas
-                .filter { meta -> meta.schemaId in enabledIds && SchemaManager.isSchemaCompiled(context, meta.schemaId) }
+                .filter { meta ->
+                    !com.kingzcheung.xime.settings.BuiltinPackages.isHiddenInputSchema(meta.schemaId) &&
+                        meta.schemaId in enabledIds && SchemaManager.isSchemaCompiled(context, meta.schemaId)
+                }
                 .map { meta ->
                     com.kingzcheung.xime.settings.SchemaInfo(
                         schemaId = meta.schemaId,
