@@ -7,7 +7,7 @@ cd /d "%~dp0.."
 echo ============================================
 echo  XimeGboard - Build signed release APKs by ABI
 echo    dist\ : 按 ABI 分开的 release APK（4 个架构）
-echo            内置语法模型 gram；联想 ONNX 模型不随包
+echo            内置语法模型 gram；联想模型与手写模型均不随包
 echo ============================================
 echo.
 
@@ -48,10 +48,10 @@ if exist "dist" rmdir /s /q "dist"
 mkdir "dist"
 
 rem ---------------------------------------------------------------
-rem 联想 ONNX 模型不再打进 APK，只构建一次（不再有 full / lite 两套包）。
+rem 联想模型与手写模型不再打进 APK，只构建一次（不再有 full / lite 两套包）。
 rem 语法模型 assets/gram/XimeGboard.gram 仍在 main assets 里，随包分发。
 rem ---------------------------------------------------------------
-echo [1/3] Building release APKs (no bundled predictive model)...
+echo [1/3] Building release APKs (no bundled predictive/handwriting models)...
 call :build_release RELEASE
 if errorlevel 1 exit /b 1
 call :collect
@@ -68,7 +68,8 @@ echo   armeabi-v7a - older 32-bit ARM phones
 echo   x86_64 / x86 - emulators and x86 tablets
 echo   universal 已取消：四个 ABI 已覆盖真机与模拟器
 echo.
-echo Note: 联想模型不再随包；装好后在 设置 -^> 智能 -^> 智能联想 里下载或导入模型。
+echo Note: 联想模型与手写模型不随包；手写模型在 设置 -^> 扩展商店 -^> 模型 里按需下载，
+echo       联想模型在 设置 -^> 智能 -^> 智能联想 里下载或导入。
 echo       语法模型（gram）已内置，安装即生效。
 echo.
 echo Note: these APKs use the public community certificate in app\keystore.properties.
