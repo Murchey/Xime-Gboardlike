@@ -7,6 +7,7 @@
 #ifndef RIME_DB_H_
 #define RIME_DB_H_
 
+#include <atomic>
 #include <rime_api.h>
 #include <rime/common.h>
 #include <rime/component.h>
@@ -63,6 +64,9 @@ class Db : public Class<Db, const string&> {
   bool disabled() const { return disabled_; }
   void disable() { disabled_ = true; }
   void enable() { disabled_ = false; }
+  // 九键直写和翻译器共用同一 Db，但各自缓存查询索引。
+  uint64_t user_dict_generation() const { return user_dict_generation_.load(); }
+  void AdvanceUserDictGeneration() { ++user_dict_generation_; }
 
  protected:
   string name_;
@@ -70,6 +74,7 @@ class Db : public Class<Db, const string&> {
   bool loaded_ = false;
   bool readonly_ = false;
   bool disabled_ = false;
+  std::atomic<uint64_t> user_dict_generation_{0};
 };
 
 class Transactional {

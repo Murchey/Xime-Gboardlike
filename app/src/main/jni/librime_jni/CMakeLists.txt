@@ -17,6 +17,7 @@ endif()
 
 # 包含 librime 头文件
 target_include_directories(rime_jni PRIVATE
+    ${CMAKE_SOURCE_DIR}/librime-overlay/src
     ${CMAKE_SOURCE_DIR}/librime/include
     ${CMAKE_SOURCE_DIR}/librime/src
     ${CMAKE_BINARY_DIR}/librime/src

@@ -139,6 +139,7 @@ data class KeyboardCallbacks(
     /** T9 候选词变换（hotPath 插件能力）：T9 控制器后台取数后调用，
      *  返回带引擎锚点的插件候选注入列表（text 追加项），null/空 = 不干预。 */
     val onTCandidateTransform: ((RimeProcessResult) -> List<com.kingzcheung.xime.service.T9CandidateInjection>?)? = null,
+    val onT9RankReader: ((Boolean) -> (() -> String?)?)? = null,
     val onShowQuickSendForm: (() -> Unit)? = null,
     /**
      * 从剪贴板面板主动拉取远端剪贴板内容（仅剪贴板同步已启用时非空）。

@@ -318,13 +318,13 @@ class RimeEngine {
         }
     }
 
-    fun processKeyAndGetResult(keycode: Int, mask: Int, sentenceStartAutoCap: Boolean = false): RimeProcessResult {
+    fun processKeyAndGetResult(keycode: Int, mask: Int, sentenceStartAutoCap: Boolean = false, preceding: String? = null): RimeProcessResult {
         if (!isInitialized) return defaultProcessResult()
         return tryLocked(defaultProcessResult()) {
             if (!nativeHasSession() && !createSessionWithOptions())
                 return@tryLocked defaultProcessResult()
             applySentenceCapsAtNewComposition(sentenceStartAutoCap)
-            nativeProcessKeyAndGetResult(keycode, mask).also { lastKnownAsciiMode = it.isAsciiMode }
+            nativeProcessKeyAndGetResult(keycode, mask, preceding?.toByteArray()).also { lastKnownAsciiMode = it.isAsciiMode }
         }
     }
 
@@ -410,6 +410,10 @@ class RimeEngine {
                 )
             }.toTypedArray()
         }
+    }
+
+    internal fun isInputEmptyForRank(): Boolean? = tryLocked<Boolean?>(null) {
+        if (nativeHasSession()) nativeGetInput()?.isEmpty() else true
     }
 
     fun getInput(): String {
@@ -536,11 +540,11 @@ class RimeEngine {
      * @param input 拼音或数字字符串，如 "zhongguo" 或 "54482"
      * @return 是否设置成功
      */
-    fun setInput(input: String): Boolean {
+    fun setInput(input: String, preceding: String? = null): Boolean {
         if (!isInitialized) return false
         return tryLocked(false) {
             if (!nativeHasSession() && !createSessionWithOptions()) return@tryLocked false
-            nativeSetInput(input)
+            nativeSetInput(input, preceding?.toByteArray())
         }
     }
 
@@ -958,7 +962,7 @@ class RimeEngine {
     private external fun nativeIsMaintaining(): Boolean
     private external fun nativeGetCurrentSchema(): String?
     private external fun nativeProcessKey(keycode: Int, mask: Int): Boolean
-    private external fun nativeProcessKeyAndGetResult(keycode: Int, mask: Int): RimeProcessResult
+    private external fun nativeProcessKeyAndGetResult(keycode: Int, mask: Int, preceding: ByteArray?): RimeProcessResult
     private external fun nativeGetProcessResult(processed: Boolean): RimeProcessResult
     private external fun nativeGetCandidates(): Array<String>?
     private external fun nativeGetCandidatesWithComments(): Array<Array<String>>?
@@ -978,7 +982,7 @@ class RimeEngine {
     private external fun nativeCommit(): String?
     private external fun nativeCommitComposition(): String?
     private external fun nativeClearComposition()
-    private external fun nativeSetInput(input: String): Boolean
+    private external fun nativeSetInput(input: String, preceding: ByteArray?): Boolean
     private external fun nativeToggleAsciiMode(): Boolean
     private external fun nativeIsAsciiMode(): Boolean
     private external fun nativeSetOption(option: String, value: Boolean)
@@ -1088,7 +1092,7 @@ class RimeEngine {
     private external fun nativeT9SelectPinyinDirect(pinyin: String, digitLength: Int): Boolean
     private external fun nativeT9GetLeftPanelState(): String?
     private external fun nativeT9ClearComposition(mode: Int)
-    private external fun nativeT9FlushRimeInput()
+    private external fun nativeT9FlushRimeInput(preceding: ByteArray?)
     private external fun nativeT9GetAndConsumeUndoneRightCommitCount(): Int
     private external fun nativeT9GetRemainingDigits(): String?
     private external fun nativeT9GetFirstSyllableOptions(digits: String, maxResults: Int): String?
@@ -1172,10 +1176,10 @@ class RimeEngine {
      * 真正触发引擎 compose 的调用延迟到此处执行。必须由调用方保证在
      * processKey 之后的**后台线程**调用，避免引擎 compose（2-23ms）阻塞 UI 线程。
      */
-    fun t9FlushRimeInput() {
+    fun t9FlushRimeInput(preceding: String? = null) {
         if (!isInitialized) return
         tryLocked(Unit) {
-            nativeT9FlushRimeInput()
+            nativeT9FlushRimeInput(preceding?.toByteArray())
         }
     }
 

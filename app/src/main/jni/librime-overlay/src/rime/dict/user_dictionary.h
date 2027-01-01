@@ -119,6 +119,7 @@ class UserDictionary : public Class<UserDictionary, const Ticket&> {
   // leveldb Seek，换成内存二分后降到亚微秒。造词/提交时置脏重建。
   vector<pair<string, string>> key_index_;
   bool key_index_valid_ = false;
+  uint64_t key_index_generation_ = 0;
   bool key_index_oversized_ = false;  // 库太大，放弃镜像，直接用 leveldb
 };
 

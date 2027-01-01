@@ -1,5 +1,6 @@
 #include "t9_filter.h"
 
+#include <algorithm>
 #include <cctype>
 #include <sstream>
 #include <vector>
@@ -15,6 +16,7 @@
 #include <rime/config.h>
 #include <rime/common.h>
 #include <rime/gear/translator_commons.h>  // Phrase（Phrase 码缓存）
+#include <rime/gear/pinyin_rank_translation.h>  // 共用前文边界排序
 #include "t9_digit_userdict.h"  // 去重集合（T9 用户词文本）
 #include "t9_processor.h"  // T9ProcessorRequire / CachePhraseCode（Phrase 码缓存）
 #endif
@@ -540,8 +542,9 @@ an<Translation> T9Filter::Apply(an<Translation> translation,
     // 锁定或收敛，候选列表本来就以目标词优先——继续提权反而把用户想要的
     // 多音节词挤出首页（实测 SegmentedInputRecallsWord 53 例回归）。
     int promote_after = 0;
+    std::string input;
     if (single_char_promote_after_ > 0 && engine_ && engine_->context()) {
-        const std::string& input = engine_->context()->input();
+        input = engine_->context()->input();
         bool all_digits = !input.empty();
         for (char c : input) {
             if (c < '0' || c > '9') {
@@ -551,9 +554,24 @@ an<Translation> T9Filter::Apply(an<Translation> translation,
         }
         if (all_digits) promote_after = single_char_promote_after_;
     }
+    // 前文重排只动首音节提权边界之前的候选，避免改变头部/提权集合。
+    // ScriptTranslator 仅在完整输入且光标末尾时填入 grammar/correction。
+    an<Translation> ranked = translation;
+    auto& rank = PinyinRankCurrentContext();
+    if (promote_after > 0 && !input.empty() && rank.enabled &&
+        !rank.preceding.empty() && rank.grammar && rank.correction &&
+        engine_ && engine_->context() &&
+        engine_->context()->caret_pos() == input.size()) {
+        const size_t window = std::min<size_t>(5, static_cast<size_t>(promote_after));
+        if (window >= 2) {
+            ranked = New<PinyinRankTranslation>(
+                ranked, rank.preceding, rank.grammar, input.size(), rank.correction,
+                window, true);
+        }
+    }
     // 去重由 filter 链末尾的 uniquifier 兜底，t9_filter 做 preedit 转换 +
     // （开启时）首音节单字提权。
-    return New<T9Translation>(translation, auto_delimiter_, manual_delimiter_,
+    return New<T9Translation>(ranked, auto_delimiter_, manual_delimiter_,
                               convert_preedit_, promote_after,
                               single_char_promote_max_);
 }

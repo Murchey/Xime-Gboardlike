@@ -45,6 +45,7 @@ class T9InputController(
      *  （阻塞至多 15ms，主线程零等待）；返回带引擎锚点的插件候选注入列表
      *  （text 追加项），引擎结果原样使用（T9 不支持引擎引用替换）。null = 不干预。 */
     private val candidateTransform: ((RimeProcessResult) -> List<com.kingzcheung.xime.service.T9CandidateInjection>?)? = null,
+    private val rankReader: ((Boolean) -> (() -> String?)?)? = null,
 ) {
     companion object {
         private const val TAG = "T9InputController"
@@ -299,12 +300,13 @@ class T9InputController(
 
     fun onDigitPressed(digit: String) {
         val code = digit[0].code
+        val readRank = rankReader?.invoke(cachedInput.isEmpty())
         enqueue {
             rimeEngine.processKey(code, 0)
             // C++ T9Processor 采用异步 flush 模型：processKey 只标记 pending 动作，
             // 必须调用 FlushRimeInput 才能真正触发 set_input → compose。
             // 全程在后台线程执行，引擎 compose（2-23ms）不阻塞 UI 线程。
-            rimeEngine.t9FlushRimeInput()
+            rimeEngine.t9FlushRimeInput(readRank?.invoke())
             refreshOnBackground()
         }
     }
@@ -365,19 +367,20 @@ class T9InputController(
             }
         }
         if (!shouldLaunch) return
+        val readRank = rankReader?.invoke(false)
         enqueue {
             try {
-                processDelete(callback)
+                processDelete(callback, readRank)
             } finally {
-                drainPendingDeletes(callback)
+                drainPendingDeletes(callback, readRank)
             }
         }
     }
 
     /** 单次退格：processKey → flush → 撤销计数 → 取全量结果 → Main 刷新 + 回调。 */
-    private suspend fun processDelete(callback: (DeleteResult) -> Unit) {
+    private suspend fun processDelete(callback: (DeleteResult) -> Unit, readRank: (() -> String?)?) {
         val result = rimeEngine.processKey(0xff08, 0)
-        rimeEngine.t9FlushRimeInput()
+        rimeEngine.t9FlushRimeInput(readRank?.invoke())
         val undoneCount = rimeEngine.t9GetAndConsumeUndoneRightCommitCount()
         val data = fetchAll()
         val (finalResult, injections) = transformInjections(data.result)
@@ -399,7 +402,7 @@ class T9InputController(
     }
 
     /** 消费长按退格期间累积的额外退格请求（t9Dispatcher 上顺序执行）。 */
-    private suspend fun drainPendingDeletes(callback: (DeleteResult) -> Unit) {
+    private suspend fun drainPendingDeletes(callback: (DeleteResult) -> Unit, readRank: (() -> String?)?) {
         while (true) {
             val shouldDrain = synchronized(deleteCoalesceLock) {
                 if (pendingDeleteCount == 0) {
@@ -412,7 +415,7 @@ class T9InputController(
             }
             if (!shouldDrain) break
             try {
-                processDelete(callback)
+                processDelete(callback, readRank)
             } catch (t: Throwable) {
                 FileLogger.e(TAG, "onDeleted drain failed", t)
             }

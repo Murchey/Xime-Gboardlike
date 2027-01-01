@@ -35,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -48,10 +49,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.R
 import com.kingzcheung.xime.i18n.tr
 import com.kingzcheung.xime.personalngram.PersonalNgramRepository
+import com.kingzcheung.xime.rerank.PinyinRankActivation
 import com.kingzcheung.xime.rime.RimeConfigHelper
 import com.kingzcheung.xime.settings.GramActivation
 import com.kingzcheung.xime.settings.GramImporter
@@ -80,6 +84,9 @@ fun GrammarModelSettingsContent(
     var exportTarget by remember { mutableStateOf<GramImporter.GramFile?>(null) }
     var personalModelBytes by remember {
         mutableStateOf(PersonalNgramRepository.modelFile(context).let { if (it.isFile) it.length() else 0L })
+    }
+    var pinyinRankEnabled by remember {
+        mutableStateOf(PinyinRankActivation.isPreferenceEnabled(context))
     }
 
     val importLauncher = rememberLauncherForActivityResult(
@@ -357,6 +364,42 @@ fun GrammarModelSettingsContent(
 
             item {
                 PersonalNgramSettingsSection(onModelChanged = { personalModelBytes = it })
+            }
+
+            item {
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                Text(
+                    text = tr(R.string.s_pinyin_rank_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = tr(R.string.s_pinyin_rank_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val rankLabel = tr(R.string.s_pinyin_rank_switch)
+                    Text(
+                        text = rankLabel,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        modifier = Modifier.semantics { contentDescription = rankLabel },
+                        checked = pinyinRankEnabled,
+                        onCheckedChange = { enabled ->
+                            PinyinRankActivation.setPreferenceEnabled(context, enabled)
+                            pinyinRankEnabled = enabled
+                        },
+                    )
+                }
             }
 
             item {

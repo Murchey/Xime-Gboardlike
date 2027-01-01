@@ -64,6 +64,17 @@ foreach(line IN LISTS LIBRIME_OVERLAY_LINES)
     math(EXPR LIBRIME_OVERLAY_ALREADY "${LIBRIME_OVERLAY_ALREADY} + 1")
     continue()
   endif()
+  # 允许旧版本已验证的九键覆盖层直接升级。
+  if((rel_path STREQUAL "rime/gear/script_translator.cc" AND
+      cur_sha STREQUAL "d2c94de91cd877ab4b04315ba73cb4d360b505f67f7a097f0998add3765163a3")
+     OR (rel_path STREQUAL "rime/dict/db.h" AND
+         cur_sha STREQUAL "994f660da88034b0662cbbe27157a01407231970ff6c9e5e5aacd3f8da572178")
+     OR (rel_path STREQUAL "rime/dict/user_dictionary.cc" AND
+         cur_sha STREQUAL "79aeb62b199b5efc569406014c0b7f2f0626ef65d0676af7d887a73e2e8afca0")
+     OR (rel_path STREQUAL "rime/dict/user_dictionary.h" AND
+         cur_sha STREQUAL "20ce66dab2b8b59a09b82e489025798a8bfbc04fb32958a17810d84af1bc9e11"))
+    set(base_sha "${cur_sha}")
+  endif()
   if(NOT cur_sha STREQUAL base_sha)
     message(FATAL_ERROR
       "librime 覆盖层基线不匹配：${rel_path}\n"
@@ -75,8 +86,7 @@ foreach(line IN LISTS LIBRIME_OVERLAY_LINES)
   if(NOT EXISTS "${overlay_file}")
     message(FATAL_ERROR "librime 覆盖层缺少副本：${overlay_file}")
   endif()
-  # 优先用补丁：补丁能套用就说明上游结构没变，套不上时再退回整文件副本。
-  # （补丁与副本由同一轮修改生成，结果哈希相同，manifest 会再校验一次。）
+  # 优先尝试历史补丁，失败或目标哈希不符时使用完整副本。
   execute_process(
     COMMAND git apply --whitespace=nowarn "${LIBRIME_OVERLAY_DIR}/patches/${patch_file}"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/librime"

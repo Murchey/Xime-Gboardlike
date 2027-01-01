@@ -3388,6 +3388,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         ImeLatencyTrace.onStartInput()
         super.onStartInput(attribute, restarting)
+        pinyinRankSession.clear()
         if (!restarting) {
             cancelStartDecisionRetry()
             asciiModeController.beginInputSession()
@@ -3690,6 +3691,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 return
             }
             if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) clearEnglishPunctuationSpace()
+            if (candidatesStart < 0 && (oldSelStart != newSelStart || oldSelEnd != newSelEnd)) pinyinRankSession.clear()
             if (!shouldBreakCompositionOnSelectionChange(
                     oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd
                 )
@@ -4265,6 +4267,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onFinishInput() {
         standaloneShiftKey = KeyEvent.KEYCODE_UNKNOWN
         super.onFinishInput()
+        pinyinRankSession.clear()
         cancelStartDecisionRetry()
         pendingStartDecision = false
         pendingStartEditorInfo = null
@@ -4301,6 +4304,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        pinyinRankSession.clear()
         mainWindowGlassBlurVisible = false
         clearInputState()
         recentClipboardItemsState.value = emptyList()
@@ -4903,6 +4907,53 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     internal val candidateTransform = CandidateTransformCoordinator(this)
     internal val candidateRerank = CandidateRerankCoordinator(this)
 
+    private val pinyinRankSession = com.kingzcheung.xime.rerank.PinyinRankSession()
+
+    /** 只在主线程读宿主；九键队列只消费有有效期的快照，不等待主线程。 */
+    private fun capturePinyinRank(newComposition: Boolean): (() -> String?)? {
+        val state = uiState.value
+        val schema = state.currentSchemaId
+        val info = currentInputEditorInfo
+        val session = editorUndoSession
+        val settings = com.kingzcheung.xime.rerank.PinyinRankActivation
+        if (!settings.isEnabled(this) || editorSelectionStart < 0 ||
+            editorSelectionStart != editorSelectionEnd || t9PartialSegments.isNotEmpty() ||
+            !com.kingzcheung.xime.rerank.PinyinRankGate.allows(
+                schema, editorRestricted || info == null ||
+                    (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0),
+                SettingsPreferences.isPrivacyInputEnabled(this), isHostEditorTarget(), state.isAsciiMode,
+            ) || (schema != "t9_pinyin" &&
+                com.kingzcheung.xime.rerank.CandidateRerankActivation.isEnabled(this))
+        ) {
+            pinyinRankSession.clear()
+            return null
+        }
+        if (newComposition) {
+            val before = runCatching {
+                currentInputConnection?.getTextBeforeCursor(16, 0)?.toString()
+            }.getOrNull().orEmpty()
+            pinyinRankSession.begin(session, schema, before)
+        }
+        val read = pinyinRankSession.reader(session, schema) ?: return null
+        return {
+            if (session == editorUndoSession && schema == uiState.value.currentSchemaId &&
+                !uiState.value.isAsciiMode && !SettingsPreferences.isPrivacyInputEnabled(this)
+            ) read() else null
+        }
+    }
+
+    internal fun t9RankReader(newComposition: Boolean): (() -> String?)? =
+        if (uiState.value.currentSchemaId == "t9_pinyin") capturePinyinRank(newComposition) else null
+
+    internal suspend fun pinyinRankPreceding(session: Long, startIfEmpty: Boolean = false): String? {
+        if (!com.kingzcheung.xime.rerank.PinyinRankActivation.isEnabled(this)) return null
+        val fresh = startIfEmpty && (rimeEngine.isInputEmptyForRank() ?: return null)
+        val read = withContext(Dispatchers.Main) {
+            if (session == editorUndoSession) capturePinyinRank(fresh) else null
+        }
+        return read?.invoke()
+    }
+
     override fun commitText(text: String) {
         if (textCommit.commitEmojiSearchText(text)) return
         commitTextAndPredict(text, isPaste = false)
@@ -4993,6 +5044,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * 需在主线程调用。
      */
     internal fun commitTextSilently(text: String, isPaste: Boolean = false) {
+        pinyinRankSession.clear()
         if (text.isNotEmpty()) {
             clearEnglishPunctuationSpace()
             dismissEnglishSuggestions()

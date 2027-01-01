@@ -684,6 +684,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 }
                 "word_separator" -> {
                     if (candState.isComposing || candState.inputText.isNotEmpty()) {
+                        val rankPreceding = service.pinyinRankPreceding(session)
+                        if (session != service.editorUndoSession) return@launch
                         val raw = service.rimeEngine.getInput()
                         val caretAt = service.editingCaretPos
                         if (caretAt in 0 until raw.length) {
@@ -692,13 +694,13 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                             val newInput = raw.substring(0, caretAt) + "'" + raw.substring(caretAt)
                             service.editingCaretPos = caretAt + 1
                             service.editingCaretInput = newInput
-                            service.rimeEngine.setInput(newInput)
+                            service.rimeEngine.setInput(newInput, rankPreceding)
                             sendTransformedResult(service.rimeEngine.getProcessResult(true)) {
                                 if (service.calculatorEngine.isActive()) updateCalculatorCandidates()
                             }
                         } else {
                             // 输入末尾插入分隔符（0x27 = '）
-                            val result = service.rimeEngine.processKeyAndGetResult(0x27, 0)
+                            val result = service.rimeEngine.processKeyAndGetResult(0x27, 0, preceding = rankPreceding)
                             if (result.processed) {
                                 sendTransformedResult(result)
                             } else {
@@ -882,12 +884,14 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                             if (!state.isAsciiMode && candState.isComposing && (!isShifted || isEnglishCandidateLetter) &&
                                 editingCaret in 0..editingInput.length && editingInput.isNotEmpty()
                             ) {
+                                val rankPreceding = service.pinyinRankPreceding(session)
+                                if (session != service.editorUndoSession) return@launch
                                 val ch = keyCode.toChar()
                                 val newInput = editingInput.substring(0, editingCaret) + ch +
                                     editingInput.substring(editingCaret)
                                 service.editingCaretPos = editingCaret + 1
                                 service.editingCaretInput = newInput
-                                service.rimeEngine.setInput(newInput)
+                                service.rimeEngine.setInput(newInput, rankPreceding)
                                 sendTransformedResult(service.rimeEngine.getProcessResult(true)) {
                                     if (service.calculatorEngine.isActive()) updateCalculatorCandidates()
                                 }
@@ -901,8 +905,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                     }
                                 }
                                 if (session != service.editorUndoSession) return@launch
+                                val rankPreceding = service.pinyinRankPreceding(session, startIfEmpty = true)
+                                if (session != service.editorUndoSession) return@launch
                                 val result = service.rimeEngine.processKeyAndGetResult(
                                     keyCode, mask, sentenceStartAutoCap = sentenceAutoCap,
+                                    preceding = rankPreceding,
                                 )
                             if (result.processed) {
                                 if (isShiftedChinese && result.committedText != char) {
@@ -1368,6 +1375,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
 
             // 2. Rime 编码中：让 Rime 处理退格，更新候选
             candState.isComposing || candState.inputText.isNotEmpty() -> {
+                val rankPreceding = service.pinyinRankPreceding(session)
+                if (session != service.editorUndoSession) return
                 val editingCaret = service.editingCaretPos
                 val editingInput = if (editingCaret > 0) service.rimeEngine.getInput() else ""
                 if (editingCaret > 0 && editingInput.length >= editingCaret) {
@@ -1376,7 +1385,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     val newInput = editingInput.removeRange(editingCaret - 1, editingCaret)
                     service.editingCaretPos = if (newInput.isEmpty()) -1 else editingCaret - 1
                     service.editingCaretInput = newInput
-                    service.rimeEngine.setInput(newInput)
+                    service.rimeEngine.setInput(newInput, rankPreceding)
                     val result = service.rimeEngine.getProcessResult(true)
                     if (result.inputText.isEmpty()) {
                         service.rimeEngine.clearComposition()
@@ -1385,8 +1394,12 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     if (session != service.editorUndoSession) return
                     sendTransformedResult(result, editorSession = session) { if (service.calculatorEngine.isActive()) updateCalculatorCandidates() }
                 } else {
-                    service.rimeEngine.processKey(0xff08, 0)
-                    val result = service.rimeEngine.getProcessResult(true)
+                    val result = if (rankPreceding == null) {
+                        service.rimeEngine.processKey(0xff08, 0)
+                        service.rimeEngine.getProcessResult(true)
+                    } else {
+                        service.rimeEngine.processKeyAndGetResult(0xff08, 0, preceding = rankPreceding)
+                    }
                     if (result.inputText.isEmpty()) {
                         service.rimeEngine.clearComposition()
                         // T9 部分提交：剩余编码删完后，已上屏/ composing 的部分候选词无法用

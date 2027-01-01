@@ -22,6 +22,8 @@ file(GLOB RIME_T9_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cc)
 # 作为 librime plugin 子项目构建时编译；独立测试构建时跳过（无 RIME 头文件）
 if(NOT T9_BUILD_TESTS)
   add_library(rime-t9-objs OBJECT ${RIME_T9_SRC})
+  target_include_directories(rime-t9-objs PRIVATE
+      ${CMAKE_SOURCE_DIR}/librime-overlay/src)
   if(BUILD_SHARED_LIBS)
     set_target_properties(rime-t9-objs PROPERTIES POSITION_INDEPENDENT_CODE ON)
   endif()

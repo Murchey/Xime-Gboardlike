@@ -485,6 +485,7 @@ internal fun rememberImeKeyboardCallbacks(
                     }
                 }
             },
+            onT9RankReader = service::t9RankReader,
             onT9RefreshComposition = { composition, injections ->
                 // composition 由 T9 控制器在 flush 后一次取回并传入。
                 val search = com.kingzcheung.xime.ui.emoji.EmojiSearchInput

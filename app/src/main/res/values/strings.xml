@@ -1968,6 +1968,9 @@
     <string name="s_personal_ngram_doc_enabled">同时满足两点：① 页面显示已有个人微调模型（训练成功或导入有效模型，且不是“尚未训练”）；② 已打开「启用个人 N-gram 重排」（训练或导入成功后会自动开启）。此时候选重排会叠加个人模型分数，属于启用微调版本后的模型。若没有个人模型、模型无效或重排开关关闭，即使旧版模型启用，也不算启用微调版本；关闭开关或清空模型即可退出。</string>
     <string name="s_personal_ngram_time_dialog_title">选择每日训练时间</string>
     <string name="s_personal_ngram_rerank_need_model">请先训练个人模型，再启用个人 N-gram 重排</string>
+    <string name="s_pinyin_rank_title">拼音前文排序</string>
+    <string name="s_pinyin_rank_desc">使用本地语法模型，根据光标前的文字调整候选顺序。支持内置九键、全拼、双拼及其 14/17/18 键方案。默认关闭；非九键方案优先使用已启用的个人重排。</string>
+    <string name="s_pinyin_rank_switch">启用拼音前文排序</string>
 <string name="s_bianma_qita">其他</string>
 <string name="s_bianma_wubi">五笔</string>
 <string name="s_ciku">词库</string>

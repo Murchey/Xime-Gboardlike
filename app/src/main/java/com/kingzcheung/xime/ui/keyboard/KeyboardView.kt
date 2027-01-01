@@ -203,6 +203,7 @@ fun KeyboardView(
             },
             onRightCommitUndone = callbacks.onT9RightCommitUndone,
             candidateTransform = callbacks.onTCandidateTransform,
+            rankReader = callbacks.onT9RankReader,
         )
     }
 

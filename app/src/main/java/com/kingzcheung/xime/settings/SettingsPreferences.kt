@@ -1320,6 +1320,16 @@ private const val DEFAULT_PREDICTION_MODEL_ID = "predictive-text-small"
         getPrefs(context).edit().putBoolean(KEY_CANDIDATE_RERANK_ENABLED, enabled).apply()
     }
 
+    /** 拼音前文排序独立开关；默认关闭，与个人 N-gram 重排互不启用。 */
+    private const val KEY_PINYIN_RANK_ENABLED = "pinyin_rank_enabled"
+
+    fun isPinyinRankEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_PINYIN_RANK_ENABLED, false)
+
+    fun setPinyinRankEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_PINYIN_RANK_ENABLED, enabled).apply()
+    }
+
     /** 空格上屏联想候选：有联想候选时按空格键直接上屏第一个联想词（而非空格字符） */
     fun isSpaceCommitAssociationEnabled(context: Context): Boolean {
         return getPrefs(context).getBoolean(KEY_SPACE_COMMIT_ASSOCIATION, false)

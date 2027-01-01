@@ -565,7 +565,9 @@ bool UserDictionary::UpdateEntry(const DictEntry& entry,
     v.dee = algo::formula_d(0.0, (double)tick_, v.dee, (double)v.tick);
   }
   v.tick = tick_;
-  return db_->Update(key, v.Pack());
+  if (!db_->Update(key, v.Pack())) return false;
+  db_->AdvanceUserDictGeneration();
+  return true;
 }
 
 bool UserDictionary::UpdateTickCount(TickCount increment) {
@@ -584,8 +586,10 @@ bool UserDictionary::Initialize() {
 }
 
 bool UserDictionary::EnsureKeyIndex() {
-  if (key_index_valid_)
+  const auto generation = db_->user_dict_generation();
+  if (key_index_valid_ && key_index_generation_ == generation)
     return true;
+  key_index_valid_ = false;
   if (key_index_oversized_)
     return false;
   // 每条键值约 150 字节（含 string 开销），5 万条约 7.5MB，超过就不再镜像：
@@ -610,6 +614,7 @@ bool UserDictionary::EnsureKeyIndex() {
   if (key_index_.empty())
     return false;  // 空库不置有效：之后造词了还能重建
   key_index_valid_ = true;
+  key_index_generation_ = generation;
   // leveldb 本身按字节序返回，直接就是有序的
   LOG(INFO) << "user dict '" << name_ << "': cached " << key_index_.size()
             << " entries in memory.";
@@ -645,13 +650,17 @@ bool UserDictionary::RevertRecentTransaction() {
     return false;
   if (time(NULL) - transaction_time_ > 3 /*seconds*/)
     return false;
-  return db->AbortTransaction();
+  if (!db->AbortTransaction()) return false;
+  db_->AdvanceUserDictGeneration();
+  return true;
 }
 
 bool UserDictionary::CommitPendingTransaction() {
   auto db = As<Transactional>(db_);
   if (db && db->in_transaction()) {
-    return db->CommitTransaction();
+    if (!db->CommitTransaction()) return false;
+    db_->AdvanceUserDictGeneration();
+    return true;
   }
   return false;
 }

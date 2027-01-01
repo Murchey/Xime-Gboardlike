@@ -8,6 +8,7 @@
 #include <rime/schema.h>
 #include <rime/algo/algebra.h>
 #include <rime/gear/grammar.h>
+#include <rime/gear/pinyin_rank.h>
 #include <rime/engine.h>
 #include <rime/context.h>
 #include <rime/menu.h>
@@ -40,6 +41,16 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unwind.h> // 信号安全的 native 调用栈采集
+
+// Kotlin 用标准 UTF-8，避免 JNI 修改版 UTF-8 拆开补充平面字符。
+static std::string RankPreceding(JNIEnv* env, jbyteArray bytes) {
+    if (!bytes) return {};
+    const auto size = env->GetArrayLength(bytes);
+    if (size <= 0 || size > 32) return {};
+    std::string text(size, 0);
+    env->GetByteArrayRegion(bytes, 0, size, reinterpret_cast<jbyte*>(text.data()));
+    return text;
+}
 
 // gram 打分不可用时的返回值（与 Grammar::Evaluate 的 kPenalty 同源：
 // log(1e-6) ≈ -13.8155。调用方据此判断"没有 gram 信号"，不要当成真实分数）。
@@ -1978,8 +1989,10 @@ extern "C"
         JNIEnv *env,
         jobject thiz,
         jint keycode,
-        jint mask)
+        jint mask,
+        jbyteArray preceding)
     {
+        rime::PinyinRankScope rank_scope(preceding != nullptr, RankPreceding(env, preceding));
         ensureJniCache(env);
 
         ProcessResult result = Rime::Instance().processKeyAndGetResult(keycode, mask);
@@ -2087,8 +2100,10 @@ extern "C"
     Java_com_kingzcheung_xime_rime_RimeEngine_nativeSetInput(
         JNIEnv *env,
         jobject thiz,
-        jstring input)
+        jstring input,
+        jbyteArray preceding)
     {
+        rime::PinyinRankScope rank_scope(preceding != nullptr, RankPreceding(env, preceding));
         const char *input_str = env->GetStringUTFChars(input, nullptr);
         if (!input_str)
         {
@@ -3440,8 +3455,10 @@ extern "C"
     JNIEXPORT void JNICALL
     Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9FlushRimeInput(
         JNIEnv *env,
-        jobject thiz)
+        jobject thiz,
+        jbyteArray preceding)
     {
+        rime::PinyinRankScope rank_scope(preceding != nullptr, RankPreceding(env, preceding));
         rime::T9Processor *proc = rime::T9ProcessorRequire();
         if (!proc)
             return;

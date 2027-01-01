@@ -25,6 +25,7 @@
 #include <rime/dict/dictionary.h>
 #include <rime/dict/user_dictionary.h>
 #include <rime/gear/poet.h>
+#include "pinyin_rank_translation.h"
 #include <rime/gear/script_translator.h>
 #include <rime/gear/translator_commons.h>
 
@@ -32,6 +33,11 @@
 // static const char* quote_right = "\xef\xbc\x89";
 
 namespace rime {
+
+PinyinRankContext& PinyinRankCurrentContext() {
+  static thread_local PinyinRankContext context;
+  return context;
+}
 
 // 增量命中/回退诊断日志直出 logcat（glog 未桥接 android log）
 #if defined(__ANDROID__)
@@ -157,6 +163,10 @@ class ScriptTranslation : public Translation {
     set_exhausted(true);
   }
   bool Evaluate(Dictionary* dict, UserDictionary* user_dict);
+  bool IsCorrection(const Phrase& phrase) const {
+    return enable_correction_ && syllabifier_->IsCorrection(
+        phrase.code(), phrase.end() - start_);
+  }
   virtual bool Next();
   virtual an<Candidate> Peek();
 
@@ -267,7 +277,24 @@ an<Translation> ScriptTranslator::Query(const string& input,
                      dict_.get(), enable_user_dict ? user_dict_.get() : NULL)) {
     return nullptr;
   }
-  auto deduped = New<DistinctTranslation>(result);
+  an<Translation> deduped = New<DistinctTranslation>(result);
+  auto& rank = PinyinRankCurrentContext();
+  if (rank.enabled && !rank.preceding.empty() && poet_ && poet_->grammar() &&
+      name_space_ == "translator" &&
+      segment.start == 0 && segment.end == end_of_input &&
+      engine_->context()->caret_pos() == end_of_input) {
+    auto correction = [result](const Phrase& phrase) {
+      return result->IsCorrection(phrase);
+    };
+    if (engine_->schema()->schema_id() == "t9_pinyin") {
+      // 九键在合并后的菜单上排序，不能跨越单字提权边界。
+      rank.grammar = poet_->grammar();
+      rank.correction = std::move(correction);
+    } else {
+      return New<PinyinRankTranslation>(deduped, rank.preceding,
+                                        poet_->grammar(), end_of_input, correction);
+    }
+  }
   if (contextual_suggestions_) {
     return poet_->ContextualWeighted(deduped, input, segment.start, this);
   }

@@ -89,6 +89,7 @@ include(LibrimeOverlay)
 option(BUILD_TEST "" OFF)
 option(BUILD_STATIC "" ON)
 add_subdirectory(librime)
+target_include_directories(rime-static PRIVATE "${LIBRIME_OVERLAY_DIR}/src/rime/gear")
 target_compile_options(
   rime-static PRIVATE "-ffile-prefix-map=${CMAKE_SOURCE_DIR}=." "-Wno-error=deprecated-declarations")
 
