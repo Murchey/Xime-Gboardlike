@@ -1969,7 +1969,7 @@
     <string name="s_personal_ngram_time_dialog_title">选择每日训练时间</string>
     <string name="s_personal_ngram_rerank_need_model">请先训练个人模型，再启用个人 N-gram 重排</string>
     <string name="s_pinyin_rank_title">拼音前文排序</string>
-    <string name="s_pinyin_rank_desc">使用本地语法模型，根据光标前的文字调整候选顺序。支持内置九键、全拼、双拼及其 14/17/18 键方案。默认关闭；非九键方案优先使用已启用的个人重排。</string>
+    <string name="s_pinyin_rank_desc">使用本地语法模型，根据光标前的文字调整候选顺序。支持内置九键、全拼、双拼及其 14/17/18 键方案。默认开启，可随时关闭。密码框、隐私输入和宿主禁止个性化学习时不读取前文。非九键方案优先使用已启用的个人重排。</string>
     <string name="s_pinyin_rank_switch">启用拼音前文排序</string>
 <string name="s_bianma_qita">其他</string>
 <string name="s_bianma_wubi">五笔</string>

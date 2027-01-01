@@ -63,6 +63,26 @@ class DefaultPreferencesTest {
     private val defaultToolbar = listOf("one_handed", "emoji", "clipboard", "edit")
 
     @Test
+    fun `拼音前文排序缺省开启且不写入偏好`() {
+        val prefs = FakePrefs()
+        assertTrue(SettingsPreferences.isPinyinRankEnabled(context(prefs)))
+        assertFalse(prefs.contains("pinyin_rank_enabled"))
+    }
+
+    @Test
+    fun `拼音前文排序保留显式选择并支持关闭后重新读取`() {
+        val prefs = FakePrefs().apply { values["pinyin_rank_enabled"] = false }
+        val ctx = context(prefs)
+        assertFalse(SettingsPreferences.isPinyinRankEnabled(ctx))
+        SettingsPreferences.setPinyinRankEnabled(ctx, true)
+        assertTrue(SettingsPreferences.isPinyinRankEnabled(ctx))
+        assertTrue(prefs.getBoolean("pinyin_rank_enabled", false))
+        SettingsPreferences.setPinyinRankEnabled(ctx, false)
+        assertFalse(SettingsPreferences.isPinyinRankEnabled(context(prefs)))
+        assertFalse(prefs.getBoolean("pinyin_rank_enabled", true))
+    }
+
+    @Test
     fun `默认工具栏顺序为单手表情剪贴板编辑`() {
         assertEquals(defaultToolbar, SettingsPreferences.getToolbarButtons(context(FakePrefs())))
         assertEquals(

@@ -36,7 +36,7 @@ adb shell "cd /data/local/tmp/IME_QA && chmod +x native_checks && LD_LIBRARY_PAT
 
 ## 前文排序实验
 
-独立默认关闭，完整结果与限制见 [阶段报告](../../../docs/pinyin-rank-phase1.md)。
+独立开关默认开启，已保存选择继续生效。运行关闭对照时须显式关闭开关，并检查 Debug 全局覆盖。完整结果与限制见 [阶段报告](../../../docs/pinyin-rank-phase1.md)。
 
 - `context.tsv` 是 120 行人工输入集，`check_context.py` 检查配对与读音。
 - `context-off.tsv` 和 `context-on.tsv` 是小米隔离库的 110 行未学习对照，跳过 `learned_word`。前七列为方案、输入、前文、目标、组、成功学习次数和微秒，余列为候选。

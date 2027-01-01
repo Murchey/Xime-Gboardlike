@@ -135,7 +135,7 @@ class PinyinRankDeviceTest {
     }
 
     @Test
-    fun preferenceDefaultsOffAndPersists() {
+    fun preferenceDefaultsOnAndPersists() {
         val prefs = context.getSharedPreferences("kime_settings", Context.MODE_PRIVATE)
         val debugOverride = BuildConfig.DEBUG && runCatching {
             android.provider.Settings.Global.getInt(
@@ -144,9 +144,9 @@ class PinyinRankDeviceTest {
         }.getOrDefault(false)
         try {
             prefs.edit().remove("pinyin_rank_enabled").commit()
-            assertFalse("偏好缺省应关闭", SettingsPreferences.isPinyinRankEnabled(context))
-            assertFalse(PinyinRankActivation.isPreferenceEnabled(context))
-            assertEquals("缺省仅 debug 全局开关可启用", debugOverride, PinyinRankActivation.isEnabled(context))
+            assertTrue("偏好缺省应开启", SettingsPreferences.isPinyinRankEnabled(context))
+            assertTrue(PinyinRankActivation.isPreferenceEnabled(context))
+            assertTrue(PinyinRankActivation.isEnabled(context))
 
             PinyinRankActivation.setPreferenceEnabled(context, true)
             assertTrue(SettingsPreferences.isPinyinRankEnabled(context))

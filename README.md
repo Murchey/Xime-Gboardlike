@@ -139,7 +139,7 @@ Current state, **v1.3.5**:
 
 ## Grammar model (gram)
 
-The **Pinyin preceding-text experiment** is off by default, independently of the bundled grammar model. See the [input pipeline](docs/pinyin-rerank-input-chain.md) and [phase-one test results](docs/pinyin-rank-phase1.md) (in Chinese).
+The **Pinyin preceding-text ranking** is on by default when no preference has been saved. Your saved choice is preserved, and sensitive fields remain excluded. It uses the deployed local grammar model. See the [input pipeline](docs/pinyin-rerank-input-chain.md) and [phase-one test results](docs/pinyin-rank-phase1.md) (in Chinese).
 
 **Upstream Xime does not include this design.** Its intelligent prediction works at the **application layer**: an MNN association model plus a self-learned bigram/trigram cache of your own typing (persisted as JSON), fused to re-rank association candidates — a `.gram` file there is only treated as a generic binary in its file manager. This fork adds a complete **Rime engine-layer** grammar model (librime-octagram `*.gram`) pipeline on top of that:
 

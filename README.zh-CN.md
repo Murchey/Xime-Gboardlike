@@ -128,7 +128,7 @@
 
 ## 语法模型（gram）
 
-**拼音前文排序默认关闭**，与内置语法模型的启用状态相互独立。了解[重排输入链路](docs/pinyin-rerank-input-chain.md)及[第一阶段验证结果](docs/pinyin-rank-phase1.md)。
+**拼音前文排序默认开启**，保留已保存的开关选择，使用已部署的本地语法模型。密码框、隐私输入和宿主禁止个性化学习时跳过。了解[重排输入链路](docs/pinyin-rerank-input-chain.md)及[第一阶段验证结果](docs/pinyin-rank-phase1.md)。
 
 **上游 Xime 没有这套设计。** 上游的智能预测工作在**应用层**：MNN 联想模型 + 用户输入自学习的二元/三元组缓存（JSON 持久化），融合后对联想词排序——`.gram` 在上游只是文件管理器里的普通二进制文件。本分支在其之上增加了一条完整的 **Rime 引擎层**语法模型（librime-octagram `*.gram`）链路：
 

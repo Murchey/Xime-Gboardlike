@@ -5,7 +5,7 @@ import android.provider.Settings
 import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.settings.SettingsPreferences
 
-/** 拼音前文排序独立开关：默认关闭，不随个人模型/候选重排启用；debug 全局实验开关保留。 */
+/** 拼音前文排序独立开关：缺省开启，保留用户显式选择；debug 全局实验开关保留。 */
 object PinyinRankActivation {
     const val DEBUG_KEY = "xime_pinyin_rank_experiment"
 
