@@ -750,6 +750,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     }
 
                     val pendingEnglish = candState.pendingEnglishText
+                    val isEnglish = usesEnglishKeyboard(state.isAsciiMode, state.currentSchemaId)
                     val isDigitKey = key.length == 1 && key[0] in '0'..'9'
                     val isCalcOpKey = key.length == 1 && key[0] in "+-*/."
                     val isLetterKey = key.length == 1 &&
@@ -777,7 +778,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     // 引擎候选并返回 committedText，绕过插件候选；映射为对应位置显示候选的
                     // 点击（selectCandidateAsync 按 candidateActions 分流上屏）。
                     // actions 为空（无变换）时保持原生数字选词行为不变。
-                    if (!state.isAsciiMode && candState.isComposing &&
+                    if (!isEnglish && candState.isComposing &&
                         key.length == 1 && key[0] in '1'..'9'
                     ) {
                         val actions = service.candidateState.value.candidateActions
@@ -790,9 +791,39 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
 
                     // 所有按键统一经过 Rime 引擎
                     // 字母键不进入此分支（即使 pendingEnglish 非空），需要继续积累编码
-                    // 英文模式（isAsciiMode）下非字母键（QWERTY 上滑的数字/符号、数字/符号面板）
-                    // 直接上屏，不进入 Rime 引擎与 pendingEnglish 累积（上滑字符即输即上）。
-                    if ((state.isAsciiMode || pendingEnglish.isNotEmpty()) && !isLetterKey) {
+                    // 英文键盘下非字母键（QWERTY 上滑的数字/符号、数字/符号面板、实体键盘符号）
+                    // 直接上屏 ASCII，不进入 Rime 标点转换与 pendingEnglish 累积。
+                    if ((isEnglish || pendingEnglish.isNotEmpty()) && !isLetterKey) {
+                        // 英文方案候选模式下已有未上屏的英文组合：先收尾当前英文，再提交符号。
+                        if (isEnglish && !state.isAsciiMode &&
+                            (candState.isComposing || service.rimeEngine.getInput().isNotEmpty())
+                        ) {
+                            val current = service.candidateState.value
+                            if (current.candidates.isNotEmpty()) {
+                                selectCandidateAsync(0)
+                            } else {
+                                val raw = preferredRawCommitText(
+                                    service.rimeEngine.getInput(),
+                                    current.inputText.ifEmpty { candState.inputText },
+                                )
+                                if (raw.isNotEmpty()) {
+                                    withContext(Dispatchers.Main) {
+                                        if (session == service.editorUndoSession) service.commitText(raw)
+                                    }
+                                }
+                                service.rimeEngine.clearComposition()
+                                withContext(Dispatchers.Main) {
+                                    service.candidateState.value = service.candidateState.value.copy(
+                                        inputText = "",
+                                        preeditText = "",
+                                        isComposing = false,
+                                        candidates = emptyList(),
+                                        candidateComments = emptyList(),
+                                        candidateActions = emptyList(),
+                                    )
+                                }
+                            }
+                        }
                         val finalKey = key
                         withContext(Dispatchers.Main) {
                             // 直接上屏模式：pendingEnglish 对应字符已逐字落盘，只提交增量键值。

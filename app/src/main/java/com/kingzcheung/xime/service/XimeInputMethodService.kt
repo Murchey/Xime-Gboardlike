@@ -132,6 +132,7 @@ import com.kingzcheung.xime.settings.UserDictMigration
 import com.kingzcheung.xime.ui.keyboard.KeyboardView
 import com.kingzcheung.xime.ui.keyboard.isT9Schema
 import com.kingzcheung.xime.ui.keyboard.isHandwritingSchema
+import com.kingzcheung.xime.ui.keyboard.usesEnglishKeyboard
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.ui.theme.keyboardBackground
 import kotlin.math.abs
@@ -3269,8 +3270,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (key != null) {
             // 硬件 Shift+符号：keyCodeToKey 不转换 Shift，系统 keyCharacterMap 已被消费，在此补转换
             val state = uiState.value
-            val effKey = if (isShifted) shiftedSymbol(key, !state.isAsciiMode) ?: key
-                else hardwareGridKey(key, state.currentSchemaId, state.isAsciiMode, isShifted)
+            val isEnglish = usesEnglishKeyboard(state.isAsciiMode, state.currentSchemaId)
+            val effKey = if (isShifted) shiftedSymbol(key, !isEnglish) ?: key
+                else hardwareGridKey(key, state.currentSchemaId, isEnglish, isShifted)
             keyRouter.handleKeyPress(effKey, isShifted)
             return true
         }

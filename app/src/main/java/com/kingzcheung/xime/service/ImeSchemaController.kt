@@ -19,6 +19,7 @@ import com.kingzcheung.xime.settings.SchemaConfigHelper
 import com.kingzcheung.xime.settings.SchemaManager
 import com.kingzcheung.xime.rime.RimeConfigHelper
 import com.kingzcheung.xime.settings.SettingsPreferences
+import com.kingzcheung.xime.ui.keyboard.usesEnglishKeyboard
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.util.FileLogger
 import java.io.File
@@ -522,12 +523,18 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             }
             resetAfterSchemaSwitch()
             SettingsPreferences.setCurrentSchema(service, schemaId)
-            if (clearAscii && service.rimeEngine.isAsciiMode()) {
-                // 方案切换已清空旧组合，直接关闭会话级 ASCII，避免提交旧候选。
+            // 英文方案保持英文默认直输；中文方案沿用切换时关闭旧会话 ASCII 的既有行为。
+            if (usesEnglishKeyboard(false, schemaId)) {
+                if (!service.rimeEngine.isAsciiMode()) {
+                    service.rimeEngine.setOption("ascii_mode", true)
+                }
+            } else if (clearAscii && service.rimeEngine.isAsciiMode()) {
                 service.rimeEngine.setOption("ascii_mode", false)
             }
             val ascii = service.rimeEngine.isAsciiMode()
-            if (!ascii) service.rimeEngine.setOption("ascii_punct", false)
+            if (!ascii && !usesEnglishKeyboard(false, schemaId)) {
+                service.rimeEngine.setOption("ascii_punct", false)
+            }
             // 新方案加载后引擎会把选项重置成方案声明的 reset 值：这里用用户上次在该方案下
             // 选过的值覆盖回来（全角/半角、简/繁等），切走再切回不会被冲掉。
             // 放在 ascii_punct 之后：否则会被上面的默认值覆盖。

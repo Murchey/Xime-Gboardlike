@@ -4,12 +4,21 @@ import com.kingzcheung.xime.ui.keyboard.KeyboardLayoutAction
 import com.kingzcheung.xime.ui.keyboard.KeyboardLayoutState
 import com.kingzcheung.xime.ui.keyboard.initialKeyboardLayoutState
 import com.kingzcheung.xime.ui.keyboard.transition
+import com.kingzcheung.xime.ui.keyboard.usesEnglishKeyboard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeyboardModeTest {
+
+    @Test
+    fun `English schema is always English keyboard regardless of ascii mode`() {
+        assertTrue(usesEnglishKeyboard(isAsciiMode = false, schemaId = "english"))
+        assertTrue(usesEnglishKeyboard(isAsciiMode = true, schemaId = "english"))
+        assertTrue(usesEnglishKeyboard(isAsciiMode = true, schemaId = "rime_ice"))
+        assertFalse(usesEnglishKeyboard(isAsciiMode = false, schemaId = "rime_ice"))
+    }
 
     @Test
     fun `initial state is Chinese in non-ASCII mode`() {

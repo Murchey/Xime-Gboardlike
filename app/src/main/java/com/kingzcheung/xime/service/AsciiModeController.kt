@@ -6,6 +6,8 @@ import com.kingzcheung.xime.i18n.tr
 
 import android.view.inputmethod.EditorInfo
 import com.kingzcheung.xime.rime.RimeEngine
+import com.kingzcheung.xime.settings.SettingsPreferences
+import com.kingzcheung.xime.ui.keyboard.usesEnglishKeyboard
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,9 +22,9 @@ import kotlinx.coroutines.withContext
  *
  * 引擎 ascii 的三个写入场景（均收敛到本类）：
  * - [switchAscii]：切换（用户显式 / 面板同步，[Reason] 仅用于日志溯源）
- * - [applyStartDecision]：新输入会话的确定性决策（密码优先英文；否则首个 en/zh
- *   提示 locale 决定英文/中文；不支持或未提示时默认中文）
- * - [restoreDefaultChoice]：会话结束归位（引擎回落中文，临时态不残留）
+ * - [applyStartDecision]：新输入会话的确定性决策（英文方案保持直输；密码或首个
+ *   en/zh 提示 locale 决定英文/中文；不支持或未提示时默认中文）
+ * - [restoreDefaultChoice]：会话结束归位（英文方案回落直输，其余回落中文）
  */
 internal class AsciiModeController(private val service: XimeInputMethodService) {
 
@@ -114,9 +116,10 @@ internal class AsciiModeController(private val service: XimeInputMethodService) 
     }
 
     /**
-     * 新输入会话的 ascii 决策：密码优先英文；否则首个 en/zh hint locale 决定英文/中文；
-     * 未声明或不支持时回退中文。仅写会话级引擎 option，不改方案偏好。
-     * 同一会话重启或已发生显式切换时保留当前选择。供调用方同步 uiState 与键盘布局。
+     * 新输入会话的 ascii 决策：英文方案默认直输；否则密码优先英文、首个 en/zh
+     * 提示 locale 决定英文/中文，未声明或不支持时回退中文。仅写会话级引擎 option，
+     * 不改方案偏好。同一会话重启或已发生显式切换时保留当前选择。
+     * 供调用方同步 uiState 与键盘布局。
      */
     internal fun applyStartDecision(attribute: EditorInfo?, restarting: Boolean = false): Boolean {
         if (!RimeEngine.isInitialized()) return service.uiState.value.isAsciiMode
@@ -127,29 +130,37 @@ internal class AsciiModeController(private val service: XimeInputMethodService) 
             List(locales.size()) { index -> locales[index] }
         }
         val password = EditorInfoClassifier.isPasswordEditor(attribute)
-        val target = HintLocalesAsciiPolicy.shouldUseAscii(hintLocales, password)
+        val schemaId = service.rimeEngine.getCurrentSchema()
+            .ifEmpty { service.uiState.value.currentSchemaId }
+            .ifEmpty { SettingsPreferences.getCurrentSchema(service) }
+        val target = usesEnglishKeyboard(false, schemaId) ||
+            HintLocalesAsciiPolicy.shouldUseAscii(hintLocales, password)
         val previous = service.rimeEngine.isAsciiMode()
         if (previous != target) {
             service.rimeEngine.setOption("ascii_mode", target)
             FileLogger.i(
                 XimeInputMethodService.TAG,
                 "applyStartDecision: ascii $previous -> $target " +
-                    "(password=$password, hintLocales=${hintLocales?.joinToString() ?: "-"})"
+                    "(schema=$schemaId, password=$password, hintLocales=${hintLocales?.joinToString() ?: "-"})"
             )
         }
         return target
     }
 
     /**
-     * 会话结束归位：引擎 ascii 回落到默认中文。
-     * 面板同步/密码框/用户显式切换产生的英文态均为会话级，不跨会话残留。
+     * 会话结束归位：英文方案回到直输默认值，其余方案引擎 ascii 回落到中文。
+     * 面板同步/密码框/用户显式切换产生的临时态不跨会话残留。
      */
     internal fun restoreDefaultChoice() {
         hasExplicitChoiceThisSession = false
         if (!RimeEngine.isInitialized()) return
-        if (service.rimeEngine.isAsciiMode()) {
-            service.rimeEngine.setOption("ascii_mode", false)
-            FileLogger.i(XimeInputMethodService.TAG, "restoreDefaultChoice: ascii true -> false")
+        val schemaId = service.rimeEngine.getCurrentSchema()
+            .ifEmpty { service.uiState.value.currentSchemaId }
+            .ifEmpty { SettingsPreferences.getCurrentSchema(service) }
+        val target = usesEnglishKeyboard(false, schemaId)
+        if (service.rimeEngine.isAsciiMode() != target) {
+            service.rimeEngine.setOption("ascii_mode", target)
+            FileLogger.i(XimeInputMethodService.TAG, "restoreDefaultChoice: ascii -> $target (schema=$schemaId)")
         }
     }
 }
