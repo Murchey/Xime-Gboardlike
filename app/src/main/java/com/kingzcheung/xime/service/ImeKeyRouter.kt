@@ -1185,7 +1185,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     }
 
     /**
-     * 提交当前组合态编码（enter / newline 组合态共用）。
+     * 提交当前组合态编码（enter / newline / 语言方案切换共用）。
      *
      * T9 模式提交完整预编辑（含 partial commit 累积），非 T9 模式用 RIME input；
      * 提交后清除组合态并结束输入框 composing。
@@ -1217,6 +1217,53 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             service.rimeEngine.clearComposition()
         }
         withContext(Dispatchers.Main) { service.endComposingInputBox() }
+    }
+
+    /**
+     * 切换语言/方案前提交当前未上屏内容。
+     *
+     * 英文直输态字符已逐字落盘，只清理 pending 状态；Rime 组合态按回车口径提交原始编码，
+     * 保证切换后编码直接上屏而不是被引擎或候选态清理掉。
+     */
+    internal suspend fun commitPendingCompositionBeforeSwitch(schemaId: String) {
+        val candState = service.candidateState.value
+        val pendingEnglish = candState.pendingEnglishText
+        val hasRimeComposition = pendingEnglish.isEmpty() &&
+            (candState.isComposing || candState.inputText.isNotEmpty() ||
+                service.rimeEngine.getInput().isNotEmpty())
+        when {
+            pendingEnglish.isNotEmpty() -> Unit
+            hasRimeComposition -> commitComposingInput(candState, schemaId)
+            else -> return
+        }
+        withContext(Dispatchers.Main) {
+            service.clearEnglishPunctuationSpace()
+            service.candidateState.value = service.candidateState.value.copy(
+                inputText = "",
+                preeditText = "",
+                candidates = emptyList(),
+                candidateComments = emptyList(),
+                isComposing = false,
+                hasNextPage = false,
+                hasPrevPage = false,
+                associationCandidates = emptyList(),
+                associationComments = emptyList(),
+                englishNextWords = emptyList(),
+                pendingEnglishText = "",
+                candidateActions = emptyList(),
+                expandedCandidates = emptyList(),
+                expandedActions = emptyList(),
+                forceCandidateComments = false,
+                isShowingRecentClipboard = false,
+            )
+            if (isT9Schema(schemaId)) {
+                service.uiState.value = service.uiState.value.copy(
+                    t9ResetSignal = service.uiState.value.t9ResetSignal + 1,
+                    t9RightCandidateSelectedCount = 0,
+                    t9SelectedCandidatePinyin = "",
+                )
+            }
+        }
     }
 
     /** 回车类按键收尾：清空候选态（enter / newline 共用），T9 方案额外复位分段选择状态。 */

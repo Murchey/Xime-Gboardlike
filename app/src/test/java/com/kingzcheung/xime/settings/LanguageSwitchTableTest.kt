@@ -91,6 +91,15 @@ class LanguageSwitchTableTest {
     }
 
     @Test
+    fun englishSchemaOccupiesTheEnglishPosition() {
+        val entries = listOf("rime_ice", "english", english)
+        assertEquals("rime_ice", LanguageSwitchTable.next(entries, "english", ascii = false))
+        assertEquals("rime_ice", LanguageSwitchTable.next(entries, "english", ascii = true))
+        assertEquals("english", LanguageSwitchTable.next(entries, "rime_ice", ascii = false))
+        assertEquals("rime_ice", LanguageSwitchTable.next(listOf("rime_ice", english), "english", ascii = false))
+    }
+
+    @Test
     fun cycleIncludesEnglishAndWrapsInConfiguredOrder() {
         val entries = listOf("wubi86", english, "rime_ice")
         assertEquals(english, LanguageSwitchTable.next(entries, "wubi86", false))

@@ -5,6 +5,8 @@ import android.content.Context
 /** 地球键使用的有序方案表，English 表示内置英文模式。 */
 object LanguageSwitchTable {
     const val ENGLISH_ID = "__english__"
+    /** 内置纯英文方案：无论引擎 ascii_mode 为直输或候选态，都属于 English 语言位。 */
+    const val ENGLISH_SCHEMA_ID = "english"
     private const val KEY = "language_key_switch_table"
     private const val KNOWN_KEY = "language_key_switch_table_known"
 
@@ -80,7 +82,8 @@ object LanguageSwitchTable {
 
     internal fun next(entries: List<String>, currentSchema: String, ascii: Boolean): String? {
         if (entries.isEmpty()) return null
-        val current = if (ascii) ENGLISH_ID else currentSchema
+        val isEnglish = ascii || currentSchema == ENGLISH_SCHEMA_ID
+        val current = if (isEnglish) ENGLISH_ID else currentSchema
         return entries[(entries.indexOf(current) + 1) % entries.size]
     }
 }

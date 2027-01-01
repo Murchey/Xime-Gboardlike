@@ -488,6 +488,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                 }
                 return
             }
+            service.keyRouter.commitPendingCompositionBeforeSwitch(service.rimeEngine.getCurrentSchema())
             if (clearAscii && service.rimeEngine.isAsciiMode() &&
                 !service.asciiModeController.switchAscii(AsciiModeController.Reason.USER_TOGGLE)) return
             service.previousSchemaId = service.rimeEngine.getCurrentSchema()
@@ -509,6 +510,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         }
         try {
             // 在队列内切换成功后再发布偏好与键盘，失败时保留原方案。
+            service.keyRouter.commitPendingCompositionBeforeSwitch(service.rimeEngine.getCurrentSchema())
             applyPageSizeSetting(schemaId)
             com.kingzcheung.xime.rime.TraditionalVariantManager.syncSchema(service, schemaId)
             if (!service.rimeEngine.switchSchema(schemaId)) {

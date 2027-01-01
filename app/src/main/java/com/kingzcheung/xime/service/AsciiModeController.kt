@@ -59,29 +59,9 @@ internal class AsciiModeController(private val service: XimeInputMethodService) 
             "switchAscii[$reason]: start, pendingEnglish='${if (pendingEnglish.isEmpty()) "-" else pendingEnglish}', " +
                 "isComposing=${candState.isComposing}, candidates=${candState.candidates.size}"
         )
-        if (pendingEnglish.isNotEmpty()) {
-            // 英文直接上屏模式：编码字符已逐字落盘，切模式只需结束本轮输入（清状态），
-            // 不可再 commitText 否则会重复输出整个词。
-            withContext(Dispatchers.Main) {
-                service.candidateState.value = service.candidateState.value.copy(
-                    pendingEnglishText = "",
-                    associationCandidates = emptyList()
-                )
-            }
-        } else if (candState.isComposing) {
-            if (candState.candidates.isNotEmpty()) {
-                service.keyRouter.selectCandidateAsync(0)
-            } else {
-                // 切换方案只提交原始编码，不把 Rime 混合提交文本带出。
-                val input = preferredRawCommitText(service.rimeEngine.getInput(), candState.inputText)
-                if (input.isNotEmpty()) {
-                    withContext(Dispatchers.Main) {
-                        service.commitText(input)
-                    }
-                    service.rimeEngine.clearComposition()
-                }
-            }
-        }
+        val schemaId = service.uiState.value.currentSchemaId
+            .ifEmpty { service.rimeEngine.getCurrentSchema() }
+        service.keyRouter.commitPendingCompositionBeforeSwitch(schemaId)
         val t0 = System.nanoTime()
         if (!service.rimeEngine.toggleAsciiMode()) {
             FileLogger.e(XimeInputMethodService.TAG, "switchAscii[$reason]: toggleAsciiMode FAILED (engine unavailable)")

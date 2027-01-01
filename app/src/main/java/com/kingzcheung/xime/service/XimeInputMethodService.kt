@@ -649,8 +649,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 imm.showInputMethodPicker()
             }
             com.kingzcheung.xime.settings.BottomBarAction.SWITCH_LANGUAGE -> {
-                // 与主键盘中英切换同一条路径：引擎切换不能在主线程阻塞等待 rimeLock
-                CoroutineScope(Dispatchers.IO).launch {
+                // 与主键盘中英切换同一条按键队列：先提交未上屏编码，再切换模式。
+                keyRouter.postRimeJob {
                     asciiModeController.switchAscii(AsciiModeController.Reason.USER_TOGGLE)
                 }
             }
