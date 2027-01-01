@@ -18,7 +18,7 @@ GRAM = """  grammar/language: XimeGboard
 """
 
 
-def stage(apk, output, gram):
+def stage(apk, output, gram, abi="x86_64"):
     data = output / "data"
     data.mkdir(parents=True, exist_ok=False)
     with ZipFile(apk) as z:
@@ -37,7 +37,7 @@ def stage(apk, output, gram):
             (data / "lua" / lua).write_bytes(z.read("assets/grid_hint/" + lua))
         if gram:
             (data / "XimeGboard.gram").write_bytes(lzma.decompress(z.read("assets/gram/XimeGboard.gram.xz")))
-        (output / "librime_jni.so").write_bytes(z.read("lib/x86_64/librime_jni.so"))
+        (output / "librime_jni.so").write_bytes(z.read(f"lib/{abi}/librime_jni.so"))
     default, changed = re.subn(r"(?ms)^  schema_list:.*?^  # Menu",
                                "  schema_list:\n    - schema: rime_ice\n    - schema: t9_pinyin\n  # Menu", default)
     if changed != 1 or not re.search(r"page_size:\s*20\b", default):
@@ -59,5 +59,6 @@ if __name__ == "__main__":
     parser.add_argument("apk", type=Path)
     parser.add_argument("output", type=Path, help="new, unused directory")
     parser.add_argument("--no-gram", action="store_true")
+    parser.add_argument("--abi", choices=("x86_64", "arm64-v8a"), default="x86_64")
     args = parser.parse_args()
-    stage(args.apk, args.output, not args.no_gram)
+    stage(args.apk, args.output, not args.no_gram, args.abi)

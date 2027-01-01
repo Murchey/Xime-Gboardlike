@@ -3,7 +3,7 @@
 #include <time.h>
 #include <rime_api.h>
 #include <jni.h>
-extern void Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9FlushRimeInput(JNIEnv *, jobject);
+extern void Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9FlushRimeInput(JNIEnv *, jobject, jbyteArray);
 static long long micros(void) {
   struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
   return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
     for (char *p = code; *p; ++p) {
       api->process_key(s, *p, 0);
       if (!strcmp(schema, "t9_pinyin"))
-        Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9FlushRimeInput(NULL, NULL);
+        Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9FlushRimeInput(NULL, NULL, NULL);
     }
     RIME_STRUCT(RimeContext, ctx);
     if (!api->get_context(s, &ctx)) return 4;

@@ -1,6 +1,8 @@
 // Link against the APK’s librime_jni.so. Only run with a fresh, isolated user directory.
 #include <rime_api.h>
 #include <rime/dict/user_db.h>
+#include <rime/dict/user_dictionary.h>
+#include <rime/gear/pinyin_rank.h>
 #include <rime/ticket.h>
 #include <rime/segmentation.h>
 #include <rime/gear/memory.h>
@@ -70,9 +72,11 @@ int main(int argc, char** argv) {
     api->set_option(s, "ascii_mode", false);
     auto* proc = T9ProcessorRequire();
     check(proc, "T9 processor");
+    string preceding;
     auto type = [&](const string& code) {
         proc->ClearComposition(1);
         for (char c : code) {
+            PinyinRankScope scope(!preceding.empty(), preceding);
             api->process_key(s, c, 0);
             proc->FlushRimeInput();
         }
@@ -96,6 +100,18 @@ int main(int argc, char** argv) {
         return comment;
     };
     SetUserDictLearningEnabled(false);
+    for (bool enabled : {false, true}) {
+        preceding = enabled ? "警方正在调查这起" : "";
+        type("7445426");
+        RIME_STRUCT(RimeContext, ranked);
+        check(api->get_context(s, &ranked), "ranked context");
+        check(ranked.menu.num_candidates > 1, "ranked menu");
+        check(string(ranked.menu.candidates[0].text) == (enabled ? "事件" : "时间"), "ranked first candidate");
+        api->free_context(&ranked);
+        choose("事件", 2, true);
+        check(proc->GetRemainingDigits().empty(), "ranked selection consumed exact digits");
+    }
+    preceding.clear();
     type("94664486");
     check(!proc->MemorizeEntry("中国", choose("中国", 2, true)), "privacy: Rime");
     check(!proc->MemorizeEntry("X", "!"), "privacy: digit fallback");
@@ -109,6 +125,38 @@ int main(int argc, char** argv) {
     type("64426");
     auto undo = choose("你", 1, false);
     check(proc->ForgetEntry("你", undo), "undo unlearned partial");
+    auto* user_factory = dynamic_cast<UserDictionaryComponent*>(UserDictionary::Require("user_dictionary"));
+    check(user_factory, "shared user dictionary component");
+    {
+        the<UserDictionary> writer(user_factory->Create("rime_ice", "userdb"));
+        check(writer && writer->Load(), "shared writer");
+        DictEntry entry;
+        entry.text = "橘子";
+        entry.custom_code = "ju zi ";
+        auto sees_word = [&]() {
+            type("5894");
+            RIME_STRUCT(RimeContext, ctx);
+            check(api->get_context(s, &ctx) && ctx.menu.num_candidates, "cache test menu");
+            const bool first = entry.text == ctx.menu.candidates[0].text;
+            api->free_context(&ctx);
+            return first;
+        };
+        check(!sees_word(), "empty cache fixture");
+        check(writer->UpdateEntry(entry, 1) && sees_word(), "write visible to reader");
+        check(writer->UpdateEntry(entry, -1) && !sees_word(), "deletion visible to reader");
+        check(writer->UpdateEntry(entry, 1) && sees_word(), "revival visible to reader");
+        check(writer->NewTransaction() && writer->UpdateEntry(entry, -1), "pending delete");
+        check(writer->RevertRecentTransaction() && sees_word(), "rollback keeps learned item");
+        check(writer->NewTransaction() && writer->UpdateEntry(entry, -1), "second pending delete");
+        check(writer->CommitPendingTransaction() && !sees_word(), "committed delete");
+        UserDbValue value;
+        value.commits = 1; value.tick = 1; value.dee = 1;
+        auto fresh = UserDictionary::CreateDictEntry("huan cun ce shi ci \t缓存测试词", value.Pack(), 2);
+        check(fresh && fresh->commit_count == 1, "fresh user entry");
+        value.dee = 1e-210;
+        check(!UserDictionary::CreateDictEntry("huan cun ce shi ci \t缓存测试词", value.Pack(), 2), "aged entry discarded");
+        puts("PASS: cross-instance cache invalidation, delete, revive, rollback and decay");
+    }
     api->destroy_session(s);
     auto* factory = Db::Require("userdb");
     check(factory, "userdb factory");
@@ -123,7 +171,8 @@ int main(int argc, char** argv) {
             entries[key] = UserDbValue(value).commits;
             printf("%s: %d\n", key.c_str(), entries[key]);
         }
-        check(entries == std::map<string, int>{{"fan wan \t饭碗", 1}, {"ni \t你", 1}, {"hao \t好", 1}},
+        check(entries == std::map<string, int>{{"fan wan \t饭碗", 1}, {"ni \t你", 1}, {"hao \t好", 1},
+                                               {"ju zi \t橘子", -2}},
               "wrong keys/counts, private word, joined phrase, or undo tombstone");
     }
     db->Close();
