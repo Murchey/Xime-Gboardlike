@@ -1,0 +1,45 @@
+// 仅显式 -I 生效的本地 QA：固定清单方案资产 + 独立 debug 包名，不改生产构建脚本。
+import org.gradle.api.tasks.PathSensitivity
+
+gradle.beforeProject { p ->
+    if (p.path != ":app") return
+    p.pluginManager.withPlugin("com.android.application") {
+        p.androidComponents.beforeVariants(p.androidComponents.selector().all()) { variant ->
+            if (variant.buildType != "debug") variant.enable = false
+        }
+        p.androidComponents.finalizeDsl { android ->
+            android.buildTypes.getByName("debug").applicationIdSuffix = ".xgqa"
+        }
+    }
+    p.afterEvaluate {
+        def rawExport = p.findProperty("ximeSchemeAssets")?.toString()
+        if (!rawExport?.trim()) {
+            throw new GradleException("scheme-assets.init.gradle requires -PximeSchemeAssets=<export_schemes output>")
+        }
+        def exportDir = p.rootProject.file(rawExport)
+        if (!exportDir.isDirectory()) {
+            throw new GradleException("ximeSchemeAssets is not a directory: ${exportDir}")
+        }
+        def python = p.findProperty("ximeSchemePython")?.toString()?.trim() ?: "python"
+        def applyScript = p.rootProject.file("scripts/test/candidate_quality/apply_scheme_assets.py")
+        p.tasks.named("prepareUpstreamAssets").configure { task ->
+            task.inputs.dir(exportDir)
+                .withPropertyName("ximeSchemeAssets")
+                .withPathSensitivity(PathSensitivity.RELATIVE)
+            task.inputs.file(applyScript)
+                .withPropertyName("ximeSchemeApplyScript")
+                .withPathSensitivity(PathSensitivity.RELATIVE)
+            task.inputs.property("ximeSchemePython", python)
+            task.doLast {
+                def targetDir = p.layout.buildDirectory.dir("generated/upstreamAssets").get().asFile
+                def argsList = ["-B", applyScript.absolutePath, "apply", exportDir.absolutePath, targetDir.absolutePath]
+                def execution = p.providers.exec { spec ->
+                    spec.executable = python
+                    spec.args = argsList
+                    spec.workingDir = p.rootProject.projectDir
+                }
+                execution.result.get().assertNormalExitValue()
+            }
+        }
+    }
+}

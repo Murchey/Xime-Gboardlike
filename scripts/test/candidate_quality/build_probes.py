@@ -17,7 +17,8 @@ row = next(r for r in json.loads(db.read_text(encoding="utf8"))
 command = shlex.split(row["command"].replace("\\", "/"))
 compiler = command[0]
 flags = [s for s in command[1:] if s.startswith(("-I", "--sysroot=", "--target=", "-DGLOG_", "-DBOOST_"))]
-for name in ("probe", "native_checks", "pinyin_rank_checks", "t9_pinyin_rank_checks", "context_probe"):
+for name in ("probe", "native_checks", "pinyin_rank_checks", "t9_pinyin_rank_checks",
+             "context_probe", "scheme_probe"):
     src = name + (".c" if name == "probe" else ".cc")
     lang = ["-x", "c", "-std=c11", "-D_POSIX_C_SOURCE=200809L"] if name == "probe" else ["-std=c++17"]
     subprocess.run([compiler, *flags, "-I" + str(ROOT / "app/src/main/jni/librime-t9/src"),
