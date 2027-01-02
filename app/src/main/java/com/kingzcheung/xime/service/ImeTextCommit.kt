@@ -188,6 +188,7 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
     }
 
     internal fun deleteClipboardChars(count: Int) {
+        service.cancelDeleteSlideForOtherEdit()
         service.noteSelfWriteCaretDelta(-count)
         service.currentInputConnection?.deleteSurroundingText(count, 0)
     }

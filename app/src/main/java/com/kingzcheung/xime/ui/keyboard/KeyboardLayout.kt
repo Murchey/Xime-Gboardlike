@@ -271,6 +271,18 @@ fun KeyboardLayout(
     val isSttEnabled = uiState.isSttEnabled
     val isVoiceMode = uiState.isVoiceMode
     val isVoiceSticky = uiState.voiceSticky
+    val deleteSlideAccentColor = KeyboardThemes.getAccentColor(uiState.themeId, isDarkTheme)
+    val deleteSlideTrackColors = remember(
+        keyboardBackgroundColor, keyBackgroundColor, keyTextColor, deleteSlideAccentColor
+    ) {
+        resolveDeleteSlideColors(
+            keyboardBackground = keyboardBackgroundColor,
+            keyBackground = keyBackgroundColor,
+            keyText = keyTextColor,
+            accent = deleteSlideAccentColor,
+        )
+    }
+    val deleteSlideIcon = rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace)
     // 行布局：行声明（含行级 align/width）+ 参考列数 + 键盘级对齐策略
     val rowsLayout = KeysConfigHelper.getRowsLayout(isAsciiMode)
     val onKeyPressDown = callbacks.onKeyPressDown
@@ -467,6 +479,7 @@ fun KeyboardLayout(
         glideController.precedingText = { currentGlidePreceding?.invoke().orEmpty() }
     }
 
+    val deleteSlideController = LocalDeleteSlideController.current
     CompositionLocalProvider(
         LocalSymbolHintMode provides symbolHintMode,
         LocalWubiRadicalHintsEnabled provides wubiRadicalHintsEnabled,
@@ -515,6 +528,14 @@ fun KeyboardLayout(
                 bubbleData?.let { drawSwipeBubble(it) }
                 if (glideTypingEnabled && glideTrailVisible) {
                     drawGlideTrail(glideTrail, glideTrailColor)
+                }
+                deleteSlideController?.trackState?.let { slideState ->
+                    drawDeleteSlideTrack(
+                        state = slideState,
+                        colors = deleteSlideTrackColors,
+                        icon = deleteSlideIcon,
+                        origin = keyboardBounds.topLeft,
+                    )
                 }
             }
             .then(
@@ -1194,10 +1215,17 @@ private fun QwertyRow(
     env: QwertyRowEnv,
     modifier: Modifier = Modifier,
 ) {
+    val deleteSlide = LocalDeleteSlideController.current
+    val rowBoundsModifier = if (deleteSlide != null && "delete" in ids) {
+        Modifier.onGloballyPositioned { deleteSlide.updateRowBounds(it.boundsInRoot()) }
+    } else {
+        Modifier
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .fillMaxHeight(),
+            .fillMaxHeight()
+            .then(rowBoundsModifier),
     ) {
         var i = 0
         while (i < ids.size) {
@@ -1746,6 +1774,32 @@ private fun DeleteCell(env: QwertyRowEnv, modifier: Modifier) {
         KeyboardGeometry.deleteKeyBoundsPx = it.boundsInRoot()
     }
     val customDeleteIcon = rememberCustomKeyIconPainter(delBinding?.icon ?: delTap.icon)
+    val deleteSlide = LocalDeleteSlideController.current
+    val density = LocalDensity.current
+    val view = LocalView.current
+    // 自定义长按动作（非退格）时保留旧行为，只有默认退格动作才接管滑动删除
+    val slideController = deleteSlide?.takeIf { delLong.action == GestureAction.DELETE }
+    val slideStart: (() -> Boolean)? = slideController?.let { controller ->
+        {
+            val started = controller.tryStart(density.density)
+            if (started) {
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            }
+            started
+        }
+    }
+    val slideMove: ((Offset) -> Unit)? = slideController?.let { controller ->
+        { offset ->
+            val before = controller.count
+            controller.drag(offset.x)
+            if (controller.count != before) {
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+    }
+    val slideEnd: ((Boolean) -> Unit)? = slideController?.let { controller ->
+        { cancelled -> controller.finish(cancelled) }
+    }
     SwipeableIconKeyButton(
         icon = customDeleteIcon ?: rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace),
         iconSize = if (customDeleteIcon != null) 22.dp else 20.dp,
@@ -1757,6 +1811,9 @@ private fun DeleteCell(env: QwertyRowEnv, modifier: Modifier) {
         swipeText = if (hideDeleteCornerHint) null else delRight.label.ifEmpty { tr(R.string.s_qingkong) },
         onSwipe = { invokeKeyAction(delRight, env.onKeyPress, env.onCommitText, env.onGestureAction) },
         onLongClick = { invokeKeyAction(delLong, env.onKeyPress, env.onCommitText, env.onGestureAction) },
+        onLongPressSlideStart = slideStart,
+        onLongPressSlideMove = slideMove,
+        onLongPressSlideEnd = slideEnd,
         onPress = { env.onKeyPressDown?.invoke("delete") },
         onRelease = { env.onKeyRelease?.invoke("delete") },
         swipeUpLabel = delUp.label.ifEmpty { null },

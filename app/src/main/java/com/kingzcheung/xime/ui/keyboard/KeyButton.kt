@@ -1688,6 +1688,14 @@ fun SwipeableIconKeyButton(
     swipeText: String? = null,
     onSwipe: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    /**
+     * 长按滑动接管（退格滑动删除）：长按超时后先询问本回调，返回 true 则进入长按拖拽态，
+     * 由 [onLongPressSlideMove] 接收相对按下点的累计位移、[onLongPressSlideEnd] 结算，
+     * 且不再触发 [onLongClick] 连发；返回 false / 为 null 时保留旧长按行为。
+     */
+    onLongPressSlideStart: (() -> Boolean)? = null,
+    onLongPressSlideMove: ((Offset) -> Unit)? = null,
+    onLongPressSlideEnd: ((Boolean) -> Unit)? = null,
     /** 长按气泡项；非空时接管长按（气泡滑动选择），[onLongClick] / [repeatLongPress] 不再生效。 */
     longPressItems: List<String>? = null,
     longPressDrawableIds: List<Int> = emptyList(),
@@ -1753,6 +1761,12 @@ fun SwipeableIconKeyButton(
     val currentOnLongPressSelect by rememberUpdatedState(onLongPressSelect)
     val currentLongPressItems by rememberUpdatedState(longPressItems)
     val currentLongPressDrawableIds by rememberUpdatedState(longPressDrawableIds)
+    val currentOnLongPressSlideStart by rememberUpdatedState(onLongPressSlideStart)
+    val currentOnLongPressSlideMove by rememberUpdatedState(onLongPressSlideMove)
+    val currentOnLongPressSlideEnd by rememberUpdatedState(onLongPressSlideEnd)
+    // 本次手势是否已被长按滑动接管：拖拽手势整程让路（不触发上/下滑动作与兜底点击）。
+    // 松手后保留到下一次按下才复位，避免同一抬手事件里拖拽 onDragEnd/Cancel 后到而误发点击。
+    var longPressSlideActive by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val longPressBubbleDelayMs = SettingsPreferences.getLongPressBubbleDelayMs(LocalContext.current)
@@ -1827,6 +1841,7 @@ fun SwipeableIconKeyButton(
                         // 新手势：重置横向峰值
                         lastPressOffset = offset
                         gesturePeakDx = 0f
+                        longPressSlideActive = false
                         onPress?.invoke()
                     },
                     onPressEnd = { released ->
@@ -1850,6 +1865,17 @@ fun SwipeableIconKeyButton(
                     onLongPress = {
                         // 配了长按气泡项时由下方的气泡选择手势接管，避免连发长按
                         if (currentLongPressItems.isNullOrEmpty()) isLongPress = true
+                    },
+                    onLongPressStart = {
+                        // 只有当前键配置了长按滑动且接管成功才进入拖拽态；否则回退旧长按连发
+                        val started = currentLongPressItems.isNullOrEmpty() &&
+                            currentOnLongPressSlideStart?.invoke() == true
+                        longPressSlideActive = started
+                        started
+                    },
+                    onLongPressMove = { offset -> currentOnLongPressSlideMove?.invoke(offset) },
+                    onLongPressEnd = { cancelled ->
+                        currentOnLongPressSlideEnd?.invoke(cancelled)
                     }
                 )
             }
@@ -1857,6 +1883,8 @@ fun SwipeableIconKeyButton(
                 // 图标键（退格等）不受滑动输入影响：上滑清空/下滑撤回等功能手势照常保留
                 detectDragGestures(
                     onDragStart = {
+                        // 长按滑动接管期间拖拽让路，避免上/下滑动作与滑动删除竞争
+                        if (longPressSlideActive) return@detectDragGestures
                         dragActivated = true
                         isDragging = true
                         isPressed = true
@@ -1875,6 +1903,7 @@ fun SwipeableIconKeyButton(
                         onPress?.invoke()
                     },
                     onDragEnd = {
+                        if (longPressSlideActive) return@detectDragGestures
                         if (hasReachedClearThreshold && onSwipeUp != null) {
                             onSwipeUp()
                         } else if (hasReachedUndoThreshold && onSwipeDown != null) {
@@ -1913,6 +1942,7 @@ fun SwipeableIconKeyButton(
                         onSwipeStateChange?.invoke(SwipeState(), buttonBounds)
                     },
                     onDragCancel = {
+                        if (longPressSlideActive) return@detectDragGestures
                         // 拖拽被取消且没被判成滑动/长按：兜底点击，避免静默丢键
                         if (gesturePeakDx < horizontalClickCancelThreshold &&
                             !hasTriggeredLongPress &&
@@ -1943,6 +1973,10 @@ fun SwipeableIconKeyButton(
                         onSwipeStateChange?.invoke(SwipeState(), buttonBounds)
                     },
                     onDrag = { change, dragAmount ->
+                        if (longPressSlideActive) {
+                            change.consume()
+                            return@detectDragGestures
+                        }
                         dragOffsetY += dragAmount.y
                         dragOffsetX += dragAmount.x
                         // 横向净位移峰值（横向分量占优时），与父层光标手势同口径

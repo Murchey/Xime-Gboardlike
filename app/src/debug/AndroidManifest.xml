@@ -12,5 +12,11 @@
             android:name="androidx.activity.ComponentActivity"
             android:exported="true"
             android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+        <!-- 仅 debug：独立进程手动真机滑动删除测试编辑器，供 adb 显式启动。 -->
+        <activity
+            android:name=".DeleteSlideHostActivity"
+            android:exported="true"
+            android:process=":delete_test_host"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
     </application>
 </manifest>

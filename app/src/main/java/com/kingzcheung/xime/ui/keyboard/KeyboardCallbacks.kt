@@ -37,6 +37,15 @@ data class KeyboardCallbacks(
     /** 分体键盘左右两半在窗口里的矩形（用于把模糊面拆成左右两块、中缝保持清晰）；未分体时为 null/null。 */
     val onGlassSplitChanged: ((androidx.compose.ui.geometry.Rect?, androidx.compose.ui.geometry.Rect?) -> Unit)? = null,
     val onDeleteText: ((Int) -> Unit)? = null,
+    /**
+     * 长按退格开始滑动删除（主线程同步）：返回光标左侧最多可删字素数；
+     * 返回 0 表示当前输入框/状态不支持，调用方应回退普通退格。
+     */
+    val onDeleteSlideStart: (() -> Int)? = null,
+    /** 滑动删除进度：从起点向左删除的字素数，数值减小表示回填刚删的内容。 */
+    val onDeleteSlideUpdate: ((Int) -> Unit)? = null,
+    /** 松手结算：true 提交当前删除并合并为一次撤销，false 恢复原光标与内容。 */
+    val onDeleteSlideFinish: ((Boolean) -> Unit)? = null,
     val onQuickSend: (() -> Unit)? = null,
     val onKeyboardResize: (() -> Unit)? = null,
     /** 工具栏面板：进入/退出单手模式。 */

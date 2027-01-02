@@ -124,6 +124,10 @@ fun Modifier.tolerantClick(
  * @param onPressEnd 手势结束时回调，[released] 为 true 表示正常抬起
  * @param onTap 松手且未取消时触发
  * @param onLongPress 非空时启用长按（按住超过系统长按超时且位移未超容差时触发一次）
+ * @param onLongPressStart 长按触发时的接管询问：返回 true 进入长按拖拽态（不回调 [onLongPress]），
+ *   之后的移动由本手势独占消费并通过 [onLongPressMove] 上报；返回 false 走旧长按路径。
+ * @param onLongPressMove 长按拖拽态下移动回调，参数为相对按下点的累计位移
+ * @param onLongPressEnd 长按拖拽态结束回调：cancelled=true 表示手势被取消（含协程取消）
  * @param slopPx 位移容差，默认系统 touch slop（与拖拽激活阈值一致，避免反向死区）
  */
 internal suspend fun PointerInputScope.detectTolerantTapGestures(
@@ -131,6 +135,9 @@ internal suspend fun PointerInputScope.detectTolerantTapGestures(
     onPressEnd: (released: Boolean) -> Unit = {},
     onTap: () -> Unit,
     onLongPress: (() -> Unit)? = null,
+    onLongPressStart: (() -> Boolean)? = null,
+    onLongPressMove: ((Offset) -> Unit)? = null,
+    onLongPressEnd: ((cancelled: Boolean) -> Unit)? = null,
     slopPx: Float = viewConfiguration.touchSlop,
 ) = awaitEachGesture {
     val down = awaitFirstDown(requireUnconsumed = false)
@@ -140,12 +147,13 @@ internal suspend fun PointerInputScope.detectTolerantTapGestures(
     val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
     var netMove = Offset.Zero
     var longPressFired = false
-    var awaitingLongPress = onLongPress != null
+    var longPressDragging = false
+    var awaitingLongPress = onLongPress != null || onLongPressStart != null
     var lastEventTime = down.uptimeMillis
     var released = false
     var cancelled = false
 
-    // 协程被取消（键盘重挂/触摸流取消）时也要回调 onPressEnd，便于调用方清按压态
+    // 协程被取消（键盘重挂/触摸流取消）时也要回调 onPressEnd / onLongPressEnd，便于调用方清状态
     try {
         while (true) {
             // 长按窗口内按住不动（无事件）超时即判定长按
@@ -159,7 +167,8 @@ internal suspend fun PointerInputScope.detectTolerantTapGestures(
             if (event == null) {
                 longPressFired = true
                 awaitingLongPress = false
-                onLongPress?.invoke()
+                longPressDragging = onLongPressStart?.invoke() == true
+                if (!longPressDragging) onLongPress?.invoke()
                 continue
             }
 
@@ -169,6 +178,20 @@ internal suspend fun PointerInputScope.detectTolerantTapGestures(
             if (change == null) {
                 cancelled = true
                 break
+            }
+            if (longPressDragging) {
+                // 长按拖拽已接管：即使拖拽手势先读走了事件并 consume，本手势也要继续吞掉
+                // 后续位移并上报，避免松手被误当取消、或拖拽抢走滑动删除。
+                if (change.changedToUpIgnoreConsumed()) {
+                    // UP 自身的位置可能刚好跨过最后一格：先上报最终位移再松手，避免漏删
+                    change.consume()
+                    onLongPressMove?.invoke(change.position - down.position)
+                    released = true
+                    break
+                }
+                change.consume()
+                onLongPressMove?.invoke(change.position - down.position)
+                continue
             }
             if (change.isConsumed) {
                 // 被拖拽/父层手势接管
@@ -193,6 +216,10 @@ internal suspend fun PointerInputScope.detectTolerantTapGestures(
             }
         }
     } finally {
+        if (longPressDragging) {
+            longPressDragging = false
+            onLongPressEnd?.invoke(!released)
+        }
         onPressEnd(released)
     }
     if (released && !cancelled && !longPressFired) onTap()

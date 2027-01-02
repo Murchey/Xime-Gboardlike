@@ -222,11 +222,17 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     companion object {
         internal const val TAG = "XimeInputMethodService"
+        /** 仪器测试取得当前运行中的服务实例；onDestroy 清理，不跨实例泄漏。 */
+        @Volatile
+        internal var activeInstanceForTest: XimeInputMethodService? = null
+            private set
         private const val DARK_MODE_LIGHT = 0
         private const val DARK_MODE_DARK = 1
         private const val DARK_MODE_SYSTEM = 2
         private const val HARDWARE_CANDIDATE_BAR_HEIGHT = 72
         internal const val SAFE_TEXT_LIMIT = 262144
+        /** 滑动退格逐帧校验完整快照的文本上限；超限不启动滑轨，继续走原退格路径。 */
+        internal const val DELETE_SLIDE_TEXT_LIMIT = 4096
         /** 联想上下文取输入框光标前多少字（v2 的 64 token ≈ 90–100 字） */
         internal const val PREDICTION_CONTEXT_CHARS = 96
 
@@ -413,6 +419,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private var deleteRequestCount = 0
     private var deleteLongPress = false
     private var deletePressDownAt = 0L
+    private val deleteSlide = DeleteSlideSession()
+    private var deleteSlideInputConnection: InputConnection? = null
+    private var applyingDeleteSlide = false
+    /** 宿主最近一次上报的 composing 区间，用于拒绝在预编辑中开始滑动删除。 */
+    private var editorComposingStart = -1
+    private var editorComposingEnd = -1
 
     private val smartQuoteCycle = SmartQuoteCycle()
     private val smartSingleQuoteCycle = SmartQuoteCycle(left = "‘", right = "’")
@@ -1221,6 +1233,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 打字统计：读开关与历史数据（后台读盘）
         com.kingzcheung.xime.stats.TypingStats.init(this)
         super.onCreate()
+        activeInstanceForTest = this
         // 允许 IME 窗口绘制到摄像头挖孔/刘海区域（横屏时背景覆盖全屏）
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
             window.window?.attributes?.layoutInDisplayCutoutMode =
@@ -1936,6 +1949,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * 直接经 InputConnection 提交，不走 commitText 重定向（避免注入回面板输入框）。
      */
     internal fun commitToolPanelItem(text: String) {
+        cancelDeleteSlideForOtherEdit()
         val pluginId = uiState.value.toolPanelPluginId
         val itemId = uiState.value.toolPanelItems.firstOrNull { it.text == text }?.id ?: text
         serviceScope.launch(Dispatchers.IO) {
@@ -2144,6 +2158,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 endVoiceSession()
             },
             onTouchCancel = {
+                finishDeleteSlide(commit = false)
                 uiState.value = uiState.value.copy(
                     swipeCancelEpoch = uiState.value.swipeCancelEpoch + 1
                 )
@@ -3192,6 +3207,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val e = event ?: return super.onKeyDown(keyCode, event)
+        cancelDeleteSlideForOtherEdit()
         if (!isShiftKeyCode(keyCode)) standaloneShiftKey = KeyEvent.KEYCODE_UNKNOWN
         if (keyCode == KeyEvent.KEYCODE_BACK && uiState.value.showEmojiPanel &&
             com.kingzcheung.xime.ui.emoji.EmojiSearchInput.searchMode &&
@@ -3320,6 +3336,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun moveCursor(direction: Int) {
         if (direction == 0) return
+        cancelDeleteSlideForOtherEdit()
         dismissEnglishSuggestions()
         if (candidateState.value.isComposing && !isT9Schema(uiState.value.currentSchemaId)) {
             // 组合态（仅全键盘）：移动编码编辑光标。光标由宿主维护、仅是插入/删除
@@ -3393,6 +3410,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun dispatchKey(key: String) {
+        cancelDeleteSlideForOtherEdit()
         // 与物理键盘 onKeyDown 同一入口：handleKeyPress 内部自行调度到 key-processing 线程
         keyRouter.handleKeyPress(key, false)
     }
@@ -3401,8 +3419,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        abortDeleteSlideForLifecycle()
         ImeLatencyTrace.onStartInput()
         super.onStartInput(attribute, restarting)
+        editorComposingStart = -1
+        editorComposingEnd = -1
         pinyinRankSession.clear()
         if (!restarting) {
             cancelStartDecisionRetry()
@@ -3688,6 +3709,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         editorSelectionStart = newSelStart
         editorSelectionEnd = newSelEnd
+        editorComposingStart = candidatesStart
+        editorComposingEnd = candidatesEnd
         // 选区状态供编辑面板切换「全选 / 剪切」；变化时才写，避免高频重组
         val hasSelectionNow = newSelStart != newSelEnd
         if (uiState.value.hasSelection != hasSelectionNow) {
@@ -3695,6 +3718,28 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         refreshSentenceAutoShift()
         if (applyingEditorUndo) return
+        // 滑动退格自身写入期间的回调不参与组合态/联想处理，同时消费预期光标位移
+        if (applyingDeleteSlide) {
+            selfWriteCaret.consumedBySelfWrite(
+                oldSelStart, newSelStart, android.os.SystemClock.uptimeMillis()
+            )
+            return
+        }
+        if (deleteSlide.active) {
+            val composing = candidatesStart >= 0 && candidatesEnd > candidatesStart
+            if (!composing && deleteSlide.isExpectedSelection(newSelStart, newSelEnd) &&
+                canContinueDeleteSlide()
+            ) {
+                selfWriteCaret.consumedBySelfWrite(
+                    oldSelStart, newSelStart, android.os.SystemClock.uptimeMillis()
+                )
+                return
+            }
+            // 外部改了选区或开始预编辑：不覆写宿主；文本仍可验证时把部分删除记为可撤销事务
+            settleInterruptedDeleteSlide()
+            selfWriteCaret.reset()
+            return
+        }
         // 自身写入 InputConnection 会同步触发本回调，处理中直接忽略，避免递归
         if (!selectionUpdateGate.tryEnter()) return
         try {
@@ -4280,6 +4325,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onFinishInput() {
+        abortDeleteSlideForLifecycle()
+        editorComposingStart = -1
+        editorComposingEnd = -1
         standaloneShiftKey = KeyEvent.KEYCODE_UNKNOWN
         super.onFinishInput()
         pinyinRankSession.clear()
@@ -4301,6 +4349,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
     
     override fun onFinishInputView(finishingInput: Boolean) {
+        abortDeleteSlideForLifecycle()
         super.onFinishInputView(finishingInput)
         mainWindowGlassBlurVisible = false
         // 键盘收起：结算速度并后台写盘
@@ -4318,6 +4367,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onWindowHidden() {
+        abortDeleteSlideForLifecycle()
         super.onWindowHidden()
         pinyinRankSession.clear()
         mainWindowGlassBlurVisible = false
@@ -4369,6 +4419,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
     
     private fun clearInputState() {
+        abortDeleteSlideForLifecycle()
         cancelStartDecisionRetry()
         predictionManager.invalidatePendingPredictions()
         dismissEnglishSuggestions()
@@ -4716,6 +4767,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onDestroy() {
+        abortDeleteSlideForLifecycle()
+        if (activeInstanceForTest === this) activeInstanceForTest = null
         clearMainWindowGlassBlur()
         super.onDestroy()
         // 模糊子窗口随输入法服务一起销毁
@@ -4970,6 +5023,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun commitText(text: String) {
+        cancelDeleteSlideForOtherEdit()
         if (textCommit.commitEmojiSearchText(text)) return
         commitTextAndPredict(text, isPaste = false)
     }
@@ -4985,6 +5039,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     private fun commitTextAndPredict(text: String, isPaste: Boolean) {
+        cancelDeleteSlideForOtherEdit()
         // 打字统计：只计字数/速度，不记录文本内容；粘贴只记字数
         com.kingzcheung.xime.stats.TypingStats.onCommit(
             text, isPaste, com.kingzcheung.xime.stats.TypingStatsData.Source.OTHER,
@@ -5059,6 +5114,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * 需在主线程调用。
      */
     internal fun commitTextSilently(text: String, isPaste: Boolean = false) {
+        cancelDeleteSlideForOtherEdit()
         pinyinRankSession.clear()
         if (text.isNotEmpty()) {
             clearEnglishPunctuationSpace()
@@ -5139,9 +5195,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }.getOrNull()
 
     /** 完整快照优先用 extracted text，不完整窗口只在已知绝对光标能校验时接受。 */
-    private fun readEditorSnapshot(): EditorSnapshot? = runCatching {
-        if (!isHostEditorTarget() || editorSecret) return@runCatching null
-        val ic = currentInputConnection ?: return@runCatching null
+    private fun readEditorSnapshot(): EditorSnapshot? {
+        if (!isHostEditorTarget() || editorSecret) return null
+        val ic = currentInputConnection ?: return null
+        return readEditorSnapshotFrom(ic)
+    }
+
+    /** 按指定 InputConnection 读取完整快照；调用方负责身份校验与是否允许写入。 */
+    private fun readEditorSnapshotFrom(ic: InputConnection): EditorSnapshot? = runCatching {
         val request = android.view.inputmethod.ExtractedTextRequest().apply {
             hintMaxChars = SAFE_TEXT_LIMIT
             flags = android.view.inputmethod.InputConnection.GET_TEXT_WITH_STYLES
@@ -5195,15 +5256,321 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         deleteRequestCount = 0
         deleteLongPress = false
         deletePressDownAt = 0L
+        resetDeleteSlideState()
         syncClearUndoPrompt()
     }
 
     /** 除撤销/重做外的输入会使最近删除事务失效。 */
     internal fun invalidateEditorUndo() {
+        cancelDeleteSlideForOtherEdit()
         editorUndoHistory.clear()
         lastClearedText = ""
         lastUndoAnchorText = null
         syncClearUndoPrompt()
+    }
+
+
+    // ── 长按退格进度式滑动删除 ────────────────────────────────────────────
+    // 以开始手势时的完整快照为基准，向左滑动按字素逐个局部删除，向右回填原始样式片段。
+    // 每次写入前校验宿主完整快照与目标 InputConnection；松手只结算一次 EditorUndoHistory 事务。
+
+    private fun hasHostComposingRegion(): Boolean =
+        editorComposingStart >= 0 && editorComposingEnd > editorComposingStart
+
+    private fun hasBlockingDeleteSlideInput(): Boolean {
+        val cs = candidateState.value
+        if (cs.isComposing || cs.inputText.isNotEmpty() || cs.preeditText.isNotEmpty()) return true
+        if (inputBoxComposingActive || t9PartialSegments.isNotEmpty()) return true
+        return hasHostComposingRegion()
+    }
+
+    private fun engineReadyForDeleteSlide(): Boolean =
+        RimeEngine.isInitialized() &&
+            (rimeEngine.getCurrentSchema().isNotEmpty() || rimeEngine.isAsciiMode())
+
+    private fun hasRimeDeleteSlidePreedit(): Boolean =
+        runCatching { rimeEngine.getInput().isNotEmpty() }.getOrDefault(false)
+
+    /** Android ICU 字素边界，结果从 anchor 向左直到 0；anchor 不在字素边界时拒绝滑动删除。 */
+    private fun deleteSlideGraphemeBoundaries(text: String, anchor: Int): IntArray {
+        if (anchor <= 0 || anchor > text.length) return IntArray(0)
+        return runCatching {
+            val iterator = android.icu.text.BreakIterator.getCharacterInstance()
+            iterator.setText(text)
+            if (!iterator.isBoundary(anchor)) {
+                IntArray(0)
+            } else {
+                val result = ArrayList<Int>()
+                result.add(anchor)
+                var pos = anchor
+                while (pos > 0) {
+                    val prev = iterator.preceding(pos)
+                    if (prev < 0 || prev >= pos) break
+                    result.add(prev)
+                    pos = prev
+                }
+                if (result.last() != 0) IntArray(0) else result.toIntArray()
+            }
+        }.getOrDefault(IntArray(0))
+    }
+
+    /** 同步主线程：返回最多可向左删的字素数，0 表示不支持并由调用方回退普通退格。 */
+    internal fun startDeleteSlide(): Int {
+        if (!keyRouter.isIdleForDeleteSlide()) return 0
+        if (deleteSlide.active) return 0
+        if (!isHostEditorTarget() || editorSecret || uiState.value.showQuickSendForm) return 0
+        if (!engineReadyForDeleteSlide()) return 0
+        if (hasBlockingDeleteSlideInput() || hasRimeDeleteSlidePreedit()) return 0
+        val ic = currentInputConnection ?: return 0
+        val snapshot = readEditorSnapshot() ?: return 0
+        if (snapshot.text.length > DELETE_SLIDE_TEXT_LIMIT) return 0
+        if (snapshot.selectionStart != snapshot.selectionEnd || snapshot.selectionStart <= 0) return 0
+        val boundaries = deleteSlideGraphemeBoundaries(snapshot.text, snapshot.selectionStart)
+        if (boundaries.size < 2) return 0
+        // 新会话号让在途按键任务失效；旧撤销/删除批次随之作废
+        editorUndoSession++
+        resetEditorUndo()
+        if (!deleteSlide.begin(editorUndoSession, snapshot, boundaries)) return 0
+        deleteSlideInputConnection = ic
+        clearEnglishPunctuationSpace()
+        predictionManager.invalidatePendingPredictions()
+        dismissEnglishSuggestions()
+        return deleteSlide.maxCount
+    }
+
+    private fun canContinueDeleteSlide(): Boolean =
+        deleteSlide.active &&
+            editorUndoSession == deleteSlide.session &&
+            !editorSecret &&
+            isHostEditorTarget() &&
+            !uiState.value.showQuickSendForm &&
+            !hasBlockingDeleteSlideInput()
+
+    /** 滑动进度变化。整帧相同进度不发任何 InputConnection 写入；进度归零仍保留会话供回推与松手结算。 */
+    internal fun updateDeleteSlide(count: Int) {
+        if (!deleteSlide.active) return
+        val target = count.coerceIn(0, deleteSlide.maxCount)
+        if (target == deleteSlide.appliedCount) return
+        val ic = deleteSlideInputConnection
+        if (ic == null || currentInputConnection !== ic || !canContinueDeleteSlide()) {
+            abortDeleteSlide(writeIfSafe = true)
+            return
+        }
+        val actual = readEditorSnapshot()
+        if (actual == null) {
+            resetDeleteSlideState()
+            return
+        }
+        val edit = deleteSlide.plan(target, actual)
+        if (edit == null) {
+            // 宿主文本/选区与预期不一致：不向外部状态写入；安全时恢复，否则保留可撤销事务
+            abortDeleteSlide(writeIfSafe = true)
+            return
+        }
+        val before = deleteSlide.before ?: run { resetDeleteSlideState(); return }
+        val delta = edit.caret - actual.selectionStart
+        var ok = false
+        var applied = false
+        var batch = false
+        applyingDeleteSlide = true
+        try {
+            batch = runCatching { ic.beginBatchEdit() }.getOrDefault(false)
+            ok = runCatching {
+                if (edit.deleteBeforeCaret > 0) {
+                    ic.deleteSurroundingText(edit.deleteBeforeCaret, 0)
+                } else {
+                    val range = edit.restoreRange
+                    if (range == null || range.isEmpty()) {
+                        false
+                    } else {
+                        val restored = before.styledText.subSequence(range.first, range.last + 1)
+                        ic.commitText(restored, 1)
+                    }
+                }
+            }.getOrDefault(false)
+            if (ok) {
+                runCatching { ic.setSelection(edit.caret, edit.caret) }
+                applied = deleteSlide.apply(edit)
+                if (applied) {
+                    editorSelectionStart = edit.caret
+                    editorSelectionEnd = edit.caret
+                    if (uiState.value.hasSelection) {
+                        uiState.value = uiState.value.copy(hasSelection = false)
+                    }
+                    noteSelfWrite(delta)
+                }
+            }
+        } finally {
+            if (batch) runCatching { ic.endBatchEdit() }
+            applyingDeleteSlide = false
+        }
+        if (!ok || !applied) {
+            abortDeleteSlide(writeIfSafe = true)
+        }
+    }
+
+    /** 松手：commit=true 保留当前删除并记一次撤销；false/归零恢复原文本与原光标。 */
+    internal fun finishDeleteSlide(commit: Boolean) {
+        if (!deleteSlide.active) return
+        if (editorSecret) {
+            // 密码/秘密输入框不恢复、不记录文本到撤销历史
+            resetDeleteSlideState()
+            return
+        }
+        val expected = deleteSlide.expectedSnapshot
+        val before = deleteSlide.before
+        val ic = deleteSlideInputConnection
+        if (expected == null || before == null || ic == null || currentInputConnection !== ic) {
+            resetDeleteSlideState()
+            return
+        }
+        val actual = readEditorSnapshotFrom(ic)
+        if (actual == null || actual.text != expected.text) {
+            // 读不到或外部已改文本：不覆盖外部结果
+            resetDeleteSlideState()
+            return
+        }
+        if (actual != expected || !canContinueDeleteSlide() || hasRimeDeleteSlidePreedit()) {
+            // 外部选区/composing/密码等无法安全确认恢复：不写入，非密码时把部分删除记入撤销
+            settleInterruptedDeleteSlide(actual, before)
+            resetDeleteSlideState()
+            return
+        }
+        if (!commit || deleteSlide.appliedCount == 0) {
+            if (deleteSlide.appliedCount > 0) {
+                if (!restoreDeleteSlideToOriginal(actual, before)) {
+                    settleAfterRestoreFailure(ic, expected, before)
+                }
+            }
+            resetDeleteSlideState()
+            return
+        }
+        settleDeleteSlideAsCommitted(actual, before)
+    }
+
+    /** 其它编辑/按键开始前调用：安全时恢复原内容，否则保留可验证的部分删除撤销事务。 */
+    internal fun cancelDeleteSlideForOtherEdit() {
+        abortDeleteSlide(writeIfSafe = true)
+    }
+
+    /** 输入会话切换/收起：同一连接且期望快照完整匹配才恢复，不向新连接写旧文本。 */
+    private fun abortDeleteSlideForLifecycle() {
+        abortDeleteSlide(writeIfSafe = true)
+    }
+
+    private fun abortDeleteSlide(writeIfSafe: Boolean) {
+        if (!deleteSlide.active) return
+        if (editorSecret) {
+            resetDeleteSlideState()
+            return
+        }
+        if (writeIfSafe) {
+            val before = deleteSlide.before
+            val expected = deleteSlide.expectedSnapshot
+            val ic = deleteSlideInputConnection
+            if (before != null && expected != null && ic != null && currentInputConnection === ic) {
+                val actual = readEditorSnapshotFrom(ic)
+                if (actual != null && actual.text == expected.text) {
+                    if (actual == expected && canContinueDeleteSlide() && !hasRimeDeleteSlidePreedit()) {
+                        if (!restoreDeleteSlideToOriginal(actual, before)) {
+                            settleAfterRestoreFailure(ic, expected, before)
+                        }
+                    } else {
+                        // 外部选区/composing/密码等不可安全恢复：不写入，非密码时记入撤销
+                        settleInterruptedDeleteSlide(actual, before)
+                    }
+                }
+            }
+        }
+        resetDeleteSlideState()
+    }
+
+    /** onUpdateSelection 检测到外部选区/composing：不恢复原文；能验证时避免留下无撤销的半删内容。 */
+    private fun settleInterruptedDeleteSlide() {
+        if (!deleteSlide.active) return
+        if (editorSecret) {
+            resetDeleteSlideState()
+            return
+        }
+        val before = deleteSlide.before
+        val expected = deleteSlide.expectedSnapshot
+        val ic = deleteSlideInputConnection
+        if (before != null && expected != null && ic != null && currentInputConnection === ic) {
+            val actual = readEditorSnapshotFrom(ic)
+            if (actual != null && actual.text == expected.text) {
+                settleInterruptedDeleteSlide(actual, before)
+            }
+        }
+        resetDeleteSlideState()
+    }
+
+    /** 不恢复原文；若宿主文本仍是我们留下的部分删除且非密码，结算为一次可撤销删除。 */
+    private fun settleInterruptedDeleteSlide(actual: EditorSnapshot, before: EditorSnapshot) {
+        if (!deleteSlide.active) return
+        if (editorSecret || !isHostEditorTarget() || actual.text == before.text) return
+        settleDeleteSlideAsCommitted(actual, before)
+    }
+
+    private fun settleAfterRestoreFailure(ic: InputConnection, expected: EditorSnapshot, before: EditorSnapshot) {
+        if (!deleteSlide.active || currentInputConnection !== ic || editorSecret) return
+        val now = readEditorSnapshotFrom(ic)
+        if (now != null && now.text == expected.text && isHostEditorTarget()) {
+            settleDeleteSlideAsCommitted(now, before)
+        }
+    }
+
+    /** 保留当前部分删除并只记一次撤销；提交与中断结算共用。 */
+    private fun settleDeleteSlideAsCommitted(actual: EditorSnapshot, before: EditorSnapshot) {
+        if (!deleteSlide.active) return
+        // 结算前递增会话：滑动手势期间排队的旧按键任务不会再写入已删除后的文本
+        editorUndoSession++
+        resetDeleteSlideState()
+        editorUndoHistory.record(
+            editorUndoSession, before, actual,
+            showPrompt = before.text.isNotEmpty() && actual.text.isEmpty(),
+        )
+        syncClearUndoPrompt()
+        clearEnglishPunctuationSpace()
+        predictionManager.invalidatePendingPredictions()
+        dismissAssociations()
+        mainHandler.postDelayed({ refreshSentenceAutoShift() }, 40)
+    }
+
+    /** 仅在同一 InputConnection 且宿主仍处于预期删除进度时，把缺失的原始样式片段插回光标处。 */
+    private fun restoreDeleteSlideToOriginal(actual: EditorSnapshot, before: EditorSnapshot): Boolean {
+        val ic = deleteSlideInputConnection ?: return false
+        if (currentInputConnection !== ic) return false
+        val caret = actual.selectionStart
+        val anchor = before.selectionStart
+        if (actual.selectionStart != actual.selectionEnd || caret !in 0..anchor) return false
+        if (actual.text != before.text.substring(0, caret) + before.text.substring(anchor)) return false
+        if (caret == anchor) return true
+        val restored = before.styledText.subSequence(caret, anchor)
+        var ok = false
+        var batch = false
+        applyingDeleteSlide = true
+        try {
+            batch = runCatching { ic.beginBatchEdit() }.getOrDefault(false)
+            ok = runCatching { ic.commitText(restored, 1) }.getOrDefault(false)
+            if (ok) {
+                runCatching { ic.setSelection(anchor, anchor) }
+                editorSelectionStart = anchor
+                editorSelectionEnd = anchor
+                if (uiState.value.hasSelection) {
+                    uiState.value = uiState.value.copy(hasSelection = false)
+                }
+                noteSelfWrite(anchor - caret)
+            }
+        } finally {
+            if (batch) runCatching { ic.endBatchEdit() }
+            applyingDeleteSlide = false
+        }
+        return ok
+    }
+
+    private fun resetDeleteSlideState() {
+        deleteSlide.reset()
+        deleteSlideInputConnection = null
     }
 
     private fun replaceEditorSnapshot(expected: EditorSnapshot, target: EditorSnapshot): Boolean {
@@ -5237,16 +5604,17 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     internal fun clearEditorText() {
+        cancelDeleteSlideForOtherEdit()
         predictionManager.invalidatePendingPredictions()
         dismissEnglishSuggestions()
         val before = readEditorSnapshot()
         if (before == null) {
-            // 无法验证完整文本和选区时拒绝整框删除，避免对超限或秘密编辑器执行不可恢复操作。
+            // 无法验证完整文本和选区时拒绝清空，避免不可恢复的删除。
             invalidateEditorUndo()
             return
         }
-        if (before.text.isEmpty()) return
-        val after = EditorSnapshot("", 0, 0)
+        val after = before.clearedBeforeCursor()
+        if (after.text == before.text) return
         if (replaceEditorSnapshot(before, after)) {
             editorUndoHistory.record(editorUndoSession, before, after, showPrompt = true)
             syncClearUndoPrompt()
@@ -5255,6 +5623,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** 已在按键 FIFO 中，返回 true 表示本地事务已接管本次请求。 */
     internal fun performEditorUndo(redo: Boolean): Boolean {
+        cancelDeleteSlideForOtherEdit()
         if (!isHostEditorTarget()) {
             resetEditorUndo()
             return false
@@ -5271,6 +5640,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     internal fun sendNativeEditorUndo(redo: Boolean) {
+        cancelDeleteSlideForOtherEdit()
         val action = if (redo) android.R.id.redo else android.R.id.undo
         if (!isHostEditorTarget()) {
             if (com.kingzcheung.xime.ui.emoji.EmojiSearchInput.searchMode) return
@@ -5361,6 +5731,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * 否则作用于宿主 InputConnection。需在主线程调用。
      */
     internal fun deleteBeforeCursor(count: Int) {
+        cancelDeleteSlideForOtherEdit()
         val quickSendFocused = uiState.value.quickSendFormFocused
         if (quickSendFocused || uiState.value.toolPanelInputFocused) {
             val et = when {
@@ -5387,6 +5758,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * 不匹配时不做任何操作（调用方决定降级策略）。需在主线程调用。
      */
     internal fun replaceBeforeCursor(expected: String, replacement: String): Boolean {
+        cancelDeleteSlideForOtherEdit()
         val quickSendFocused = uiState.value.quickSendFormFocused
         if (quickSendFocused || uiState.value.toolPanelInputFocused) {
             val et = when {
@@ -5436,6 +5808,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** DEL 键回退一个字符，同属自身写入。 */
     override fun sendDownUpKeyEvents(keyEventCode: Int) {
+        cancelDeleteSlideForOtherEdit()
         if (keyEventCode == KeyEvent.KEYCODE_DEL) {
             noteSelfWrite(-1)
         }

@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -150,6 +151,12 @@ fun KeyboardView(
     val isShifted by viewModel.isShifted.collectAsStateWithLifecycle()
     // 供回调闭包使用的 Context（MenuBar 的 onToolbarButtonClick 不在 composable 作用域内）
     val callbackContext = LocalContext.current
+    // 长按退格滑动删除：控制器生命周期跟随键盘，回调始终取最新 KeyboardCallbacks
+    val deleteSlideCallbacks = rememberUpdatedState(callbacks)
+    val deleteSlideController = remember { DeleteSlideController { deleteSlideCallbacks.value } }
+    DisposableEffect(deleteSlideController) {
+        onDispose { deleteSlideController.finish(cancelled = true) }
+    }
     var englishSuggestions by remember { mutableStateOf(SettingsPreferences.isEnglishSuggestionsEnabled(callbackContext)) }
     DisposableEffect(callbackContext) {
         val prefs = SettingsPreferences.getPrefsPublic(callbackContext)
@@ -1282,6 +1289,7 @@ fun KeyboardView(
                         CompositionLocalProvider(
                             LocalSuppressCursorMove provides suppressCursorMove,
                             LocalCursorGestureActive provides cursorGestureActive,
+                            LocalDeleteSlideController provides deleteSlideController,
                             LocalKeyFontScale provides keyboardTextScale,
                             LocalGlassSplitReporter provides callbacks.onGlassSplitChanged,
                             LocalKeyBackgroundImage provides keyBgImage,

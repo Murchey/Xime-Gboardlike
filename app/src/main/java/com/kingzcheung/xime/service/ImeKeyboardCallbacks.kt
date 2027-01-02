@@ -82,6 +82,7 @@ internal fun rememberImeKeyboardCallbacks(
     return remember(floatingMinY) {
         KeyboardCallbacks(
             onKeyPress = { key, isShifted ->
+                service.cancelDeleteSlideForOtherEdit()
                 service.keyRouter.handleKeyPress(
                     key,
                     isShifted,
@@ -89,6 +90,7 @@ internal fun rememberImeKeyboardCallbacks(
                 )
             },
             onKeyPressDown = { key ->
+                service.cancelDeleteSlideForOtherEdit()
                 if (key == "delete") {
                     service.keyRouter.finishDeleteBatch()
                     service.noteDeletePressDown()
@@ -200,6 +202,9 @@ internal fun rememberImeKeyboardCallbacks(
             onCommitText = { text -> service.textCommit.commitClipboardText(text) },
             onGlassSplitChanged = { left, right -> service.updateGlassSplit(left, right) },
             onDeleteText = { count -> service.textCommit.deleteClipboardChars(count) },
+            onDeleteSlideStart = { service.startDeleteSlide() },
+            onDeleteSlideUpdate = { count -> service.updateDeleteSlide(count) },
+            onDeleteSlideFinish = { commit -> service.finishDeleteSlide(commit) },
             onHandwritingAutoCommit = { newTail, expectedTail ->
                 if (expectedTail.isEmpty()) {
                     service.commitTextSilently(newTail)

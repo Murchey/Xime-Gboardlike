@@ -22,8 +22,10 @@ import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 按键输入路由。
@@ -70,6 +72,22 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     // 引擎冷启动/切方案竞态期：按键先入队，引擎就绪后按序补发，避免"切换输入法后短时间无法打字"。
     private val pendingKeys = ArrayDeque<PendingKey>()
     private var flushScheduled = false
+    private val pendingJobs = AtomicInteger()
+
+    /** 只能在旧按键落盘后建立滑轨快照，不通过废弃旧任务来抢先删除。 */
+    internal fun isIdleForDeleteSlide(): Boolean = synchronized(pendingKeys) {
+        pendingKeys.isEmpty() && pendingJobs.get() == 0
+    }
+
+    private fun enqueueKeyJob(job: Job) {
+        pendingJobs.incrementAndGet()
+        job.invokeOnCompletion {
+            pendingJobs.decrementAndGet()
+            service.mainHandler.postDelayed({ service.refreshSentenceAutoShift() }, 40)
+        }
+        if (service.keyJobs.trySend(job).isFailure) job.cancel()
+    }
+
     @Volatile
     internal var searchCommitGeneration: Int? = null
         private set
@@ -146,13 +164,18 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 return
             }
             val b = pendingKeys.toList()
+            pendingJobs.incrementAndGet() // 缓存出队到重新入队之间也视为忙碌
             pendingKeys.clear()
             b
         }
-        batch.forEach { p ->
-            if (p.searchGeneration == null || com.kingzcheung.xime.ui.emoji.EmojiSearchInput.isCurrentSearch(p.searchGeneration)) {
-                handleKeyPress(p.key, p.shifted, sentenceAutoShift = p.sentenceAutoShift)
+        try {
+            batch.forEach { p ->
+                if (p.searchGeneration == null || com.kingzcheung.xime.ui.emoji.EmojiSearchInput.isCurrentSearch(p.searchGeneration)) {
+                    handleKeyPress(p.key, p.shifted, sentenceAutoShift = p.sentenceAutoShift)
+                }
             }
+        } finally {
+            pendingJobs.decrementAndGet()
         }
     }
 
@@ -1103,8 +1126,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 }
             }
         }
-        job.invokeOnCompletion { service.mainHandler.postDelayed({ service.refreshSentenceAutoShift() }, 40) }
-        service.keyJobs.trySend(job)
+        enqueueKeyJob(job)
     }
 
     private suspend fun handleEmojiSearchKey(key: String, isShifted: Boolean, generation: Int) {
@@ -1371,8 +1393,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 deleteBatch.complete(ticket) { nextTicket -> launchDeleteJob(nextTicket, session) }
             }
         }
-        job.invokeOnCompletion { service.mainHandler.postDelayed({ service.refreshSentenceAutoShift() }, 40) }
-        service.keyJobs.trySend(job)
+        enqueueKeyJob(job)
     }
 
     internal fun cancelDeleteBatch() {
@@ -1577,8 +1598,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 searchCommitGeneration = null
             }
         }
-        job.invokeOnCompletion { service.mainHandler.postDelayed({ service.refreshSentenceAutoShift() }, 40) }
-        service.keyJobs.trySend(job)
+        enqueueKeyJob(job)
     }
 
     suspend fun selectCandidateAsync(index: Int, expandedCandidate: RimeCandidate? = null) {
